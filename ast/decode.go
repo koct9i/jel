@@ -1,0 +1,470 @@
+package ast
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxDepth = 512
+	// A nested block initializer adds four wire containers per expression.
+	// Keep the wire limit large enough to read every accepted tree's output.
+	maxJSONDepth = 4 * maxDepth
+)
+
+func pointer(path, key string) string {
+	return path + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
+}
+
+// DecodeJSON reads one JSON AST document. Duplicate keys are rejected in every
+// object, including declarations, types and raw data below @literal.
+func DecodeJSON(data []byte) (*Tree, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	v, err := readJSON(d, "#", 0)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		if err == nil {
+			err = fmt.Errorf("unexpected trailing JSON value")
+		}
+		return nil, syntax("#", "%v", err)
+	}
+	root, err := decodeExpr(v, "#", false)
+	if err != nil {
+		return nil, err
+	}
+	return NewTree(root)
+}
+
+func (t *Tree) UnmarshalJSON(data []byte) error {
+	parsed, err := DecodeJSON(data)
+	if err == nil {
+		*t = *parsed
+	}
+	return err
+}
+
+func readJSON(d *json.Decoder, pos string, depth int) (any, error) {
+	if depth > maxJSONDepth {
+		return nil, syntax(pos, "JSON nesting exceeds %d", maxJSONDepth)
+	}
+	tok, err := d.Token()
+	if err != nil {
+		return nil, syntax(pos, "%v", err)
+	}
+	switch tok {
+	case json.Delim('{'):
+		out := make(map[string]any)
+		for d.More() {
+			key, err := d.Token()
+			if err != nil {
+				return nil, syntax(pos, "%v", err)
+			}
+			name, ok := key.(string)
+			if !ok {
+				return nil, syntax(pos, "expected object key")
+			}
+			loc := pointer(pos, name)
+			if _, exists := out[name]; exists {
+				return nil, syntax(loc, "duplicate object key %q", name)
+			}
+			out[name], err = readJSON(d, loc, depth+1)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if _, err := d.Token(); err != nil {
+			return nil, syntax(pos, "%v", err)
+		}
+		return out, nil
+	case json.Delim('['):
+		out := make([]any, 0)
+		for d.More() {
+			v, err := readJSON(d, pointer(pos, strconv.Itoa(len(out))), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		if _, err := d.Token(); err != nil {
+			return nil, syntax(pos, "%v", err)
+		}
+		return out, nil
+	default:
+		return tok, nil
+	}
+}
+
+func numberExpr(text, pos string) Expr {
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil && text != "-0" {
+		return at(pos, &Integer{N: n})
+	}
+	return at(pos, &Number{Text: text})
+}
+
+func decodeExpr(v any, pos string, literal bool) (Expr, error) {
+	switch v := v.(type) {
+	case nil:
+		return at(pos, &Null{}), nil
+	case bool:
+		return at(pos, &Boolean{Value: v}), nil
+	case string:
+		return at(pos, &String{Text: v}), nil
+	case json.Number:
+		return numberExpr(string(v), pos), nil
+	case []any:
+		items, err := decodeList(v, pos, literal)
+		return at(pos, &ArrayExpr{Items: items}), err
+	case map[string]any:
+		if !literal && len(v) == 1 {
+			for op, payload := range v {
+				if Reserved(op) {
+					return decodeOp(op, payload, pointer(pos, op))
+				}
+			}
+		}
+		return decodeRecord(v, pos, literal)
+	default:
+		return nil, syntax(pos, "expected JSON expression")
+	}
+}
+
+func decodeList(v []any, pos string, literal bool) ([]Expr, error) {
+	out := make([]Expr, len(v))
+	for i, x := range v {
+		e, err := decodeExpr(x, pointer(pos, strconv.Itoa(i)), literal)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = e
+	}
+	return out, nil
+}
+
+func decodeRecord(v map[string]any, pos string, literal bool) (Expr, error) {
+	fields := make(map[string]Expr, len(v))
+	for _, name := range sortedKeys(v) {
+		e, err := decodeExpr(v[name], pointer(pos, name), literal)
+		if err != nil {
+			return nil, err
+		}
+		fields[name] = e
+	}
+	return at(pos, &RecordExpr{Fields: fields}), nil
+}
+
+func operands(v any, pos string, min, max int) ([]any, error) {
+	a, ok := v.([]any)
+	if !ok || len(a) < min || (max >= 0 && len(a) > max) {
+		if min == max {
+			return nil, syntax(pos, "expected an array of %d operands", min)
+		}
+		return nil, syntax(pos, "expected an operand array with at least %d items", min)
+	}
+	return a, nil
+}
+
+func decodeOp(op string, payload any, pos string) (Expr, error) {
+	switch op {
+	case "$":
+		if payload == nil {
+			return at(pos, &Ref{}), nil
+		}
+		name, ok := payload.(string)
+		if !ok || !ident(name) {
+			return nil, syntax(pos, "invalid variable name")
+		}
+		return at(pos, &Ref{Name: name}), nil
+	case "@none", "@unit":
+		if payload != nil {
+			return nil, syntax(pos, "expected null payload")
+		}
+		if op == "@none" {
+			return at(pos, &None{}), nil
+		}
+		return at(pos, &Unit{}), nil
+	case "@literal":
+		return decodeExpr(payload, pos, true)
+	case "@record":
+		obj, ok := payload.(map[string]any)
+		if !ok {
+			return nil, syntax(pos, "expected a Record object")
+		}
+		return decodeRecord(obj, pos, false)
+	case "@type":
+		t, err := decodeType(payload, pos)
+		return at(pos, &TypeValue{Type: t}), err
+	case "@function":
+		obj, ok := payload.(map[string]any)
+		if !ok || len(obj) != 2 {
+			return nil, syntax(pos, "expected function object with params and body")
+		}
+		params, ok := obj["params"].([]any)
+		body, found := obj["body"]
+		if !ok || !found {
+			return nil, syntax(pos, "expected function params array and body")
+		}
+		out := at(pos, &Function{Params: make([]Parameter, len(params))})
+		for i, param := range params {
+			p, err := decodeParameter(param, pointer(pointer(pos, "params"), strconv.Itoa(i)))
+			if err != nil {
+				return nil, err
+			}
+			out.Params[i] = p
+		}
+		var err error
+		out.Body, err = decodeExpr(body, pointer(pos, "body"), false)
+		return out, err
+	case "@block":
+		args, err := operands(payload, pos, 1, -1)
+		if err != nil {
+			return nil, err
+		}
+		out := at(pos, &Block{Bindings: make([]Binding, 0, len(args)-1)})
+		for i, v := range args[:len(args)-1] {
+			loc := pointer(pos, strconv.Itoa(i))
+			obj, ok := v.(map[string]any)
+			if !ok || len(obj) != 1 {
+				return nil, syntax(loc, "expected := binding")
+			}
+			pair, err := operands(obj[":="], pointer(loc, ":="), 2, 2)
+			if err != nil {
+				return nil, err
+			}
+			decl, err := decodeParameter(pair[0], pointer(pointer(loc, ":="), "0"))
+			if err != nil {
+				return nil, err
+			}
+			value, err := decodeExpr(pair[1], pointer(pointer(loc, ":="), "1"), false)
+			if err != nil {
+				return nil, err
+			}
+			out.Bindings = append(out.Bindings, Binding{Parameter: decl, Value: value})
+		}
+		out.Result, err = decodeExpr(args[len(args)-1], pointer(pos, strconv.Itoa(len(args)-1)), false)
+		return out, err
+	case "@map":
+		args, err := operands(payload, pos, 0, -1)
+		if err != nil {
+			return nil, err
+		}
+		out := at(pos, &MapExpr{Entries: make([]Pair[Expr], len(args))})
+		for i, entry := range args {
+			loc := pointer(pos, strconv.Itoa(i))
+			pair, err := operands(entry, loc, 2, 2)
+			if err != nil {
+				return nil, err
+			}
+			es, err := decodeList(pair, loc, false)
+			if err != nil {
+				return nil, err
+			}
+			out.Entries[i] = Pair[Expr]{es[0], es[1]}
+		}
+		return out, nil
+	case ".":
+		if name, ok := payload.(string); ok {
+			return at(pos, &Field{Base: at(pos, &Ref{}), Name: name}), nil
+		}
+		args, err := operands(payload, pos, 2, -1)
+		if err != nil {
+			return nil, err
+		}
+		base, err := decodeExpr(args[0], pointer(pos, "0"), false)
+		if err != nil {
+			return nil, err
+		}
+		for i, label := range args[1:] {
+			loc := pointer(pos, strconv.Itoa(i+1))
+			name, ok := label.(string)
+			if !ok {
+				return nil, syntax(loc, "expected literal field name")
+			}
+			base = at(loc, &Field{Base: base, Name: name})
+		}
+		return base, nil
+	case ":":
+		args, err := operands(payload, pos, 2, 2)
+		if err != nil {
+			return nil, err
+		}
+		e, err := decodeExpr(args[0], pointer(pos, "0"), false)
+		if err != nil {
+			return nil, err
+		}
+		t, err := decodeType(args[1], pointer(pos, "1"))
+		return at(pos, &Ascription{Expr: e, Type: t}), err
+	case "~>":
+		args, err := operands(payload, pos, 2, -1)
+		if err != nil {
+			return nil, err
+		}
+		es, err := decodeList(args, pos, false)
+		if err != nil {
+			return nil, err
+		}
+		out := at(pos, &Pipeline{Input: es[0], Stages: make([]*Call, len(es)-1)})
+		for i, stage := range es[1:] {
+			call, ok := stage.(*Call)
+			if !ok {
+				return nil, syntax(pointer(pos, strconv.Itoa(i+1)), "pipeline stage must be a call")
+			}
+			out.Stages[i] = call
+		}
+		return out, nil
+	case "()":
+		args, err := operands(payload, pos, 1, -1)
+		if err != nil {
+			return nil, err
+		}
+		es, err := decodeList(args, pos, false)
+		if err != nil {
+			return nil, err
+		}
+		return at(pos, &Call{Callee: es[0], Args: es[1:]}), nil
+	case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=", "@and", "@or", "@not", "[]", ".()":
+		min, max := 2, 2
+		if op == "-" {
+			min = 1
+		}
+		if op == "@not" {
+			min, max = 1, 1
+		}
+		args, err := operands(payload, pos, min, max)
+		if err != nil {
+			return nil, err
+		}
+		es, err := decodeList(args, pos, false)
+		if err != nil {
+			return nil, err
+		}
+		if len(es) == 1 {
+			return at(pos, &Unary{Op: op, Operand: es[0]}), nil
+		}
+		pair := Pair[Expr]{es[0], es[1]}
+		switch op {
+		case "[]":
+			return at(pos, &Filter{Base: es[0], Predicate: es[1]}), nil
+		case ".()":
+			return at(pos, &Projection{Base: es[0], Body: es[1]}), nil
+		case "@and", "@or":
+			return at(pos, &Logical{Op: op, Pair: pair}), nil
+		default:
+			return at(pos, &Binary{Op: op, Pair: pair}), nil
+		}
+	default:
+		if strings.HasPrefix(op, "$") && ident(op[1:]) {
+			args, err := operands(payload, pos, 0, -1)
+			if err != nil {
+				return nil, err
+			}
+			es, err := decodeList(args, pos, false)
+			return at(pos, &Call{Callee: at(pos, &Ref{Name: op[1:]}), Args: es}), err
+		}
+		return nil, syntax(pos, "unknown or misplaced operator %q", op)
+	}
+}
+
+func decodeParameter(v any, pos string) (Parameter, error) {
+	if name, ok := v.(string); ok && ident(name) {
+		return Parameter{Name: name}, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok || len(obj) != 2 {
+		return Parameter{}, syntax(pos, "expected name or typed declaration")
+	}
+	name, ok := obj["name"].(string)
+	v, found := obj["type"]
+	if !ok || !ident(name) || !found {
+		return Parameter{}, syntax(pos, "expected declaration name and type")
+	}
+	t, err := decodeType(v, pointer(pos, "type"))
+	return Parameter{Name: name, Type: t}, err
+}
+
+func decodeType(v any, pos string) (TypeExpr, error) {
+	if name, ok := v.(string); ok && typeName(name) {
+		return &TypeName{Name: name}, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok || len(obj) != 1 {
+		return nil, syntax(pos, "expected type name or single-key type constructor")
+	}
+	for name, payload := range obj {
+		loc := pointer(pos, name)
+		if name == "@record" {
+			fields, ok := payload.(map[string]any)
+			if !ok {
+				return nil, syntax(loc, "expected Record type fields")
+			}
+			out := &RecordType{Fields: make(map[string]TypeExpr, len(fields))}
+			for _, k := range sortedKeys(fields) {
+				t, err := decodeType(fields[k], pointer(loc, k))
+				if err != nil {
+					return nil, err
+				}
+				out.Fields[k] = t
+			}
+			return out, nil
+		}
+		if name != "->" && name != "|" && name != "&" && !typeName(name) {
+			return nil, syntax(loc, "invalid type constructor %q", name)
+		}
+		args, array := payload.([]any)
+		if !array {
+			args = []any{payload}
+		}
+		if err := typeArity(name, len(args), array, loc); err != nil {
+			return nil, err
+		}
+		ts := make([]TypeExpr, len(args))
+		for i, arg := range args {
+			path := loc
+			if array {
+				path = pointer(loc, strconv.Itoa(i))
+			}
+			t, err := decodeType(arg, path)
+			if err != nil {
+				return nil, err
+			}
+			ts[i] = t
+		}
+		switch name {
+		case "|":
+			return &UnionType{Members: ts}, nil
+		case "&":
+			return &IntersectionType{Members: ts}, nil
+		default:
+			return &TypeApply{Name: name, Args: ts}, nil
+		}
+	}
+	panic("unreachable")
+}
+
+func typeArity(name string, n int, array bool, pos string) error {
+	switch name {
+	case "Array", "Bag", "Option":
+		if n != 1 || array {
+			return syntax(pos, "%s requires one type directly", name)
+		}
+	case "Map", "Function", "PartialFunction", "->":
+		if n != 2 || !array {
+			return syntax(pos, "%s requires an array of two types", name)
+		}
+	case "|", "&":
+		if n < 2 || !array {
+			return syntax(pos, "%s requires at least two types", name)
+		}
+	default:
+		if n == 0 || (n == 1 && array) {
+			return syntax(pos, "unary constructors take a type directly; multiple arguments take an array")
+		}
+	}
+	return nil
+}

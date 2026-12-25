@@ -1,0 +1,363 @@
+package ast
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+func sortedKeys[M ~map[string]V, V any](m M) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func nilNode(v any) bool {
+	if v == nil {
+		return true
+	}
+	r := reflect.ValueOf(v)
+	switch r.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return r.IsNil()
+	}
+	return false
+}
+
+// EncodeJSON writes canonical JSON: named calls are compact, consecutive paths
+// and left-associated pipelines are combined, and operator-shaped Records are
+// escaped. It preserves grouping and every ordered operand list.
+func EncodeJSON(t *Tree) ([]byte, error) {
+	if t == nil {
+		return nil, syntax("", "nil tree")
+	}
+	w := writer{active: make(map[any]bool)}
+	v, err := w.expr(t.root)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte{'\n'}), nil
+}
+
+func (t *Tree) MarshalJSON() ([]byte, error) { return EncodeJSON(t) }
+
+// Normalize returns a new, unannotated tree in canonical form.
+func Normalize(t *Tree) (*Tree, error) {
+	data, err := EncodeJSON(t)
+	if err != nil {
+		return nil, err
+	}
+	return DecodeJSON(data)
+}
+
+// Equal compares canonical syntax, ignoring annotations and Record member order.
+// Invalid trees compare unequal.
+func Equal(a, b *Tree) bool {
+	x, err := EncodeJSON(a)
+	if err != nil {
+		return false
+	}
+	y, err := EncodeJSON(b)
+	return err == nil && bytes.Equal(x, y)
+}
+
+type writer struct {
+	active map[any]bool
+	depth  int
+}
+
+func (w *writer) enter(n any) error {
+	if nilNode(n) {
+		return syntax("", "missing syntax node")
+	}
+	if !reflect.TypeOf(n).Comparable() {
+		return syntax("", "invalid syntax node %T", n)
+	}
+	if w.active[n] {
+		return syntax("", "cycle in syntax tree")
+	}
+	if w.depth >= maxDepth {
+		return syntax("", "syntax nesting exceeds %d", maxDepth)
+	}
+	w.active[n] = true
+	w.depth++
+	return nil
+}
+
+func (w *writer) leave(n any) {
+	delete(w.active, n)
+	w.depth--
+}
+
+func op(key string, payload any) map[string]any { return map[string]any{key: payload} }
+
+func (w *writer) expr(e Expr) (any, error) {
+	if err := w.enter(e); err != nil {
+		return nil, err
+	}
+	defer w.leave(e)
+	pos := e.Origin()
+	switch n := e.(type) {
+	case *Integer:
+		return n.N, nil
+	case *Number:
+		if !validNumber(n.Text) {
+			return nil, syntax(pos, "invalid JSON number %q", n.Text)
+		}
+		return json.Number(n.Text), nil
+	case *String:
+		return n.Text, nil
+	case *Boolean:
+		return n.Value, nil
+	case *Null:
+		return nil, nil
+	case *None:
+		return op("@none", nil), nil
+	case *Unit:
+		return op("@unit", nil), nil
+	case *Ref:
+		if n.Name == "" {
+			return op("$", nil), nil
+		}
+		if !ident(n.Name) {
+			return nil, syntax(pos, "invalid variable name %q", n.Name)
+		}
+		return op("$", n.Name), nil
+	case *Field:
+		base, err := w.expr(n.Base)
+		if err != nil {
+			return nil, err
+		}
+		if ref, ok := n.Base.(*Ref); ok && ref.Name == "" {
+			return op(".", n.Name), nil
+		}
+		if _, ok := n.Base.(*Field); ok {
+			path := base.(map[string]any)["."]
+			if parts, ok := path.([]any); ok {
+				return op(".", append(parts, n.Name)), nil
+			}
+		}
+		return op(".", []any{base, n.Name}), nil
+	case *Filter:
+		return w.operation("[]", []Expr{n.Base, n.Predicate})
+	case *Projection:
+		return w.operation(".()", []Expr{n.Base, n.Body})
+	case *Unary:
+		if n.Op != "-" && n.Op != "@not" {
+			return nil, syntax(pos, "invalid unary operator %q", n.Op)
+		}
+		return w.operation(n.Op, []Expr{n.Operand})
+	case *Binary:
+		switch n.Op {
+		case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=":
+			return w.operation(n.Op, []Expr{n.Left, n.Right})
+		default:
+			return nil, syntax(pos, "invalid binary operator %q", n.Op)
+		}
+	case *Logical:
+		if n.Op != "@and" && n.Op != "@or" {
+			return nil, syntax(pos, "invalid logical operator %q", n.Op)
+		}
+		return w.operation(n.Op, []Expr{n.Left, n.Right})
+	case *ArrayExpr:
+		return w.list(n.Items)
+	case *RecordExpr:
+		fields := make(map[string]any, len(n.Fields))
+		for _, k := range sortedKeys(n.Fields) {
+			v, err := w.expr(n.Fields[k])
+			if err != nil {
+				return nil, err
+			}
+			fields[k] = v
+		}
+		if len(fields) == 1 {
+			for k := range fields {
+				if Reserved(k) {
+					return op("@record", fields), nil
+				}
+			}
+		}
+		return fields, nil
+	case *MapExpr:
+		entries := make([]any, len(n.Entries))
+		for i, pair := range n.Entries {
+			v, err := w.list([]Expr{pair.Left, pair.Right})
+			if err != nil {
+				return nil, err
+			}
+			entries[i] = v
+		}
+		return op("@map", entries), nil
+	case *Call:
+		callee, err := w.expr(n.Callee)
+		if err != nil {
+			return nil, err
+		}
+		args, err := w.list(n.Args)
+		if err != nil {
+			return nil, err
+		}
+		if ref, ok := n.Callee.(*Ref); ok && ref.Name != "" {
+			return op("$"+ref.Name, args), nil
+		}
+		return op("()", append([]any{callee}, args...)), nil
+	case *Pipeline:
+		if len(n.Stages) == 0 {
+			return nil, syntax(pos, "pipeline requires at least one call stage")
+		}
+		input, err := w.expr(n.Input)
+		if err != nil {
+			return nil, err
+		}
+		args := []any{input}
+		if _, ok := n.Input.(*Pipeline); ok {
+			args = input.(map[string]any)["~>"].([]any)
+		}
+		for _, call := range n.Stages {
+			stage, err := w.expr(call)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, stage)
+		}
+		return op("~>", args), nil
+	case *Function:
+		params := make([]any, len(n.Params))
+		for i, p := range n.Params {
+			v, err := w.parameter(p, pos)
+			if err != nil {
+				return nil, err
+			}
+			params[i] = v
+		}
+		body, err := w.expr(n.Body)
+		return op("@function", map[string]any{"params": params, "body": body}), err
+	case *Block:
+		args := make([]any, 0, len(n.Bindings)+1)
+		for _, b := range n.Bindings {
+			decl, err := w.parameter(b.Parameter, pos)
+			if err != nil {
+				return nil, err
+			}
+			value, err := w.expr(b.Value)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, op(":=", []any{decl, value}))
+		}
+		result, err := w.expr(n.Result)
+		return op("@block", append(args, result)), err
+	case *Ascription:
+		e, err := w.expr(n.Expr)
+		if err != nil {
+			return nil, err
+		}
+		t, err := w.typ(n.Type)
+		return op(":", []any{e, t}), err
+	case *TypeValue:
+		t, err := w.typ(n.Type)
+		return op("@type", t), err
+	default:
+		return nil, syntax(pos, "unknown expression %T", e)
+	}
+}
+
+func (w *writer) list(es []Expr) ([]any, error) {
+	out := make([]any, len(es))
+	for i, e := range es {
+		v, err := w.expr(e)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+func (w *writer) operation(key string, es []Expr) (any, error) {
+	args, err := w.list(es)
+	return op(key, args), err
+}
+
+func (w *writer) parameter(p Parameter, pos string) (any, error) {
+	if !ident(p.Name) {
+		return nil, syntax(pos, "invalid declaration name %q", p.Name)
+	}
+	if p.Type == nil {
+		return p.Name, nil
+	}
+	t, err := w.typ(p.Type)
+	return map[string]any{"name": p.Name, "type": t}, err
+}
+
+func (w *writer) typ(t TypeExpr) (any, error) {
+	if err := w.enter(t); err != nil {
+		return nil, err
+	}
+	defer w.leave(t)
+	switch n := t.(type) {
+	case *TypeName:
+		if !typeName(n.Name) {
+			return nil, syntax("", "invalid type name %q", n.Name)
+		}
+		return n.Name, nil
+	case *RecordType:
+		fields := make(map[string]any, len(n.Fields))
+		for _, k := range sortedKeys(n.Fields) {
+			v, err := w.typ(n.Fields[k])
+			if err != nil {
+				return nil, err
+			}
+			fields[k] = v
+		}
+		return op("@record", fields), nil
+	case *TypeApply:
+		if n.Name != "->" && !typeName(n.Name) {
+			return nil, syntax("", "invalid type constructor %q", n.Name)
+		}
+		return w.typeApplication(n.Name, n.Args)
+	case *UnionType:
+		return w.typeApplication("|", n.Members)
+	case *IntersectionType:
+		return w.typeApplication("&", n.Members)
+	default:
+		return nil, fmt.Errorf("unknown type expression %T", t)
+	}
+}
+
+func (w *writer) typeApplication(name string, types []TypeExpr) (any, error) {
+	if name == "Function" {
+		name = "->"
+	}
+	if err := typeArity(name, len(types), len(types) != 1, ""); err != nil {
+		return nil, err
+	}
+	args := make([]any, len(types))
+	for i, t := range types {
+		v, err := w.typ(t)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = v
+	}
+	if len(args) == 1 {
+		return op(name, args[0]), nil
+	}
+	return op(name, args), nil
+}
+
+func validNumber(s string) bool {
+	return s != "" && (s[0] == '-' || s[0] >= '0' && s[0] <= '9') &&
+		bytes.Equal(bytes.TrimSpace([]byte(s)), []byte(s)) && json.Valid([]byte(s))
+}

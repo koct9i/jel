@@ -1,0 +1,389 @@
+package ast_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/koct9i/jel/ast"
+)
+
+func decode(t *testing.T, data string) *ast.Tree {
+	t.Helper()
+	tree, err := ast.DecodeJSON([]byte(data))
+	if err != nil {
+		t.Fatalf("DecodeJSON(%s): %v", data, err)
+	}
+	return tree
+}
+
+func parse(t *testing.T, source string) *ast.Tree {
+	t.Helper()
+	tree, err := ast.Parse(source)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", source, err)
+	}
+	return tree
+}
+
+func canonical(t *testing.T, tree *ast.Tree) string {
+	t.Helper()
+	data, err := ast.EncodeJSON(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestTextAndJSON(t *testing.T) {
+	cases := []struct{ source, json string }{
+		{`users[age >= 18].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
+		{`users[age >= $minimum].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`},
+		{`$`, `{"$":null}`},
+		{`$ and true`, `{"@and":[{"$":null},true]}`},
+		{`$ or false`, `{"@or":[{"$":null},false]}`},
+		{`$and()`, `{"$and":[]}`},
+		{`$_x2`, `{"$":"_x2"}`},
+		{`$минимум`, `{"$":"минимум"}`},
+		{`"$limit"`, `"$limit"`},
+		{`[true, false, null, none, unit]`, `[true,false,null,{"@none":null},{"@unit":null}]`},
+		{`[]`, `[]`},
+		{`{}`, `{}`},
+		{`map {}`, `{"@map":[]}`},
+		{`account.owner.address.city`, `{".":[{".":"account"},"owner","address","city"]}`},
+		{`$user.name`, `{".":[{"$":"user"},"name"]}`},
+		{`$."two words".""`, `{".":[{".":"two words"},""]}`},
+		{`$.true`, `{".":"true"}`},
+		{`users[active]`, `{"[]":[{".":"users"},{".":"active"}]}`},
+		{`users.(age * 2)`, `{".()":[{".":"users"},{"*":[{".":"age"},2]}]}`},
+		{`users.orders[active]`, `{"[]":[{".":[{".":"users"},"orders"]},{".":"active"}]}`},
+		{`users.(orders[active])`, `{".()":[{".":"users"},{"[]":[{".":"orders"},{".":"active"}]}]}`},
+		{`-x`, `{"-":[{".":"x"}]}`},
+		{`-(1)`, `{"-":[1]}`},
+		{`-1`, `-1`},
+		{`-0`, `-0`},
+		{`1.2300e+99`, `1.2300e+99`},
+		{`123456789012345678901234567890`, `123456789012345678901234567890`},
+		{`a - b - c`, `{"-":[{"-":[{".":"a"},{".":"b"}]},{".":"c"}]}`},
+		{`a - (b - c)`, `{"-":[{".":"a"},{"-":[{".":"b"},{".":"c"}]}]}`},
+		{`a + b * c / d % e`, `{"+":[{".":"a"},{"%":[{"/":[{"*":[{".":"b"},{".":"c"}]},{".":"d"}]},{".":"e"}]}]}`},
+		{`a = b`, `{"=":[{".":"a"},{".":"b"}]}`},
+		{`a != b`, `{"!=":[{".":"a"},{".":"b"}]}`},
+		{`a < b`, `{"<":[{".":"a"},{".":"b"}]}`},
+		{`a <= b`, `{"<=":[{".":"a"},{".":"b"}]}`},
+		{`a > b`, `{">":[{".":"a"},{".":"b"}]}`},
+		{`not a and b or c`, `{"@or":[{"@and":[{"@not":[{".":"a"}]},{".":"b"}]},{".":"c"}]}`},
+		{`(age >= $minimum and active) or $override`, `{"@or":[{"@and":[{">=":[{".":"age"},{"$":"minimum"}]},{".":"active"}]},{"$":"override"}]}`},
+		{`$now()`, `{"$now":[]}`},
+		{`$f(1, 2)`, `{"()":[{"$":"f"},1,2]}`},
+		{`$sum([1, 2])`, `{"$sum":[[1,2]]}`},
+		{`$factory(1)(2)`, `{"()":[{"$factory":[1]},2]}`},
+		{`$(1)`, `{"()":[{"$":null},1]}`},
+		{`(function($x) {$x})(1)`, `{"()":[{"@function":{"params":["x"],"body":{"$":"x"}}},1]}`},
+		{`orders[status = "completed"].(quantity * price) ~> $sum()`, `{"~>":[{".()":[{"[]":[{".":"orders"},{"=":[{".":"status"},"completed"]}]},{"*":[{".":"quantity"},{".":"price"}]}]},{"$sum":[]}]}`},
+		{`x ~> $f(1) ~> $g()`, `{"~>":[{"~>":[{".":"x"},{"$f":[1]}]},{"$g":[]}]}`},
+		{`{label: "age", value: age, adult: age >= 18}`, `{"label":"age","value":{".":"age"},"adult":{">=":[{".":"age"},18]}}`},
+		{`{"+": 3}`, `{"@record":{"+":3}}`},
+		{`map {{host: "a", region: "eu"} => 10, {host: "b", region: "eu"} => $load}`, `{"@map":[[{"host":"a","region":"eu"},10],[{"host":"b","region":"eu"},{"$":"load"}]]}`},
+		{`function($x: Int, $factor) { $x * $factor }`, `{"@function":{"params":[{"name":"x","type":"Int"},"factor"],"body":{"*":[{"$":"x"},{"$":"factor"}]}}}`},
+		{`function() { unit }`, `{"@function":{"params":[],"body":{"@unit":null}}}`},
+		{`($minimum : Int := 18; $adults := users[age >= $minimum]; $adults.{id: id, name: name})`, `{"@block":[{":=":[{"name":"minimum","type":"Int"},18]},{":=":["adults",{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]}]},{".()":[{"$":"adults"},{"id":{".":"id"},"name":{".":"name"}}]}]}`},
+		{`map {} : Map<{host: Hostname, time: Timestamp}, Float>`, `{":":[{"@map":[]},{"Map":[{"@record":{"host":"Hostname","time":"Timestamp"}},"Float"]}]}`},
+		{`[] : Array<Option<String>>`, `{":":[[],{"Array":{"Option":"String"}}]}`},
+		{`$f : Function<Int, Bool>`, `{":":[{"$":"f"},{"->":["Int","Bool"]}]}`},
+		{`$x : A | B & C | D`, `{":":[{"$":"x"},{"|":["A",{"&":["B","C"]},"D"]}]}`},
+		{`$x : (A | B) | (C | D)`, `{":":[{"$":"x"},{"|":[{"|":["A","B"]},{"|":["C","D"]}]}]}`},
+		{`$x : custom.Box<core.Int>`, `{":":[{"$":"x"},{"custom.Box":"core.Int"}]}`},
+		{"/* begin */ users[\n age >= 18 // comment\n].name", `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.source, func(t *testing.T) {
+			text := parse(t, tc.source)
+			wire := decode(t, tc.json)
+			if !ast.Equal(text, wire) {
+				t.Fatalf("source: %s\nJSON:   %s", canonical(t, text), canonical(t, wire))
+			}
+			for _, tree := range []*ast.Tree{text, wire} {
+				formatted, err := ast.Format(tree)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := parse(t, formatted); !ast.Equal(tree, got) {
+					t.Fatalf("format %q: got %s, want %s", formatted, canonical(t, got), canonical(t, tree))
+				}
+				normal, err := ast.Normalize(tree)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if twice, err := ast.Normalize(normal); err != nil || !ast.Equal(normal, twice) {
+					t.Fatalf("normalization is not idempotent: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestCanonicalJSON(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{`{"()":[{"$":"f"},{".":[{".":[{".":"user"},"address"]},"city"]}]}`, `{"$f":[{".":[{".":"user"},"address","city"]}]}`},
+		{`{"~>":[{"~>":[0,{"$f":[]}]},{"$g":[]},{"$h":[]}]}`, `{"~>":[0,{"$f":[]},{"$g":[]},{"$h":[]}]}`},
+		{`{"@record":{"hello":1}}`, `{"hello":1}`},
+		{`{"@literal":{"+":[1,2]}}`, `{"@record":{"+":[1,2]}}`},
+		{`{"@literal":{"$":"x"}}`, `{"@record":{"$":"x"}}`},
+		{`{"@literal":{"@unknown":[{"@type":"Int"}]}}`, `{"@record":{"@unknown":[{"@record":{"@type":"Int"}}]}}`},
+		{`{"@record":{"+":{"+":[1,2]}}}`, `{"@record":{"+":{"+":[1,2]}}}`},
+		{`{"$f": [[1,2]]}`, `{"$f":[[1,2]]}`},
+		{`{"z":1,"a":2}`, `{"a":2,"z":1}`},
+		{`{"$x": [], "@unknown": 3}`, `{"$x":[],"@unknown":3}`},
+		{`{"":1}`, `{"":1}`},
+		{`{"and":[1,2]}`, `{"and":[1,2]}`},
+		{`{"! word":1}`, `{"! word":1}`},
+		{`{"@type":{"Function":["Int","Bool"]}}`, `{"@type":{"->":["Int","Bool"]}}`},
+		{`{"@map":[["b",1],["a",2],["b",3]]}`, `{"@map":[["b",1],["a",2],["b",3]]}`},
+		{`{"$" : null}`, `{"$":null}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			tree := decode(t, tc.input)
+			if got := canonical(t, tree); got != tc.want {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+			if got := canonical(t, decode(t, tc.want)); got != tc.want {
+				t.Fatalf("not idempotent: %s", got)
+			}
+		})
+	}
+}
+
+func TestJSONValidation(t *testing.T) {
+	invalid := []string{
+		``, `{`, `1 2`, `[] {}`, `{"x":}`, `01`, `1e`, `NaN`,
+		`{"+":[1]}`, `{"+":[1,2,3]}`, `{"-":[]}`, `{"-":[1,2,3]}`, `{"*":null}`,
+		`{"@not":[1,2]}`, `{"@and":[true]}`, `{"@or":false}`,
+		`{"()":[]}`, `{"$sum":42}`, `{"$sum":null}`, `{"$sum":{}}`,
+		`{"$":""}`, `{"$":1}`, `{"$":"bad-name"}`, `{"$bad-name":[]}`, `{"$$x":[]}`,
+		`{".":[]}`, `{".":[1]}`, `{".":[1,{}]}`, `{".":null}`, `{"[]":[[]]}`, `{".()":[[]]}`,
+		`{"@none":[]}`, `{"@unit":0}`, `{"@record":[]}`, `{"@map":null}`, `{"@map":[[1]]}`, `{"@map":[[1,2,3]]}`,
+		`{"@unknown":[]}`, `{"!":[]}`, `{"->":[1,2]}`, `{":=":["x",1]}`,
+		`{"~>":[1]}`, `{"~>":[1,{"$":"f"}]}`, `{"~>":[1,[]]}`,
+		`{"@function":{"params":[]}}`, `{"@function":{"params":[],"body":1,"extra":2}}`,
+		`{"@function":{"params":null,"body":1}}`, `{"@function":{"params":["$x"],"body":1}}`,
+		`{"@function":{"params":[{"name":"x"}],"body":1}}`,
+		`{"@function":{"params":[{"name":"x","type":"Int","extra":1}],"body":1}}`,
+		`{"@block":[]}`, `{"@block":[1,2]}`, `{"@block":[{":=":["x",1]}]}`,
+		`{"@block":[{":=":["x"]},1]}`, `{"@block":[{":=":["$x",1]},1]}`,
+		`{":":[1]}`, `{":":[1,42]}`, `{":":[1,""]}`, `{"@type":[]}`,
+		`{"@type":{"Array":["Int"]}}`, `{"@type":{"Option":[]}}`, `{"@type":{"Bag":["Int","Int"]}}`,
+		`{"@type":{"Map":"Int"}}`, `{"@type":{"->":["Int"]}}`, `{"@type":{"|":["Int"]}}`,
+		`{"@type":{"&":[]}}`, `{"@type":{"Int":"String","Bool":"Int"}}`,
+		`{"@type":{"@record":[]}}`, `{"@type":{"@record":{"x":42}}}`, `{"@type":{"@unknown":"Int"}}`,
+		`{"$":"x","$":"y"}`, `{"a":1,"\u0061":2}`, `{"x":{"y":1,"y":2}}`,
+		`{"@literal":{"x":1,"x":2}}`, `{"@type":{"@record":{"x":"Int","x":"String"}}}`,
+	}
+	for _, data := range invalid {
+		t.Run(data, func(t *testing.T) {
+			if _, err := ast.DecodeJSON([]byte(data)); err == nil {
+				t.Fatalf("accepted invalid JSON AST %s", data)
+			}
+		})
+	}
+	// Recognition does not depend on a standard library or a runtime schema.
+	for _, data := range []string{`{"$unknown":[]}`, `{"[]":[[1,2],0]}`, `{"@literal":{"@unknown":[]}}`, `{"@block":[1]}`} {
+		decode(t, data)
+	}
+}
+
+func TestTextValidation(t *testing.T) {
+	for _, src := range []string{
+		``, `users[`, `users[]`, `users.`, `(1`, `1)`, `a +`, `a > = b`, `a ! b`, `1 2`,
+		`"bad\q"`, `"unterminated`, `/* unterminated`, `01`, `1e`, `0xFF`, `+1`,
+		`[1,]`, `[1 2]`, `{x:1,x:2}`, `{x 1}`, `map {1}`, `map {1 =>}`, `map {1 => 2,}`,
+		`function(x) {x}`, `function($) {1}`, `function($ x) {1}`, `function($x,){1}`, `function($x) {}`, `function($x) 1`,
+		`($x := 1)`, `($x := 1;)`, `$x := 1`, `x ~> $f`,
+		`1 : Array<Int,String>`, `1 : Map<Int>`, `1 : {x:Int,x:String}`, `1 : {x}`, `1 : Array<>`, `1 : Array<Int`,
+		string([]byte{0xff}),
+	} {
+		t.Run(src, func(t *testing.T) {
+			if _, err := ast.Parse(src); err == nil {
+				t.Fatalf("accepted invalid source %q", src)
+			}
+		})
+	}
+}
+
+func TestPrecision(t *testing.T) {
+	for _, n := range []string{
+		`9007199254740993`, `9223372036854775808`, `-9223372036854775809`,
+		`1234567890123456789012345678901234567890`, `0.12345678901234567890123456789`,
+		`1.230000`, `1e1000000000`, `-0`, `-0.0`, `1E-001`,
+	} {
+		if got := canonical(t, decode(t, n)); got != n {
+			t.Errorf("number changed: got %s, want %s", got, n)
+		}
+	}
+}
+
+func TestAnnotationsAndUnmarshal(t *testing.T) {
+	tree := parse(t, "users[\n age >= 18].name")
+	if tree.Root().Origin() != "2:12" {
+		t.Errorf("source origin: %s", tree.Root().Origin())
+	}
+	if !strings.HasPrefix(decode(t, `{".":[{"$":"x"},"a/b~"]}`).Root().Origin(), "#/") {
+		t.Fatal("missing JSON origin")
+	}
+	_, err := ast.DecodeJSON([]byte(`{"a/b~":{"+":[1]}}`))
+	var se *ast.SyntaxError
+	if !errors.As(err, &se) || se.Origin != "#/a~1b~0/+" {
+		t.Fatalf("escaped diagnostic path: %v", err)
+	}
+	want := canonical(t, tree)
+	if err := json.Unmarshal([]byte(`{"+":[1]}`), tree); err == nil || canonical(t, tree) != want {
+		t.Fatal("failed UnmarshalJSON mutated the tree")
+	}
+	if err := json.Unmarshal([]byte(`{"$":"x"}`), tree); err != nil || canonical(t, tree) != `{"$":"x"}` {
+		t.Fatalf("UnmarshalJSON: %v", err)
+	}
+	if got, err := json.Marshal(tree); err != nil || string(got) != `{"$":"x"}` {
+		t.Fatalf("MarshalJSON: %s, %v", got, err)
+	}
+}
+
+func TestTraversal(t *testing.T) {
+	tree := decode(t, `{"$f":[[1,2],{".":[{"$":"user"},"name"]},{":":[3,{"Array":"Int"}]}]}`)
+	var kinds []string
+	err := ast.Walk(tree.Root(), func(e ast.Expr) error {
+		kinds = append(kinds, fmt.Sprintf("%T", e))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "*ast.Call,*ast.Ref,*ast.ArrayExpr,*ast.Integer,*ast.Integer,*ast.Field,*ast.Ref,*ast.Ascription,*ast.Integer"
+	if strings.Join(kinds, ",") != want {
+		t.Fatalf("expression positions: %v", kinds)
+	}
+	ascription := tree.Root().(*ast.Call).Args[2].(*ast.Ascription)
+	var types []string
+	if err := ast.WalkType(ascription.Type, func(t ast.TypeExpr) error {
+		types = append(types, fmt.Sprintf("%T", t))
+		return nil
+	}); err != nil || strings.Join(types, ",") != "*ast.TypeApply,*ast.TypeName" {
+		t.Fatalf("type traversal: %v, %v", types, err)
+	}
+	stop := errors.New("stop")
+	visits := 0
+	if err := ast.Walk(tree.Root(), func(e ast.Expr) error { visits++; return stop }); !errors.Is(err, stop) || visits != 1 {
+		t.Fatal("Walk failed to stop at the first error")
+	}
+	children := ast.Children(tree.Root())
+	children[0] = nil
+	if ast.Children(tree.Root())[0] == nil {
+		t.Fatal("Children returned mutable internal storage")
+	}
+}
+
+func TestGeneratedTrees(t *testing.T) {
+	good, err := ast.NewTree(&ast.RecordExpr{Fields: map[string]ast.Expr{"+": &ast.Integer{N: 3}}})
+	if err != nil || canonical(t, good) != `{"@record":{"+":3}}` {
+		t.Fatalf("generated Record: %v", err)
+	}
+	cycle := &ast.Field{Name: "x"}
+	cycle.Base = cycle
+	typeCycle := &ast.TypeApply{Name: "Array"}
+	typeCycle.Args = []ast.TypeExpr{typeCycle}
+	for _, e := range []ast.Expr{
+		nil, (*ast.Ref)(nil), cycle, &ast.Field{Name: "x"}, &ast.Number{Text: " 1"},
+		&ast.Number{Text: "1 "}, &ast.Number{Text: "null"}, &ast.Number{Text: "01"},
+		&ast.Ref{Name: "bad name"}, &ast.Unary{Op: "+", Operand: &ast.Integer{}},
+		&ast.Binary{Op: "[]", Pair: ast.Pair[ast.Expr]{Left: &ast.Integer{}, Right: &ast.Integer{}}},
+		&ast.Logical{Op: "+"}, &ast.Pipeline{Input: &ast.Integer{}},
+		&ast.Pipeline{Input: &ast.Integer{}, Stages: []*ast.Call{nil}},
+		&ast.Function{Params: []ast.Parameter{{Name: "$x"}}, Body: &ast.Integer{}},
+		&ast.TypeValue{Type: &ast.TypeApply{Name: "Array", Args: []ast.TypeExpr{}}},
+		&ast.TypeValue{Type: typeCycle},
+	} {
+		if _, err := ast.NewTree(e); err == nil {
+			t.Errorf("accepted invalid generated tree: %T", e)
+		}
+	}
+	if err := ast.Walk(cycle, func(ast.Expr) error { return nil }); err == nil {
+		t.Fatal("Walk accepted a cycle")
+	}
+	if err := ast.WalkType(typeCycle, func(ast.TypeExpr) error { return nil }); err == nil {
+		t.Fatal("WalkType accepted a cycle")
+	}
+	for _, data := range []string{`{"@type":"Int"}`, `{"@block":[1]}`} {
+		if _, err := ast.Format(decode(t, data)); err == nil {
+			t.Fatalf("expected unsupported text spelling: %s", data)
+		}
+	}
+}
+
+func TestDepthLimit(t *testing.T) {
+	data := strings.Repeat("[", 600) + "0" + strings.Repeat("]", 600)
+	if _, err := ast.DecodeJSON([]byte(data)); err == nil {
+		t.Fatal("accepted excessive JSON nesting")
+	}
+	text := strings.Repeat("(", 600) + "0" + strings.Repeat(")", 600)
+	if _, err := ast.Parse(text); err == nil {
+		t.Fatal("accepted excessive text nesting")
+	}
+	// Expression and wire depths differ: each binary node adds both an object
+	// and an operand array. A valid generated tree must still round-trip.
+	var root ast.Expr = &ast.Integer{N: 1}
+	for range 300 {
+		root = &ast.Binary{Op: "+", Pair: ast.Pair[ast.Expr]{Left: root, Right: &ast.Integer{N: 1}}}
+	}
+	tree, err := ast.NewTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decode(t, canonical(t, tree)); !ast.Equal(tree, got) {
+		t.Fatal("valid tree's wire depth prevents round-trip")
+	}
+}
+
+func FuzzJSONRoundTrip(f *testing.F) {
+	for _, seed := range []string{
+		`null`, `1`, `{".":[{".":"user"},"name"]}`, `{"$f":[[1,2]]}`,
+		`{"@literal":{"@unknown":[1,2]}}`, `{"@type":{"Map":["String","Int"]}}`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data string) {
+		tree, err := ast.DecodeJSON([]byte(data))
+		if err != nil {
+			return
+		}
+		wire := canonical(t, tree)
+		if got := canonical(t, decode(t, wire)); got != wire {
+			t.Fatalf("unstable JSON: %s -> %s", wire, got)
+		}
+		if source, err := ast.Format(tree); err == nil {
+			if other := parse(t, source); !ast.Equal(tree, other) {
+				t.Fatalf("text changed syntax: %s -> %q -> %s", wire, source, canonical(t, other))
+			}
+		}
+	})
+}
+
+func FuzzTextRoundTrip(f *testing.F) {
+	for _, seed := range []string{`users[age >= $minimum].name`, `($x := 1; $f($x))`, `map {} : Map<String, Int>`, `-1`, `not active`} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, source string) {
+		tree, err := ast.Parse(source)
+		if err != nil {
+			return
+		}
+		formatted, err := ast.Format(tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := parse(t, formatted); !ast.Equal(tree, got) {
+			t.Fatalf("text changed syntax: %s -> %q -> %s", canonical(t, tree), formatted, canonical(t, got))
+		}
+	})
+}
