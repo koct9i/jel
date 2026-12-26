@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/exec"
 )
 
 const usage = `Usage: jel EXPRESSION
@@ -49,5 +50,33 @@ func evaluate(source string, out io.Writer) error {
 	}
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
-	return encoder.Encode(result)
+	return encoder.Encode(display(result))
+}
+
+// Reflection returns actual descriptors. Use their public spellings for
+// display without serializing runtime identities or closure state.
+func display(value any) any {
+	switch v := value.(type) {
+	case ast.Type:
+		return v.String()
+	case exec.OperatorValue:
+		return v.Type().String()
+	case exec.PartialValue:
+		return v.Type().String()
+	case exec.FunctionValue:
+		return v.Type().String()
+	case ast.Array:
+		out := make(ast.Array, len(v))
+		for i, item := range v {
+			out[i] = display(item)
+		}
+		return out
+	case ast.Record:
+		out := make(ast.Record, len(v))
+		for key, item := range v {
+			out[key] = display(item)
+		}
+		return out
+	}
+	return value
 }

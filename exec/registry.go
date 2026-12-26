@@ -25,14 +25,16 @@ type Operation struct {
 	Lift      LiftPolicy
 }
 
-// Registry is an immutable table of binary operations. Its zero value
+// Registry is an immutable table of operations and application rules. Its zero value
 // selects the built-ins.
 type Registry struct {
-	ops map[Op]Operation
+	ops   map[Op]Operation
+	rules map[ruleKey][]CallRule
 }
 
-// NewRegistry checks and snapshots a complete operation table.
-func NewRegistry(operations map[Op]Operation) (Registry, error) {
+// NewRegistry snapshots a complete binary operation table and extends the
+// built-in higher-order rules with the supplied call rules.
+func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, error) {
 	table := make(map[Op]Operation, len(operations))
 	for _, op := range slices.Sorted(maps.Keys(operations)) {
 		operation := operations[op]
@@ -58,7 +60,13 @@ func NewRegistry(operations map[Op]Operation) (Registry, error) {
 		operation.Rules = slices.Clone(operation.Rules)
 		table[op] = operation
 	}
-	return Registry{table}, nil
+	r := Registry{ops: table, rules: make(map[ruleKey][]CallRule)}
+	for _, rule := range append(builtinCallRules(), rules...) {
+		if err := r.register(rule); err != nil {
+			return Registry{}, err
+		}
+	}
+	return r, nil
 }
 
 func (o Overload) check() error {
@@ -87,46 +95,139 @@ var defaults = func() Registry {
 	return r
 }()
 
-// Checker carries the registry and the remaining implicit lifting permission
-// through parameterized rule resolution.
+// Checker caches bindings for one compilation. A Registry can create many
+// independent checkers for concurrent compilations.
 type Checker struct {
 	registry Registry
 	lift     bool
+	cache    map[signatureKey][]*Kernel
+	active   map[signatureKey][]signature
 }
 
-// Bind resolves a binary operation without reading any input values.
-func (r Registry) Bind(op Op, left, right types.Type) (*Kernel, error) {
+type signatureKey struct {
+	ruleKey
+	lift bool
+}
+type signature struct {
+	target types.Type
+	args   []types.Type
+}
+
+func (r Registry) Checker() *Checker {
 	if r.ops == nil {
 		r = defaults
 	}
-	return (&Checker{r, true}).Bind(op, left, right)
+	return &Checker{registry: r, lift: true, cache: make(map[signatureKey][]*Kernel), active: make(map[signatureKey][]signature)}
 }
 
-// Bind resolves a sub-operation under the current lifting policy.
+func (r Registry) Bind(op Op, left, right types.Type) (*Kernel, error) {
+	return r.Checker().Bind(op, left, right)
+}
+
 func (c *Checker) Bind(op Op, left, right types.Type) (*Kernel, error) {
-	if err := left.Check(); err != nil {
-		return nil, err
-	}
-	if err := right.Check(); err != nil {
-		return nil, err
-	}
-	k, err := c.match(op, left, right)
+	return c.Resolve(types.OperatorOf(op), left, right)
+}
+
+// ResolveAs checks the required output even when the input signature was cached.
+func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Kernel, error) {
+	k, err := c.Resolve(target, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%s %s %s: %w", left, op, right, err)
+		return nil, err
 	}
-	if k == nil {
-		return nil, fmt.Errorf("unsupported %s %s %s", left, op, right)
+	if !k.Result.AssignableTo(result) {
+		return nil, fmt.Errorf("%s %v returns %s, expected %s", target, args, k.Result, result)
 	}
 	return k, nil
 }
 
-func (c *Checker) match(op Op, left, right types.Type) (*Kernel, error) {
-	operation := c.registry.ops[op]
-	for _, overload := range operation.Overloads {
-		if overload.Left.Equal(left) && overload.Right.Equal(right) {
-			return &Kernel{Op: op, Overload: overload, Form: "native"}, nil
+// Resolve binds an application from its static types. Treat the returned
+// kernel as immutable. No callable or captured value enters the cache.
+func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error) {
+	if err := target.Check(); err != nil {
+		return nil, err
+	}
+	for _, t := range args {
+		if err := t.Check(); err != nil {
+			return nil, err
 		}
 	}
+	key := signatureKey{keyOf(target, len(args)), c.lift}
+	for _, k := range c.cache[key] {
+		if k.Callable.Equal(target) && slices.EqualFunc(k.Args, args, types.Type.Equal) {
+			return k, nil
+		}
+	}
+	active := c.active[key]
+	for _, s := range active {
+		if s.target.Equal(target) && slices.EqualFunc(s.args, args, types.Type.Equal) {
+			return nil, fmt.Errorf("recursive resolution of %s %v", target, args)
+		}
+	}
+	c.active[key] = append(active, signature{target, args})
+	defer func() { c.active[key] = active }()
+	k, err := c.resolve(target, args)
+	if err != nil {
+		return nil, fmt.Errorf("%s %v: %w", target, args, err)
+	}
+	if k == nil {
+		if op, ok := target.(*types.OperatorType); ok && len(args) == 2 {
+			return nil, fmt.Errorf("unsupported %s %s %s", args[0], op.ID(), args[1])
+		}
+		return nil, fmt.Errorf("unsupported call %s %v", target, args)
+	}
+	if err := k.Result.Check(); err != nil {
+		return nil, err
+	}
+	// A host rule may reuse its declaration across concurrent checkers.
+	bound := *k
+	k = &bound
+	k.Callable = target
+	k.Args = slices.Clone(args)
+	if op, ok := target.(*types.OperatorType); ok {
+		k.Op = op.ID()
+	}
+	c.cache[key] = append(c.cache[key], k)
+	return k, nil
+}
+
+func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, error) {
+	if p, ok := target.(*types.PartialType); ok {
+		return c.bindPartial(p, args)
+	}
+	op, isOp := target.(*types.OperatorType)
+	if isOp && len(args) == 2 {
+		for _, o := range c.registry.ops[op.ID()].Overloads {
+			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
+				return &Kernel{Op: op.ID(), Overload: o, Form: "native"}, nil
+			}
+		}
+	}
+	if k, err := c.selectRule(target, args); k != nil || err != nil {
+		return k, err
+	}
+	switch t := target.(type) {
+	case *types.OperatorType:
+		if _, builtin := builtinArity(t.ID()); builtin {
+			return c.builtin(t.ID(), args)
+		}
+		if len(args) != 2 {
+			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
+		}
+		if c.lift && c.registry.ops[t.ID()].Lift == LiftExact {
+			return c.liftKernel(t.ID(), args[0], args[1])
+		}
+		return nil, nil
+	case *types.FunctionType:
+		return bindFunction(t, args)
+	case *types.MapType:
+		return bindLookup(t, args)
+	default:
+		return nil, fmt.Errorf("call compilation is not implemented for %s", target)
+	}
+}
+
+func (c *Checker) parameterized(op Op, left, right types.Type) (*Kernel, error) {
+	operation := c.registry.ops[op]
 	var match *Kernel
 	for _, rule := range operation.Rules {
 		k, err := rule(c, op, left, right)
@@ -147,8 +248,5 @@ func (c *Checker) match(op Op, left, right types.Type) (*Kernel, error) {
 		}
 		match = k
 	}
-	if match != nil || !c.lift || operation.Lift != LiftExact {
-		return match, nil
-	}
-	return c.liftKernel(op, left, right)
+	return match, nil
 }

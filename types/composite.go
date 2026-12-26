@@ -113,40 +113,26 @@ func (t *MapType) check(depth int) error {
 	return nil
 }
 
-type signature[D interface {
-	Type
-	Argument() Type
-	Result() Type
-}] struct{ pairType[D] }
-
-func (s *signature[D]) Argument() Type {
-	argument, _ := s.pair()
-	return argument
-}
-func (s *signature[D]) Result() Type {
-	_, result := s.pair()
-	return result
-}
-
-func (s *signature[D]) assignTo(dst Type) bool {
-	other, ok := dst.(D)
-	return ok && assignable(other.Argument(), s.Argument()) && assignable(s.Result(), other.Result())
-}
-
-type FunctionType struct{ signature[*FunctionType] }
-type PartialFunctionType struct {
-	signature[*PartialFunctionType]
-}
+type FunctionType struct{ pairType[*FunctionType] }
 
 func FunctionOf(argument, result Type) *FunctionType {
 	t := construct(&FunctionType{}, KindFunction)
 	t.first, t.second = requireType(argument), requireType(result)
 	return t
 }
-func PartialFunctionOf(argument, result Type) *PartialFunctionType {
-	t := construct(&PartialFunctionType{}, KindPartialFunction)
-	t.first, t.second = requireType(argument), requireType(result)
-	return t
+
+func (t *FunctionType) Argument() Type {
+	argument, _ := t.pair()
+	return argument
+}
+func (t *FunctionType) Result() Type {
+	_, result := t.pair()
+	return result
+}
+
+func (t *FunctionType) assignTo(dst Type) bool {
+	other, ok := dst.(*FunctionType)
+	return ok && assignable(other.Argument(), t.Argument()) && assignable(t.Result(), other.Result())
 }
 
 type RecordType struct {

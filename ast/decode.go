@@ -191,6 +191,17 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return at(pos, &None{}), nil
 		}
 		return at(pos, &Unit{}), nil
+	case "@operator":
+		token, ok := payload.(string)
+		if !ok || !strictOperator(token) {
+			return nil, syntax(pos, "invalid operator reference")
+		}
+		return at(pos, &OperatorRef{Op: token}), nil
+	case "@blank":
+		if payload != nil {
+			return nil, syntax(pos, "expected null blank payload")
+		}
+		return at(pos, &Blank{}), nil
 	case "@literal":
 		return decodeExpr(payload, pos, true)
 	case "@record":

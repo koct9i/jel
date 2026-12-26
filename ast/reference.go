@@ -50,6 +50,11 @@ func (n *Ref) resolve(s scope) (Expr, error) {
 	sym := s.current
 	if n.Name != "" {
 		sym = s.names[n.Name]
+		if sym == nil {
+			if v, ok := exec.Builtin(n.Name); ok {
+				sym = &symbol{name: "$" + n.Name, typ: v.Type(), builtin: true}
+			}
+		}
 	}
 	if sym == nil {
 		return nil, fmt.Errorf("%s: undefined $%s", n.origin, n.Name)
@@ -65,6 +70,9 @@ func (n *Ref) check(c *Compiler) (Type, error) {
 }
 
 func (n *Ref) eval(run *exec.Run, f *frame) (Value, error) {
+	if n.sym.builtin {
+		return exec.OperatorValue{ID: n.Name}, nil
+	}
 	for f != nil {
 		if f.sym == n.sym {
 			v, err := exec.Read(run.Context, f.value)

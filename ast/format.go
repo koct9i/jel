@@ -26,7 +26,7 @@ func bareField(s string) bool {
 		return false
 	}
 	switch s {
-	case "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or":
+	case "_", "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or":
 		return false
 	}
 	return true
@@ -55,6 +55,10 @@ func formatExpr(e Expr) (string, error) {
 		return "none", nil
 	case *Unit:
 		return "unit", nil
+	case *Blank:
+		return "_", nil
+	case *OperatorRef:
+		return "(" + n.Op + ")", nil
 	case *Ref:
 		return "$" + n.Name, nil
 	case *Field:

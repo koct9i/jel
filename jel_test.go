@@ -15,6 +15,8 @@ func TestRun(t *testing.T) {
 		{[]string{"not", "false"}, 0, "true", ""},
 		{[]string{"-42"}, 0, "-42", ""},
 		{[]string{`[{name: "Ada", age: 18}, {name: "Bo", age: 16}][age >= 18].name`}, 0, `["Ada"]`, ""},
+		{[]string{"$typeOf((* )(_, 2))"}, 0, `"Partial<Operator<Mul>, _, Int>"`, ""},
+		{[]string{"$reduce([2,3,4], (*))"}, 0, "24", ""},
 		{[]string{"--help"}, 0, usage, ""},
 		{nil, 2, "", usage},
 		{[]string{"1 >="}, 1, "", "expected expression"},

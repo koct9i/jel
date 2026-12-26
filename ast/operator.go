@@ -38,7 +38,11 @@ func (n *Binary) check(c *Compiler) (Type, error) {
 	if err != nil {
 		return InvalidType, err
 	}
-	return n.bind(c, n.origin, n.Op, args.Left, args.Right)
+	n.kernel, err = c.checker.Bind(n.Op, args.Left, args.Right)
+	if err != nil {
+		return InvalidType, fmt.Errorf("%s: %w", n.origin, err)
+	}
+	return n.kernel.Result, nil
 }
 
 func (n *Binary) eval(run *exec.Run, f *frame) (Value, error) {
@@ -46,7 +50,11 @@ func (n *Binary) eval(run *exec.Run, f *frame) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return n.apply(run, n.origin, args.Left, args.Right)
+	v, err := n.kernel.Invoke(run, exec.OperatorValue{ID: n.kernel.Op}, args.Left, args.Right)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", n.origin, err)
+	}
+	return v, nil
 }
 
 func (n *Logical) resolve(s scope) (Expr, error) {

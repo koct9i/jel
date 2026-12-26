@@ -130,6 +130,13 @@ func (w *writer) expr(e Expr) (any, error) {
 		return op("@none", nil), nil
 	case *Unit:
 		return op("@unit", nil), nil
+	case *OperatorRef:
+		if !strictOperator(n.Op) {
+			return nil, syntax(pos, "invalid operator reference %q", n.Op)
+		}
+		return op("@operator", n.Op), nil
+	case *Blank:
+		return nil, syntax(pos, "blank outside call argument")
 	case *Ref:
 		if n.Name == "" {
 			return op("$", nil), nil
@@ -208,9 +215,16 @@ func (w *writer) expr(e Expr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		args, err := w.list(n.Args)
-		if err != nil {
-			return nil, err
+		args := make([]any, len(n.Args))
+		for i, arg := range n.Args {
+			if blank, ok := arg.(*Blank); ok && blank != nil {
+				args[i] = op("@blank", nil)
+				continue
+			}
+			args[i], err = w.expr(arg)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if ref, ok := n.Callee.(*Ref); ok && ref.Name != "" {
 			return op("$"+ref.Name, args), nil

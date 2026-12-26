@@ -71,6 +71,22 @@ func ResolveType(expr TypeExpr, resolver types.Resolver) (TypeExpr, error) {
 			if len(n.Args) == 0 || (n.Name != "->" && !typeName(n.Name)) {
 				return nil, fmt.Errorf("invalid type application %q", n.Name)
 			}
+			if n.Name == "Operator" {
+				if len(n.Args) != 1 {
+					return nil, fmt.Errorf("Operator expects one identity")
+				}
+				id, ok := n.Args[0].(*TypeName)
+				if !ok || id == nil {
+					return nil, fmt.Errorf("expected an operator identity")
+				}
+				t, err := types.NamedOperator(id.Name)
+				if err != nil {
+					return nil, err
+				}
+				arg := typeAt(id.Origin(), &TypeName{Name: id.Name})
+				arg.setResolved(t)
+				return resolved(&TypeApply{Name: n.Name, Args: []TypeExpr{arg}}, t), nil
+			}
 			name, args = n.Name, n.Args
 		case *UnionType:
 			name, args = "|", n.Members
@@ -118,19 +134,16 @@ func (n *Ascription) resolve(s scope) (Expr, error) {
 }
 
 func (n *Ascription) check(c *Compiler) (Type, error) {
-	actual, err := c.check(n.Expr)
+	var err error
+	n.view, err = c.ascribe(n.Expr, n.TypeExpr.Resolved())
 	if err != nil {
-		return InvalidType, err
+		return InvalidType, fmt.Errorf("%s: %w", n.origin, err)
 	}
-	target := n.TypeExpr.Resolved()
-	if !actual.AssignableTo(target) {
-		return InvalidType, fmt.Errorf("%s: %s is not assignable to %s", n.origin, actual, target)
-	}
-	return target, nil
+	return n.TypeExpr.Resolved(), nil
 }
 
 func (n *Ascription) eval(run *exec.Run, f *frame) (Value, error) {
-	return evaluate(run, n.Expr, f)
+	return evaluateView(run, n.Expr, f, n.view)
 }
 
 func resolveTypeExpr(n TypeExpr, s scope) (Expr, error) {

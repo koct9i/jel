@@ -54,7 +54,10 @@ func TestCheckedExecutors(t *testing.T) {
 	logical := p.root.(*Logical)
 	unary := logical.Left.(*Unary)
 	binary := unary.Operand.(*Binary)
-	for _, op := range []*operation{&logical.operation, &unary.operation, &binary.operation} {
+	if binary.kernel == nil || binary.kernel.Result != types.BoolType || binary.kernel.Op != ">=" {
+		t.Fatal("missing checked Bool kernel")
+	}
+	for _, op := range []*operation{&logical.operation, &unary.operation} {
 		if op.impl == nil || op.impl.Type() != types.BoolType {
 			t.Fatal("missing checked Bool executor")
 		}

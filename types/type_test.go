@@ -51,7 +51,7 @@ func TestResolver(t *testing.T) {
 		t.Fatalf("Set = %v, %v", set, err)
 	}
 	fn, err := r.Resolve("->", key, m)
-	if err != nil || !fn.Equal(types.FunctionOf(key, m)) || fn.Equal(types.PartialFunctionOf(key, m)) {
+	if err != nil || !fn.Equal(types.FunctionOf(key, m)) {
 		t.Fatalf("function signature %v, %v", fn, err)
 	}
 }
@@ -71,6 +71,7 @@ func TestResolverRejectsInvalidTypes(t *testing.T) {
 		name string
 		args []types.Type
 	}{
+		{"PartialFunction", []types.Type{types.IntType, types.StringType}},
 		{"Unknown", nil}, {"Array", nil}, {"Tuple", nil}, {"Map", []types.Type{types.IntType}},
 		{"Int", []types.Type{types.BoolType}}, {"&", []types.Type{types.IntType}},
 		{"|", []types.Type{types.InvalidType, types.UnresolvedType}}, {"Bag", []types.Type{types.InvalidType}},
@@ -135,8 +136,8 @@ func TestAssignability(t *testing.T) {
 		{types.MapOf(host, types.IntType), types.MapOf(other, types.IntType), false},
 		{types.FunctionOf(types.NumberType, types.IntType), types.FunctionOf(types.IntType, types.NumberType), true},
 		{types.FunctionOf(types.IntType, types.NumberType), types.FunctionOf(types.NumberType, types.IntType), false},
-		{types.PartialFunctionOf(types.NumberType, types.IntType), types.PartialFunctionOf(types.IntType, types.NumberType), true},
-		{types.PartialFunctionOf(types.NumberType, types.IntType), types.FunctionOf(types.IntType, types.NumberType), false},
+		{types.FunctionOf(types.NumberType, types.OptionOf(types.IntType)), types.FunctionOf(types.IntType, types.OptionOf(types.NumberType)), true},
+		{types.FunctionOf(types.NumberType, types.OptionOf(types.IntType)), types.FunctionOf(types.IntType, types.NumberType), false},
 		{types.UnionOf(types.IntType, types.DecimalType), types.NumberType, true},
 		{types.UnionOf(types.IntType, types.StringType), types.NumberType, false},
 		{types.IntType, types.IntersectionOf(types.NumberType, types.IntType), true},
@@ -250,7 +251,7 @@ func TestExactDescriptors(t *testing.T) {
 	if !ok || fn.Argument() != types.IntType || fn.Result() != types.StringType {
 		t.Fatalf("bad signature %v", f)
 	}
-	for _, other := range []types.Type{resolve("PartialFunction", types.IntType, types.StringType), resolve("Map", types.IntType, types.StringType)} {
+	for _, other := range []types.Type{resolve("Function", types.IntType, resolve("Option", types.StringType)), resolve("Map", types.IntType, types.StringType)} {
 		if f.Equal(other) || f.AssignableTo(other) || other.AssignableTo(f) {
 			t.Fatalf("function confused with %T", other)
 		}

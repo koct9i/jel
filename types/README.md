@@ -15,8 +15,7 @@ to a single member, so their constructors return `types.Type`.
 Generic mixins share operations across descriptors. The assignment mixin
 checks both schemas once and defaults to exact equality. Numeric scalars
 add widening to `Number`. Array, Bag and Option share element covariance.
-Function and PartialFunction share argument and result variance. These
-mixins check that the constructors match before comparing their arguments.
+Function arguments are contravariant and results are covariant.
 
 Use the shared primitive descriptors and constructors to obtain initialized
 descriptors. Copy the interface when passing a descriptor around. A zero
@@ -84,7 +83,7 @@ and inadmissible keys. Compilation and `Validate` also check schemas.
 | `Tuple` | One or more ordered types |
 | `Map` | A keyable key type and a value type |
 | `Set<K>` | Alias for `Map<K, Unit>` |
-| `Function` or `->`, `PartialFunction` | Argument type and result type |
+| `Function` or `->` | Argument type and result type |
 | `RecordOf` | A closed set of named fields |
 | `\|`, `&` | Two or more members in source syntax |
 
@@ -99,6 +98,24 @@ Union and intersection checks are conservative.
 The initial key policy admits Bool, Int, String, Timestamp, Duration, Null,
 Unit, nominal types with keyable representations, and Records and Tuples of
 keyable components. Other types require further key equality rules.
+
+## Callable descriptors
+
+Use `Function<K, Option<V>>` for a function that can return no value
+for a key. A `Map<K, V>` has the same lookup result and also supports
+enumerating its entries.
+
+`OperatorOf("+")` identifies the singleton `Operator<Add>`.
+`NamedOperator("Add")` resolves the same identity from type syntax.
+`PartialOf(target, slots...)` preserves the target descriptor and the
+location and type of each capture. Use `BlankType` for a missing argument.
+A blank is invalid as a standalone schema.
+
+`Signature(params, result)` builds a Function descriptor and
+`Parameters()` recovers the positional types. Multiple parameters use
+a Tuple and zero parameters use Unit. A single Tuple or Unit parameter
+uses a one-slot Tuple to preserve arity. The [execution package](../exec/README.md#first-class-calls)
+supplies the runtime operator, partial and function values.
 
 ## Host values
 
@@ -131,6 +148,6 @@ including nominal types with a scalar representation. Built-in stores
 supply a `types.ScalarView` or `types.CollectionView` automatically. Use
 `store.WrapScalar` or `store.Wrap` to expose a custom typed provider to
 validation. The provider guarantees that reads conform to its declared
-schema. Bag and callable host representations remain open.
+schema. The Bag host representation remains open.
 Runtime descriptors reject ordinary JSON serialization because it would lose
 declaration identity. Use the AST to exchange type expressions.

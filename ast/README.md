@@ -141,7 +141,7 @@ Executors are excluded from serialized syntax.
 Use `ast.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
 and planning. Each field is optional. After type checking, the compiler
-offers each eager binary kernel to `Provider.Plan` once. Every evaluation
+offers shared kernels to the configured providers once per binding. Every evaluation
 shares one fresh `exec.Run` across the expression and reads its own inputs.
 
 | Operands | Operators |
@@ -189,10 +189,52 @@ as a typed in-memory Map. Comparisons produce a Bool per key.
 Try an expression from the module root with
 `go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
 
-Other syntax can be read, generated, traversed and round-tripped, but compilation
-reports an unsupported form. Map literals and calls, Decimal arithmetic,
-functions, bindings and the broader algebra in [JEL](../jel.md) remain
-future implementation work.
+### Operator values and calls
+
+Parenthesized strict binary operators are values. The AST keeps `(+)`,
+`1 + 2` and `(+)(1, 2)` distinct. JSON uses `{"@operator":"+"}` for
+the reference and `{"@blank":null}` for a complete argument slot. Use
+`$._` for a field named `_`. Logical forms retain short-circuit behavior.
+
+```jel
+$add := (+);
+$double := (*)(_, 2);
+{
+  mixed: $add(2, 3.5),
+  total: $reduce([1, 2, 3], $add),
+  scaled: $map([1.5, 3.5], $double)
+}
+```
+
+Blocks allow sequential bindings at the top level, inside parentheses
+and in function bodies. Names resolve lexically, including the built-ins.
+An operator retains its identity across aliases. Each use can select a
+different signature. An ascription such as
+`(+) : Function<(Int, Int), Int>` restricts the callable to one signature.
+Ordinary functions capture their lexical environment. Unannotated
+parameters need a call or callback context that determines one signature.
+For example, `$reduce([1, 2, 3], function($x, $y) { $x + $y })` infers Int
+for both parameters.
+
+A call with blanks evaluates the target and captures once. The next call
+fills the blanks left to right. `$map` and `$reduce` bind the callback before
+reading the Array. Reduction starts with the first value, proceeds left
+to right and reports an error for an empty Array. An empty Array can
+carry an element type through ascription, as in
+`$map([] : Array<Float>, (*)(_, 2))`.
+
+A supplied Map is callable by key and returns an Option, like
+`$lookup($prices, $sku)`. Use `$zipWith($a, $b, "exact", (+))` for
+a callback over aligned Map entries. Only exact alignment is supported.
+
+`$typeOf` returns a runtime descriptor. `$signature` requires a selected
+signature when a family is overloaded. `$describe` reports overloads,
+rules, partial slots and selected properties. Unknown properties appear
+as null. The CLI prints type descriptors as strings. The compiler's
+`CallProvider` field configures [general call planning](../exec/README.md#first-class-calls).
+
+Map literals, pipelines, Decimal arithmetic and the broader algebra in
+[JEL](../jel.md) remain future implementation work.
 
 Compilation copies syntax before binding or checking. Programs are immutable
 and support concurrent evaluation with independent frames. Callers must keep

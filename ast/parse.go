@@ -172,7 +172,7 @@ func Parse(src string) (*Tree, error) {
 			break
 		}
 	}
-	root, err := p.expr(0)
+	root, err := p.block(p.tok().pos)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +300,8 @@ func (p *parser) prefix() (Expr, error) {
 		case "not":
 			e, err := p.expr(8)
 			return at(t.pos, &Unary{Op: "@not", Operand: e}), err
+		case "_":
+			return nil, syntax(t.pos, "blank requires a complete argument slot")
 		case "and", "or":
 			return nil, syntax(t.pos, "expected expression")
 		default:
@@ -323,7 +325,16 @@ func (p *parser) prefix() (Expr, error) {
 			e, err := p.expr(8)
 			return at(t.pos, &Unary{Op: "-", Operand: e}), err
 		case "(":
-			return p.paren(t.pos)
+			if strictOperator(p.tok().text) && p.tokens[p.i+1].text == ")" {
+				op := p.tok()
+				p.i += 2
+				return at(op.pos, &OperatorRef{Op: op.text}), nil
+			}
+			e, err := p.block(t.pos)
+			if err != nil {
+				return nil, err
+			}
+			return e, p.expect(")")
 		case "[":
 			es, err := p.exprList("]")
 			return at(t.pos, &ArrayExpr{Items: es}), err
@@ -388,9 +399,16 @@ func (p *parser) exprList(end string) ([]Expr, error) {
 		return out, nil
 	}
 	for {
-		e, err := p.expr(0)
-		if err != nil {
-			return nil, err
+		var e Expr
+		if end == ")" && p.is("_") && (p.tokens[p.i+1].text == "," || p.tokens[p.i+1].text == ")") {
+			e = at(p.tok().pos, &Blank{})
+			p.i++
+		} else {
+			var err error
+			e, err = p.expr(0)
+			if err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, e)
 		if p.take(end) {
@@ -526,7 +544,7 @@ func (p *parser) function(pos string) (Expr, error) {
 	if err := p.expect("{"); err != nil {
 		return nil, err
 	}
-	body, err := p.expr(0)
+	body, err := p.block(p.tok().pos)
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +555,7 @@ func (p *parser) function(pos string) (Expr, error) {
 	return out, nil
 }
 
-func (p *parser) paren(pos string) (Expr, error) {
+func (p *parser) block(pos string) (Expr, error) {
 	bindings := make([]Binding, 0)
 	for p.is("$") {
 		saved := p.i
@@ -557,9 +575,6 @@ func (p *parser) paren(pos string) (Expr, error) {
 	}
 	result, err := p.expr(0)
 	if err != nil {
-		return nil, err
-	}
-	if err := p.expect(")"); err != nil {
 		return nil, err
 	}
 	if len(bindings) == 0 {
@@ -618,6 +633,17 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 		t, err := p.typ(0)
 		if err != nil {
 			return nil, err
+		}
+		if p.is(",") {
+			args := []TypeExpr{t}
+			for p.take(",") {
+				arg, err := p.typ(0)
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, arg)
+			}
+			t = typeAt(start.pos, &TypeApply{Name: "Tuple", Args: args})
 		}
 		return t, p.expect(")")
 	}

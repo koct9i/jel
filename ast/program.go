@@ -13,8 +13,10 @@ type Record = types.Record
 type Array = types.Array
 
 type symbol struct {
-	name string
-	typ  Type
+	name    string
+	typ     Type
+	pending Expr
+	builtin bool
 }
 
 type scope struct {
@@ -70,15 +72,18 @@ type Program struct {
 // Compiler configures binding and planning. The zero value uses the built-in
 // types and operations with local execution.
 type Compiler struct {
-	Types      types.Resolver
-	Operations exec.Registry
-	Provider   exec.Provider
+	Types        types.Resolver
+	Operations   exec.Registry
+	Provider     exec.Provider
+	CallProvider exec.CallProvider
+	checker      *exec.Checker
 }
 
 // Compile binds and checks a private copy of the tree. The execution subset is
 // Int, Float, String, Bool and null literals, references, Records, Arrays, one-layer
 // field projection, Array and Map filters and projections, Int and Float
-// arithmetic, comparisons, Boolean logic, type ascriptions and type values.
+// arithmetic, comparisons, Boolean logic, type ascriptions, type values,
+// lexical blocks, functions, operator values, calls and partial applications.
 // Binary arithmetic and comparisons lift over one Array or Map layer.
 // Unary operators also apply to Arrays.
 // Type names are resolved using the built-in environment.
@@ -123,6 +128,7 @@ func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program,
 		}
 		s.names[name] = &symbol{name: "$" + name, typ: names[name]}
 	}
+	c.checker = c.Operations.Checker()
 	root, err := resolve(t.root, s)
 	if err != nil {
 		return nil, err
@@ -130,14 +136,43 @@ func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program,
 	if _, err := c.check(root); err != nil {
 		return nil, err
 	}
-	if c.Provider != nil {
+	if c.CallProvider == nil {
+		c.CallProvider, _ = c.Provider.(exec.CallProvider)
+	}
+	if c.Provider != nil || c.CallProvider != nil {
+		planned := map[*exec.Kernel]*exec.Kernel{}
 		err := Walk(root, func(e Expr) error {
-			if n, ok := e.(*Binary); ok {
-				plan, err := n.impl.Plan(c.Provider)
-				if err != nil {
-					return fmt.Errorf("%s: %w", n.origin, err)
+			var slots []**exec.Kernel
+			switch n := e.(type) {
+			case *Binary:
+				slots = append(slots, &n.kernel)
+			case *Call:
+				slots = append(slots, &n.kernel)
+				for i := range n.views {
+					slots = append(slots, &n.views[i])
 				}
-				n.impl = plan
+			case *Ascription:
+				slots = append(slots, &n.view)
+			case *Block:
+				for i := range n.views {
+					slots = append(slots, &n.views[i])
+				}
+			}
+			for _, slot := range slots {
+				k := *slot
+				if k == nil {
+					continue
+				}
+				if plan, ok := planned[k]; ok {
+					*slot = plan
+					continue
+				}
+				plan, err := k.Plan(c.Provider, c.CallProvider)
+				if err != nil {
+					return fmt.Errorf("%s: %w", e.Origin(), err)
+				}
+				planned[k] = plan
+				*slot = plan
 			}
 			return nil
 		})

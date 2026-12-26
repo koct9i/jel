@@ -37,6 +37,7 @@ type BinaryFunc func(*Run, Value, Value) (Value, error)
 type Overload struct {
 	Left, Right, Result types.Type
 	Eval                BinaryFunc
+	Laws                Laws
 }
 
 // Kernel records the selected semantics. Lifted kernels retain the bound
@@ -46,10 +47,22 @@ type Kernel struct {
 	Overload
 	Form  string
 	Child *Kernel
+	// General applications retain their ordered inputs and constraint results.
+	Callable types.Type
+	Args     []types.Type
+	Children []*Kernel
+	Route    []Input
+	Call     CallFunc
 }
 
 // Eval reads each operand once before invoking the selected implementation.
 func (k *Kernel) Eval(run *Run, x, y Value) (Value, error) {
+	if k.Call != nil {
+		if k.Callable.Kind() != types.KindOperator {
+			return nil, fmt.Errorf("use Invoke with a %s value", k.Callable)
+		}
+		return k.Invoke(run, OperatorValue{ID: k.Op}, x, y)
+	}
 	if err := run.Context.Err(); err != nil {
 		return nil, err
 	}
@@ -71,7 +84,7 @@ func (k *Kernel) Eval(run *Run, x, y Value) (Value, error) {
 // BinaryE adapts a fallible native function. Go checks that the function
 // agrees with the declarations of both operands and the result.
 func BinaryE[A, B, R any](a types.Native[A], b types.Native[B], r types.Native[R], fn func(A, B) (R, error)) Overload {
-	return Overload{a.Type(), b.Type(), r.Type(), func(_ *Run, x, y Value) (Value, error) {
+	return Overload{Left: a.Type(), Right: b.Type(), Result: r.Type(), Eval: func(_ *Run, x, y Value) (Value, error) {
 		left, okL := x.(A)
 		right, okR := y.(B)
 		if !okL || !okR {

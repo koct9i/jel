@@ -104,3 +104,58 @@ complete Map alignment. A declined operation runs locally. An accepted
 operation propagates provider errors directly. Implementations must be
 safe for concurrent use. `EvalRun` lets related calls share the current
 evaluation's `Run` and context.
+
+## First-class calls
+
+The [matching draft](../jel-kernel-matching.md) extends binary kernels to
+functions, operator values, Maps and partials. Create a checker per
+compilation. Its cache uses semantic type equality, ordered arguments and
+lift permission. An infix operation and a call through its operator value
+use the same resolver.
+
+```go
+checker := exec.Registry{}.Checker()
+mul := exec.OperatorValue{ID: exec.OpMul}
+double, err := checker.Partial(mul.Type(), types.BlankType, types.IntType)
+if err != nil {
+    return err
+}
+k, err := checker.Resolve(double, types.FloatType)
+if err != nil {
+    return err
+}
+v := exec.PartialValue{Schema: double, Target: mul, Captures: []any{int64(2)}}
+result, err := k.Invoke(&exec.Run{Context: ctx}, v, 3.5) // 7.0
+```
+
+`ResolveAs` additionally checks the required result, including on a
+cache hit. `Kernel.Route` supplies an argument or capture index for
+each slot. Nested partials compose routes with captures numbered from
+the outermost partial inward. A `CallProvider` can implement `PlanCall`
+to inspect this route, the bound child and the constraint kernels in
+`Children`. Its returned function receives the actual callee every time.
+`Registry.Describe` exposes types and declarations without captures.
+
+### Declaring rules
+
+Pass `exec.CallRule` values after the binary table to `NewRegistry`.
+Each rule has a name, an explicit tier, a callable pattern, ordered argument
+patterns, optional constraints and a builder. The built-in higher-order
+rules are included in each registry.
+
+Use the [pattern helpers](pattern.go) in `exec` to build rules with
+`Exact`, `OperatorPattern`, `Var`, `Any`, `Blank` and constructor patterns.
+Only `Blank()` matches a partial's empty slot. `Exact(types.AnyType)`
+matches the Jel type Any. Each candidate
+gets fresh bindings. A repeated variable requires equal types, including
+nominal identity. Constraints wait for known input types and may bind
+new variables through the child result. The builder receives the children
+in declaration order.
+
+The checker tries exact, structural, generic and explicit dynamic tiers
+in order. Native signatures are exact and binary parameterized rules
+are structural. Duplicate exact signatures fail during construction.
+Multiple successful matches in the winning tier are ambiguous. The
+checker rejects cycles and constraints with no remaining source of
+input types. See [higher.go](higher.go) for the mapping, reduction and
+Map lookup rules.

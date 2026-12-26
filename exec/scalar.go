@@ -34,7 +34,7 @@ func builtinOperations() map[Op]Operation {
 		if op == OpEq || op == OpNe {
 			overloads = append(overloads,
 				Binary(types.BoolNative, types.BoolNative, types.BoolNative, func(a, b bool) bool { return (a == b) == equal }),
-				Overload{types.NullType, types.NullType, types.BoolType, func(_ *Run, a, b any) (any, error) {
+				Overload{Left: types.NullType, Right: types.NullType, Result: types.BoolType, Eval: func(_ *Run, a, b any) (any, error) {
 					if a != nil || b != nil {
 						return nil, fmt.Errorf("expected Null operands, got %T and %T", a, b)
 					}
@@ -43,6 +43,29 @@ func builtinOperations() map[Op]Operation {
 			)
 		}
 		ops[op] = Operation{Overloads: overloads, Lift: LiftExact}
+	}
+	for id, op := range ops {
+		for i := range op.Overloads {
+			o := &op.Overloads[i]
+			o.Laws.Pure = Proven
+			if o.Result == types.BoolType {
+				o.Laws.MayFail = Disproven
+			} else {
+				o.Laws.MayFail = Proven
+			}
+			switch id {
+			case OpAdd, OpMul, OpEq, OpNe:
+				o.Laws.Commutative = Proven
+			}
+			if o.Left == types.IntType && o.Right == types.IntType {
+				switch id {
+				case OpAdd:
+					o.Laws.Identity = int64(0)
+				case OpMul:
+					o.Laws.Identity = int64(1)
+				}
+			}
+		}
 	}
 	return ops
 }

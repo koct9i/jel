@@ -96,7 +96,6 @@ Jel retains JSONata-inspired syntax but does not promise source or semantic comp
 | `Map<K, V>` | Finite collection with unique keys of type `K` and associated values of type `V`. |
 | `Option<V>` | A present value or explicit absence. |
 | `Function<A, R>` | Callable mapping defined for arguments of type `A`, subject to ordinary evaluation errors. |
-| `PartialFunction<A, R>` | Callable mapping which may be undefined for an argument of type `A`. |
 | `Type` | First-class descriptor of a semantic type. |
 | `Any`, `Never` | Broad unknown/top type and uninhabited bottom type, respectively. |
 
@@ -750,14 +749,13 @@ A window operation should specify its boundaries (inclusive/exclusive), directio
 A Map is a callable value with a finite, known, enumerable support. An ordinary function need not expose an enumerable support. The distinction is semantic, not eager versus lazy evaluation or lookup versus computation.
 
 ```text
-Function<K, V>        implements Callable<K, V>
-PartialFunction<K,V> implements Callable<K, Option<V>>
-Map<K, V>            implements Callable<K, Option<V>> and Enumerable
+Function<K, V>  implements Callable<K, V>
+Map<K, V>       implements Callable<K, Option<V>> and Enumerable
 ```
 
 A total function is total at the level of its declared application contract; ordinary evaluation errors, divergence and resource limits are not ruled out merely by its type.
 
-A total function that returns `Option<V>` as its value is distinct from a partial function whose application may be undefined. In the first case, absence is part of the payload; in the second, it describes whether the mapping is defined. The corresponding runtime application representation can be similar without erasing this semantic distinction.
+A partial mapping from `K` to `V` can be represented by `Function<K, Option<V>>`. The operation using the function specifies whether `None` means an undefined mapping or an absent payload. A Map with optional payloads returns `Option<Option<V>>` on lookup, with the outer option indicating key presence.
 
 ```jel
 $population("Amsterdam")      // Option<Int> for a Map<String, Int>
@@ -801,11 +799,10 @@ This is a coordinate pullback, not a forward rekey. The preimage may contain mor
 Sampling or tabulation converts a callable into a Map on a specified finite target support:
 
 ```text
-sample(Set<K>, Function<K,V>)        -> Map<K,V>
-sample(Set<K>, PartialFunction<K,V>) -> Map<K,V>  // strict form
+sample(Set<K>, Function<K,V>) -> Map<K,V>
 ```
 
-Strict sampling of a partial function requires every requested coordinate to be defined. Optional sampling retains every target coordinate with an `Option<V>` payload; inner sampling explicitly drops undefined coordinates. These policies parallel broadcast policies.
+Sampling a `Function<K, Option<V>>` preserves the optional payload at each coordinate. A strict sampling policy requires every requested coordinate to yield `Some` and unwraps the values into a `Map<K, V>`. An inner sampling policy drops undefined coordinates.
 
 ### 10.4 Dimensional slicing and currying
 
@@ -853,7 +850,7 @@ A scalar can be viewed as a constant function for pointwise operations. Overload
 An interpolation operator constructs a partial function defined on an explicitly described region of a coordinate domain:
 
 ```text
-interpolate(Map<K,V>, Strategy) -> PartialFunction<K,V>
+interpolate(Map<K,V>, Strategy) -> Function<K, Option<V>>
 ```
 
 The function's behavior at sample coordinates, between sample coordinates, at boundaries, in gaps, and outside its supported region must be specified. Extrapolation is not an implicit consequence of interpolation.
@@ -1104,7 +1101,7 @@ Type values expose a recursive semantic description. The core representation may
 | Map | `key`, `value`, `dimensions`, `guarantees` |
 | Record | `fields`, `open` |
 | Tuple | `elements` |
-| Function / PartialFunction | `parameters`, `result`, `typeParameters`, `constraints`, `effects`, `partial` |
+| Function | `parameters`, `result`, `typeParameters`, `constraints`, `effects` |
 | Union / intersection | `members` |
 | Nominal | `identity`, `representation` |
 | Refinement | `base`, `constraints` |

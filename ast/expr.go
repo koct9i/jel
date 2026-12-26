@@ -1,7 +1,7 @@
 // Package ast implements Jel's public syntax tree, text and JSON readers, and
 // canonical writers. Syntax is independent of name resolution and type checking.
 //
-// DecodeJSON implements the version 0.1 JSON AST grammar in jel-ast.md. Numbers
+// DecodeJSON implements the JSON AST with operator references and blanks. Numbers
 // retain their decimal spelling and precision. Parse and Format cover the text
 // syntax described by the drafts; Format reports forms without a text spelling.
 //
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/types"
 )
 
@@ -128,7 +129,7 @@ type Unary struct {
 // Binary is eager. Logical is separate to preserve short-circuit semantics.
 type Binary struct {
 	Info
-	operation
+	kernel *exec.Kernel
 	Pair[Expr]
 	Op string
 }
@@ -158,10 +159,23 @@ type MapExpr struct {
 	Entries []Pair[Expr]
 }
 
+// OperatorRef names a strict binary operation independently of its operands.
+type OperatorRef struct {
+	Info
+	Op string
+}
+
+// Blank is only legal as a complete Call argument.
+type Blank struct{ Info }
+
+func strictOperator(op string) bool { return precedence(op) >= 5 }
+
 type Call struct {
 	Info
+	kernel *exec.Kernel
 	Callee Expr
 	Args   []Expr
+	views  []*exec.Kernel
 }
 
 type Pipeline struct {
@@ -178,8 +192,9 @@ type Parameter struct {
 
 type Function struct {
 	Info
-	Params []Parameter
-	Body   Expr
+	symbols []*symbol
+	Params  []Parameter
+	Body    Expr
 }
 
 type Binding struct {
@@ -189,6 +204,8 @@ type Binding struct {
 
 type Block struct {
 	Info
+	symbols  []*symbol
+	views    []*exec.Kernel
 	Bindings []Binding
 	Result   Expr
 }
@@ -197,6 +214,7 @@ type Ascription struct {
 	Info
 	Expr     Expr
 	TypeExpr TypeExpr
+	view     *exec.Kernel
 }
 
 // TypeExpr is an expression whose value is a runtime type descriptor.

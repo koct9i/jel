@@ -34,7 +34,7 @@ func (e *Executor) EvalRun(run *Run, args ...any) (any, error) {
 		return nil, fmt.Errorf("expected %d operands, got %d", e.arity, len(args))
 	}
 	if e.kernel != nil {
-		return e.kernel.Eval(run, args[0], args[1])
+		return e.kernel.Invoke(run, OperatorValue{e.kernel.Op}, args...)
 	}
 	if err := run.Context.Err(); err != nil {
 		return nil, err

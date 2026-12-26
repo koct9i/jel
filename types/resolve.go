@@ -50,7 +50,7 @@ func NewResolver(names map[string]Type) (Resolver, error) {
 		if !qualifiedName(name) {
 			return Resolver{}, fmt.Errorf("invalid type name %q", name)
 		}
-		if _, builtin := primitives[name]; builtin || constructors[name].apply != nil {
+		if _, builtin := primitives[name]; name == "Operator" || builtin || constructors[name].apply != nil {
 			return Resolver{}, fmt.Errorf("cannot redefine built-in type %q", name)
 		}
 		if err := names[name].Check(); err != nil {
@@ -110,21 +110,23 @@ func binary[D Type](makeType func(Type, Type) D) constructor {
 }
 
 var constructors = map[string]constructor{
-	"Array":           unary(ArrayOf),
-	"Bag":             unary(BagOf),
-	"Option":          unary(OptionOf),
-	"Map":             binary(MapOf),
-	"Set":             unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
-	"Function":        binary(FunctionOf),
-	"PartialFunction": binary(PartialFunctionOf),
-	"Tuple":           {1, 0, func(a []Type) Type { return TupleOf(a...) }},
-	"|":               {2, 0, func(a []Type) Type { return UnionOf(a...) }},
-	"&":               {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},
+	"Array":    unary(ArrayOf),
+	"Bag":      unary(BagOf),
+	"Option":   unary(OptionOf),
+	"Map":      binary(MapOf),
+	"Set":      unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
+	"Function": binary(FunctionOf),
+	"Tuple":    {1, 0, func(a []Type) Type { return TupleOf(a...) }},
+	"|":        {2, 0, func(a []Type) Type { return UnionOf(a...) }},
+	"&":        {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},
 }
 
 // CheckArity enforces the built-in constructor arities independently of
 // lookup. Unknown names are left for the resolver.
 func CheckArity(name string, n int) error {
+	if name == "Operator" && n != 1 {
+		return fmt.Errorf("Operator expects one identity")
+	}
 	if name == "->" {
 		name = "Function"
 	}

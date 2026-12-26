@@ -37,8 +37,9 @@ func (c *Checker) liftKernel(op Op, left, right types.Type) (*Kernel, error) {
 			b = a
 		}
 	}
-	inner := Checker{registry: c.registry, lift: false}
-	child, err := inner.match(op, a, b)
+	inner := *c
+	inner.lift = false
+	child, err := inner.Bind(op, a, b)
 	if err != nil || child == nil {
 		return nil, err
 	}
@@ -55,7 +56,7 @@ func (c *Checker) liftKernel(op Op, left, right types.Type) (*Kernel, error) {
 }
 
 func (k *Kernel) bindArray(left, right bool) {
-	child := k.Child
+	child, opID := k.Child, k.Op
 	result := types.ArrayOf(child.Result)
 	k.Result = result
 	switch {
@@ -63,24 +64,24 @@ func (k *Kernel) bindArray(left, right bool) {
 		k.Form = "array.zipExact"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
 			return zipArrays(run.Context, x, y, result, func(a, b any) (any, error) {
-				return child.Overload.Eval(run, a, b)
+				return child.Invoke(run, OperatorValue{opID}, a, b)
 			})
 		}
 	case left:
 		k.Form = "array.left"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, x, result, func(a any) (any, error) { return child.Overload.Eval(run, a, y) })
+			return mapArray(run.Context, x, result, func(a any) (any, error) { return child.Invoke(run, OperatorValue{opID}, a, y) })
 		}
 	default:
 		k.Form = "array.right"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, y, result, func(b any) (any, error) { return child.Overload.Eval(run, x, b) })
+			return mapArray(run.Context, y, result, func(b any) (any, error) { return child.Invoke(run, OperatorValue{opID}, x, b) })
 		}
 	}
 }
 
 func (k *Kernel) bindMap(left, right bool) {
-	child := k.Child
+	child, opID := k.Child, k.Op
 	l, r := k.Left, k.Right
 	base := l
 	if !left {
@@ -101,7 +102,7 @@ func (k *Kernel) bindMap(left, right bool) {
 				return nil, err
 			}
 			return memory.ZipExact(run.Context, a, b, result, func(v, w any) (any, error) {
-				return child.Eval(run, v, w)
+				return child.Invoke(run, OperatorValue{opID}, v, w)
 			})
 		}
 	case left:
@@ -112,7 +113,7 @@ func (k *Kernel) bindMap(left, right bool) {
 				return nil, err
 			}
 			return transform(run.Context, src, result, func(item any) (any, bool, error) {
-				v, err := child.Eval(run, item, y)
+				v, err := child.Invoke(run, OperatorValue{opID}, item, y)
 				return v, true, err
 			})
 		}
@@ -124,7 +125,7 @@ func (k *Kernel) bindMap(left, right bool) {
 				return nil, err
 			}
 			return transform(run.Context, src, result, func(item any) (any, bool, error) {
-				v, err := child.Eval(run, x, item)
+				v, err := child.Invoke(run, OperatorValue{opID}, x, item)
 				return v, true, err
 			})
 		}
