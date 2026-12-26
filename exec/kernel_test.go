@@ -1,0 +1,293 @@
+package exec_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/store"
+	"github.com/koct9i/jel/store/generated"
+	"github.com/koct9i/jel/store/memory"
+	"github.com/koct9i/jel/types"
+)
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func TestDuplicateSignatures(t *testing.T) {
+	i, f := types.IntNative, types.FloatNative
+	a := exec.Binary(i, f, f, func(x int64, y float64) float64 { return float64(x) + y })
+	b := exec.Binary(i, f, i, func(int64, float64) int64 { return 0 })
+	for _, pair := range [][]exec.Overload{{a, b}, {a, a}} {
+		if _, err := exec.NewRegistry(map[string]exec.Operation{"+": {Overloads: pair}}); err == nil || !strings.Contains(err.Error(), "duplicate") {
+			t.Fatal(err)
+		}
+	}
+	a.Left = types.ArrayOf(types.IntType)
+	b.Left = types.ArrayOf(types.IntType)
+	if _, err := exec.NewRegistry(map[string]exec.Operation{"+": {Overloads: []exec.Overload{a, b}}}); err == nil {
+		t.Fatal("accepted structurally identical input types")
+	}
+}
+
+func TestNativeAndRegistrySnapshot(t *testing.T) {
+	id := types.IntNative.Nominal("ID")
+	offset := exec.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y })
+	ops := exec.Builtins()
+	add := ops["+"]
+	add.Overloads = append(add.Overloads, offset)
+	add.Rules = []exec.Rule{func(*exec.Checker, string, types.Type, types.Type) (*exec.Kernel, error) {
+		return nil, errors.New("rule reached")
+	}}
+	ops["+"] = add
+	reg := must(exec.NewRegistry(ops))
+	add.Overloads[len(add.Overloads)-1].Eval = nil
+	add.Rules[0] = nil
+	delete(ops, "+")
+	k := must(reg.Bind("+", id.Type(), types.IntType))
+	if k.Form != "native" || k.Result != id.Type() || must(k.Eval(&exec.Run{Context: t.Context()}, int64(2), int64(3))) != int64(5) {
+		t.Fatal(k)
+	}
+	if _, err := reg.Bind("+", types.Nominal("ID", types.IntType), types.IntType); err == nil || !strings.Contains(err.Error(), "rule reached") {
+		t.Fatal(err)
+	}
+	if _, err := exec.Lookup("+", id.Type(), types.IntType); err == nil {
+		t.Fatal("host overload leaked to built-ins")
+	}
+}
+
+// A host can represent fixed matrix shapes using existing tuple descriptors.
+func matrix(rows, cols int) types.Type {
+	repeat := func(n int, t types.Type) types.Type {
+		args := make([]types.Type, n)
+		for i := range args {
+			args[i] = t
+		}
+		return types.TupleOf(args...)
+	}
+	return repeat(rows, repeat(cols, types.FloatType))
+}
+
+func matrixRule(_ *exec.Checker, op string, a, b types.Type) (*exec.Kernel, error) {
+	if a.Kind() != types.KindTuple || b.Kind() != types.KindTuple {
+		return nil, nil
+	}
+	inner, rows := len(a.Args()[0].Args()), len(b.Args())
+	if inner != rows {
+		return nil, fmt.Errorf("inner dimensions %d and %d", inner, rows)
+	}
+	out := matrix(len(a.Args()), len(b.Args()[0].Args()))
+	return &exec.Kernel{Op: op, Form: "matrix.mul", Overload: exec.Overload{
+		Left: a, Right: b, Result: out, Eval: func(*exec.Run, any, any) (any, error) { panic("empty Map read a value") },
+	}}, nil
+}
+
+func TestRuleResolution(t *testing.T) {
+	registry := func(rules ...exec.Rule) exec.Registry {
+		return must(exec.NewRegistry(map[string]exec.Operation{"*": {Rules: rules, Lift: exec.LiftExact}}))
+	}
+	reg := registry(matrixRule)
+	a, b, bad := matrix(3, 4), matrix(4, 5), matrix(6, 5)
+	host := types.Nominal("Host", types.StringType)
+	m := types.MapOf(host, a)
+	for _, left := range []types.Type{a, m} {
+		if _, err := reg.Bind("*", left, bad); err == nil || !strings.Contains(err.Error(), "inner dimensions 4 and 6") {
+			t.Fatal(err)
+		}
+	}
+	if _, err := registry(matrixRule, matrixRule).Bind("*", a, b); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal(err)
+	}
+	e := must(reg.Lookup("*", m, b))
+	k := e.Kernel()
+	if k.Form != "map.left" || k.Child.Form != "matrix.mul" || !k.Result.Equal(types.MapOf(host, matrix(3, 5))) {
+		t.Fatal(k)
+	}
+	empty := must(memory.NewMap[string, types.Tuple](m, nil))
+	row := types.Tuple{0.0, 0.0, 0.0, 0.0, 0.0}
+	result := must(e.Eval(t.Context(), empty, types.Tuple{row, row, row, row})).(store.SizedMap[any, any])
+	if must(result.Len(t.Context())) != 0 || !result.Type().Equal(k.Result) {
+		t.Fatal(result.Type())
+	}
+}
+
+func TestMapScale(t *testing.T) {
+	ctx := t.Context()
+	host := types.Nominal("Host", types.StringType)
+	m := types.MapOf(host, types.DurationType)
+	for _, entries := range [][]store.Entry[string, time.Duration]{nil, {{Key: "a", Value: 2 * time.Second}}} {
+		src := must(memory.NewMap(m, entries))
+		for _, reverse := range []bool{true, false} {
+			calls := 0
+			count := must(generated.NewScalar(types.IntType, func(context.Context) (int64, error) { calls++; return 3, nil }))
+			var x, y store.Value = src, count
+			form := "map.left"
+			if reverse {
+				x, y = y, x
+				form = "map.right"
+			}
+			e := lookup(t, "*", x.Type(), y.Type())
+			k := e.Kernel()
+			if k.Op != "*" || k.Form != form || k.Child.Form != "native" || !k.Result.Equal(m) || k.Result.Key() != host {
+				t.Fatal(k)
+			}
+			out := must(e.Eval(ctx, x, y)).(store.SizedMap[any, any])
+			if !out.Type().Equal(m) || must(out.Len(ctx)) != len(entries) || calls != 1 {
+				t.Fatal(out.Type(), calls)
+			}
+			if len(entries) > 0 {
+				v, ok := must(out.Lookup(ctx, "a")).Get()
+				if !ok || v != 6*time.Second {
+					t.Fatal(v, ok)
+				}
+			}
+		}
+	}
+	if _, err := exec.Lookup("/", types.IntType, types.DurationType); err == nil {
+		t.Fatal("accepted reverse division")
+	}
+	e := lookup(t, "/", types.DurationType, types.IntType)
+	if got := must(e.Eval(ctx, 5*time.Second, int64(2))); got != 2500*time.Millisecond {
+		t.Fatal(got)
+	}
+	if _, err := lookup(t, "*", types.DurationType, types.IntType).Eval(ctx, time.Duration(math.MaxInt64), int64(2)); err == nil {
+		t.Fatal("duration overflow")
+	}
+}
+
+func TestExactSupport(t *testing.T) {
+	ctx := t.Context()
+	host := types.Nominal("Host", types.StringType)
+	left := types.MapOf(host, types.IntType)
+	right := types.MapOf(host, types.FloatType)
+	e := lookup(t, "-", left, right)
+	if k := e.Kernel(); k.Form != "map.zipExact" || k.Child.Left != types.IntType || k.Child.Right != types.FloatType || !e.Type().Equal(right) {
+		t.Fatal(k)
+	}
+	calls := 0
+	a := must(generated.NewMap(left, []string{"x", "y"}, func(context.Context, string) (int64, error) { calls++; return 3, nil }))
+	for _, tc := range []struct {
+		keys  []string
+		match bool
+	}{
+		{[]string{"x"}, false},
+		{[]string{"x", "z"}, false},
+		{[]string{"x", "y", "z"}, false},
+		{[]string{"x", "y"}, true},
+		{[]string{"y", "x"}, true},
+	} {
+		calls = 0
+		b := must(generated.NewMap(right, tc.keys, func(_ context.Context, key string) (float64, error) {
+			calls++
+			if key == "x" {
+				return .5, nil
+			}
+			return 1.5, nil
+		}))
+		v, err := e.Eval(ctx, a, b)
+		if !tc.match {
+			if !errors.Is(err, memory.ErrSupportMismatch) || v != nil || calls != 0 {
+				t.Fatal(tc.keys, v, err, calls)
+			}
+			continue
+		}
+		if err != nil || calls != 4 {
+			t.Fatal(err, calls)
+		}
+		out := v.(store.Map[any, any])
+		for key, want := range map[string]float64{"x": 2.5, "y": 1.5} {
+			got, ok := must(out.Lookup(ctx, key)).Get()
+			if !ok || got != want {
+				t.Fatal(key, got, ok)
+			}
+		}
+	}
+	other := types.MapOf(types.Nominal("Host", types.StringType), types.FloatType)
+	if _, err := exec.Lookup("+", left, other); err == nil {
+		t.Fatal("aligned distinct nominal domains")
+	}
+	foreign := must(memory.NewMap[string, float64](other, nil))
+	if _, err := lookup(t, "+", right, types.IntType).Eval(ctx, foreign, int64(1)); err == nil {
+		t.Fatal("relabeled keys from a different nominal domain")
+	}
+	if _, err := exec.Lookup("+", types.MapOf(host, left), types.IntType); err == nil {
+		t.Fatal("lifted two Map layers")
+	}
+}
+
+func TestExactCompositeKeysAndTraversalOnly(t *testing.T) {
+	key := types.RecordOf(map[string]types.Type{"t": types.TimestampType})
+	schema := types.MapOf(key, types.IntType)
+	now := time.Now()
+	a := must(memory.NewMap(schema, []store.Entry[types.Record, int64]{{Key: types.Record{"t": now}, Value: 4}}))
+	b := must(memory.NewMap(schema, []store.Entry[map[string]any, int64]{{Key: map[string]any{"t": now.UTC()}, Value: 7}}))
+	stream := struct {
+		store.Collection[map[string]any, int64]
+	}{b}
+	for _, right := range []any{b, store.Wrap(stream)} {
+		e := lookup(t, "+", schema, schema)
+		got := must(e.Eval(t.Context(), a, right)).(store.Map[any, any])
+		v, ok := must(got.Lookup(t.Context(), types.Record{"t": now})).Get()
+		if !ok || v != int64(11) {
+			t.Fatal(v, ok)
+		}
+	}
+}
+
+func TestMixedMapKernels(t *testing.T) {
+	ctx := t.Context()
+	m := types.MapOf(types.StringType, types.IntType)
+	input := must(memory.NewMap(m, []store.Entry[string, int64]{
+		{Key: "big", Value: 9007199254740993}, {Key: "small", Value: 3},
+	}))
+	gt := lookup(t, exec.OpGt, m, types.FloatType)
+	if !gt.Type().Equal(types.MapOf(types.StringType, types.BoolType)) {
+		t.Fatal(gt.Type())
+	}
+	result := must(gt.Eval(ctx, input, 9007199254740992.0)).(store.Map[any, any])
+	if v, ok := must(result.Lookup(ctx, "big")).Get(); !ok || v != true {
+		t.Fatal(v, ok)
+	}
+	sub := lookup(t, exec.OpSub, types.FloatType, m)
+	result = must(sub.Eval(ctx, 0.5, input)).(store.Map[any, any])
+	if v, ok := must(result.Lookup(ctx, "small")).Get(); !ok || v != -2.5 {
+		t.Fatal(v, ok)
+	}
+	result = must(sub.Eval(ctx, 9007199254740992.0, input)).(store.Map[any, any])
+	if v, ok := must(result.Lookup(ctx, "big")).Get(); !ok || v != 0.0 {
+		t.Fatal(v, ok)
+	}
+}
+
+func TestLiftPolicyAndRulePrecedence(t *testing.T) {
+	i := types.IntNative
+	m := types.MapOf(types.StringType, i.Type())
+	op := exec.Operation{Overloads: []exec.Overload{exec.Binary(i, i, i, func(a, b int64) int64 { return a + b })}}
+	reg := must(exec.NewRegistry(map[string]exec.Operation{"+": op}))
+	if _, err := reg.Bind("+", m, i.Type()); err == nil {
+		t.Fatal("lifted without permission")
+	}
+	op.Lift = exec.LiftExact
+	op.Rules = []exec.Rule{func(_ *exec.Checker, op string, a, b types.Type) (*exec.Kernel, error) {
+		if !a.Equal(m) {
+			return nil, nil
+		}
+		return &exec.Kernel{Op: op, Form: "custom", Overload: exec.Overload{
+			Left: a, Right: b, Result: i.Type(), Eval: func(*exec.Run, any, any) (any, error) { return int64(12), nil },
+		}}, nil
+	}}
+	reg = must(exec.NewRegistry(map[string]exec.Operation{"+": op}))
+	k := must(reg.Bind("+", m, i.Type()))
+	if k.Form != "custom" || k.Child != nil || k.Result != i.Type() {
+		t.Fatal(k)
+	}
+}

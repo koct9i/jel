@@ -10,9 +10,9 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// IDs are local to one fixed key schema. The schema fixes the kind, field
+// KeyID identifies a key within one fixed schema. The schema fixes the kind, field
 // names and arity of every component, so only strings need length prefixes.
-func keyID(schema types.Type, key any) (string, error) {
+func KeyID(schema types.Type, key any) (string, error) {
 	if err := schema.Validate(key); err != nil {
 		return "", err
 	}

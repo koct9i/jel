@@ -1,9 +1,9 @@
 package ast
 
 import (
-	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/types"
 )
 
@@ -16,6 +16,7 @@ var (
 	AnyType     = types.AnyType
 	NeverType   = types.NeverType
 	IntType     = types.IntType
+	FloatType   = types.FloatType
 	StringType  = types.StringType
 	BoolType    = types.BoolType
 	NullType    = types.NullType
@@ -116,8 +117,8 @@ func (n *Ascription) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Ascription{Expr: x, TypeExpr: typ}), nil
 }
 
-func (n *Ascription) check() (Type, error) {
-	actual, err := check(n.Expr)
+func (n *Ascription) check(c *Compiler) (Type, error) {
+	actual, err := c.check(n.Expr)
 	if err != nil {
 		return InvalidType, err
 	}
@@ -128,8 +129,8 @@ func (n *Ascription) check() (Type, error) {
 	return target, nil
 }
 
-func (n *Ascription) eval(ctx context.Context, f *frame) (Value, error) {
-	return evaluate(ctx, n.Expr, f)
+func (n *Ascription) eval(run *exec.Run, f *frame) (Value, error) {
+	return evaluate(run, n.Expr, f)
 }
 
 func resolveTypeExpr(n TypeExpr, s scope) (Expr, error) {
@@ -146,5 +147,5 @@ func (n *RecordType) resolve(s scope) (Expr, error)       { return resolveTypeEx
 func (n *UnionType) resolve(s scope) (Expr, error)        { return resolveTypeExpr(n, s) }
 func (n *IntersectionType) resolve(s scope) (Expr, error) { return resolveTypeExpr(n, s) }
 
-func (n *typeInfo) check() (Type, error)                        { return types.TypeType, nil }
-func (n *typeInfo) eval(context.Context, *frame) (Value, error) { return n.Resolved(), nil }
+func (n *typeInfo) check(c *Compiler) (Type, error)       { return types.TypeType, nil }
+func (n *typeInfo) eval(*exec.Run, *frame) (Value, error) { return n.Resolved(), nil }

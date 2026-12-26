@@ -126,7 +126,7 @@ func NewMap[K, V any](schema types.Type, keys []K, read func(context.Context, in
 		read:   read,
 	}
 	for i, k := range keys {
-		id, err := keyID(schema.Key(), k)
+		id, err := KeyID(schema.Key(), k)
 		if err != nil {
 			return nil, fmt.Errorf("Map key %d: %w", i, err)
 		}
@@ -170,7 +170,7 @@ func (m *keyed[K, V]) Lookup(ctx context.Context, key K) (store.Option[V], error
 	if err := ctx.Err(); err != nil {
 		return store.None[V](), err
 	}
-	id, err := keyID(m.schema.Key(), key)
+	id, err := KeyID(m.schema.Key(), key)
 	if err != nil {
 		return store.None[V](), err
 	}

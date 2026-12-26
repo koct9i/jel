@@ -93,8 +93,9 @@ func TestCompileErrors(t *testing.T) {
 		{`1.(name)`, nil, "projection requires an Array"},
 		{`map {}`, nil, "compilation is not implemented"},
 		{`$f()`, map[string]ast.Type{"f": ast.AnyType}, "compilation is not implemented"},
-		{`1.25`, nil, "compilation is not implemented"},
-		{`1 + 2`, nil, "unsupported Int + Int"},
+		{`1e999`, nil, "overflows Float"},
+		{`9223372036854775808`, nil, "overflows Int"},
+		{`1 + true`, nil, "unsupported Int + Bool"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			if _, err := parse(t, tc.source).Compile(root, tc.names); err == nil || !strings.Contains(err.Error(), tc.want) {

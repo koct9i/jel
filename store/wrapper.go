@@ -20,7 +20,29 @@ type wrapper[K, V any] struct {
 }
 
 // Wrap adapts entries on demand without copying storage or reading any values.
-func Wrap[K, V any](src Collection[K, V]) Wrapper { return wrapper[K, V]{src} }
+func Wrap[K, V any](src Collection[K, V]) Wrapper {
+	w := wrapper[K, V]{src}
+	if m, ok := src.(Map[K, V]); ok {
+		return mapWrapper[K, V]{w, m.Keys}
+	}
+	return w
+}
+
+// Keep key traversal available for support checks without reading payloads.
+type mapWrapper[K, V any] struct {
+	wrapper[K, V]
+	keys func(context.Context) iter.Seq2[K, error]
+}
+
+func (w mapWrapper[K, V]) Keys(ctx context.Context) iter.Seq2[any, error] {
+	return func(yield func(any, error) bool) {
+		for k, err := range w.keys(ctx) {
+			if !yield(k, err) || err != nil {
+				return
+			}
+		}
+	}
+}
 
 func (w wrapper[K, V]) Type() types.Type { return w.src.Type() }
 

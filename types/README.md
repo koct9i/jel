@@ -102,6 +102,13 @@ keyable components. Other types require further key equality rules.
 
 ## Host values
 
+`Native[T]` pairs a Jel descriptor with its Go representation for
+[typed operations](../exec/README.md#adding-operations). For example,
+`types.IntNative.Type()` returns `types.IntType`. Calling
+`id := types.IntNative.Nominal("ID")` creates a distinct declaration
+with the same Go representation. Use `id.Type()` in schemas and `id`
+in native operation declarations to share its identity.
+
 `Validate` checks the supplied representation without coercion. A host
 schema declaring a nominal type establishes its identity at the boundary.
 

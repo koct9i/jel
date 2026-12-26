@@ -1,125 +1,64 @@
 package ast
 
 import (
-	"context"
 	"fmt"
 
-	"github.com/koct9i/jel/store"
-	"github.com/koct9i/jel/store/memory"
+	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/types"
 )
-
-// collectionItem selects one layer of navigation. A Map preserves its key
-// schema while a projection replaces only the value schema.
-func collectionItem(t Type) (Type, bool) {
-	switch t.Kind() {
-	case types.KindArray:
-		return t.Element(), true
-	case types.KindMap:
-		return t.Value(), true
-	}
-	return t, false
-}
-
-func projectedType(base, item Type) Type {
-	if base.Kind() == types.KindMap {
-		return types.MapOf(base.Key(), item)
-	}
-	return ArrayOf(item)
-}
 
 func (n *Field) resolve(s scope) (Expr, error) {
 	base, err := resolve(n.Base, s)
 	return at(n.origin, &Field{Base: base, Name: n.Name}), err
 }
 
-func (n *Field) check() (Type, error) {
-	base, err := check(n.Base)
+func (n *Field) check(c *Compiler) (Type, error) {
+	base, err := c.check(n.Base)
 	if err != nil {
 		return InvalidType, err
 	}
-	item, many := collectionItem(base)
-	n.many = many
-	result := item.Field(n.Name)
-	if !result.Valid() {
-		return InvalidType, fmt.Errorf("%s: %s has no field %q", n.origin, item, n.Name)
+	impl, err := exec.LookupField(base, n.Name)
+	if err != nil {
+		return InvalidType, fmt.Errorf("%s: %w", n.origin, err)
 	}
-	if n.many {
-		return projectedType(base, result), nil
-	}
-	return result, nil
+	n.impl = impl
+	return impl.Type(), nil
 }
 
-func (n *Field) eval(ctx context.Context, f *frame) (Value, error) {
-	base, err := evaluate(ctx, n.Base, f)
+func (n *Field) eval(run *exec.Run, f *frame) (Value, error) {
+	base, err := evaluate(run, n.Base, f)
 	if err != nil {
 		return nil, err
 	}
-	get := func(v Value) (Value, error) {
-		r, ok := types.AsRecord(v)
-		if !ok {
-			return nil, fmt.Errorf("%s: expected Record, got %T", n.origin, v)
-		}
-		x, found := r[n.Name]
-		if !found {
-			return nil, fmt.Errorf("%s: missing field %q", n.origin, n.Name)
-		}
-		return readValue(ctx, x, n.origin)
-	}
-	if !n.many {
-		return get(base)
-	}
-	return transform(ctx, base, n.Type(), n.origin, func(v Value) (Value, bool, error) {
-		x, err := get(v)
-		return x, true, err
-	})
+	return n.apply(run, n.origin, base)
 }
 
-// transform consumes the source once. Plain Go slices retain the original
-// host result representation. Typed collections retain their schema.
-func transform(ctx context.Context, base Value, result Type, pos string, fn func(Value) (Value, bool, error)) (Value, error) {
-	if items, ok := types.AsArray(base); ok {
-		out := make(Array, 0, len(items))
-		for _, item := range items {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			v, keep, err := fn(item)
-			if err != nil {
-				return nil, err
-			}
-			if keep {
-				out = append(out, v)
-			}
-		}
-		return out, nil
+// Filters and projections check their bodies in the scope of one item.
+func (o *operation) checkBody(c *Compiler, pos, op, name string, base, body Expr, item *symbol) (Type, error) {
+	src, err := c.check(base)
+	if err != nil {
+		return InvalidType, err
 	}
-	src, ok := types.AsCollection(base)
+	t, ok := exec.ItemType(src)
 	if !ok {
-		return nil, fmt.Errorf("%s: expected collection, got %T", pos, base)
+		return InvalidType, fmt.Errorf("%s: %s requires an Array or Map, got %s", pos, name, src)
 	}
-	var items []any
-	var entries []store.Entry[any, any]
-	for entry, err := range src.Entries(ctx) {
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", pos, err)
-		}
-		v, keep, err := fn(entry.Value)
-		if err != nil {
-			return nil, err
-		}
-		if keep {
-			if result.Kind() == types.KindMap {
-				entries = append(entries, store.Entry[any, any]{Key: entry.Key, Value: v})
-			} else {
-				items = append(items, v)
-			}
-		}
+	item.typ = t
+	result, err := c.check(body)
+	if err != nil {
+		return InvalidType, err
 	}
-	if result.Kind() == types.KindMap {
-		return memory.NewMap(result, entries)
+	return o.bind(c, body.Origin(), op, src, result)
+}
+
+func (o *operation) evalBody(run *exec.Run, f *frame, pos string, base, body Expr, item *symbol) (Value, error) {
+	src, err := evaluate(run, base, f)
+	if err != nil {
+		return nil, err
 	}
-	return memory.NewArray(result, items)
+	return o.apply(run, pos, src, func(v Value) (Value, error) {
+		return evaluate(run, body, &frame{parent: f, sym: item, value: v})
+	})
 }
 
 func (n *Filter) resolve(s scope) (Expr, error) {
@@ -133,42 +72,12 @@ func (n *Filter) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Filter{Base: base, Predicate: pred, item: item}), err
 }
 
-func (n *Filter) check() (Type, error) {
-	base, err := check(n.Base)
-	if err != nil {
-		return InvalidType, err
-	}
-	item, ok := collectionItem(base)
-	if !ok {
-		return InvalidType, fmt.Errorf("%s: filter requires an Array or Map, got %s", n.origin, base)
-	}
-	n.item.typ = item
-	pred, err := check(n.Predicate)
-	if err != nil {
-		return InvalidType, err
-	}
-	if !pred.Equal(BoolType) {
-		return InvalidType, fmt.Errorf("%s: predicate must be Bool, got %s", n.Predicate.Origin(), pred)
-	}
-	return base, nil
+func (n *Filter) check(c *Compiler) (Type, error) {
+	return n.checkBody(c, n.origin, "[]", "filter", n.Base, n.Predicate, n.item)
 }
 
-func (n *Filter) eval(ctx context.Context, f *frame) (Value, error) {
-	base, err := evaluate(ctx, n.Base, f)
-	if err != nil {
-		return nil, err
-	}
-	return transform(ctx, base, n.Type(), n.origin, func(item Value) (Value, bool, error) {
-		result, err := evaluate(ctx, n.Predicate, &frame{parent: f, sym: n.item, value: item})
-		if err != nil {
-			return nil, false, err
-		}
-		keep, ok := result.(bool)
-		if !ok {
-			return nil, false, fmt.Errorf("%s: predicate returned %T", n.origin, result)
-		}
-		return item, keep, nil
-	})
+func (n *Filter) eval(run *exec.Run, f *frame) (Value, error) {
+	return n.evalBody(run, f, n.origin, n.Base, n.Predicate, n.item)
 }
 
 func (n *Projection) resolve(s scope) (Expr, error) {
@@ -182,30 +91,10 @@ func (n *Projection) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Projection{Base: base, Body: body, item: item}), err
 }
 
-func (n *Projection) check() (Type, error) {
-	base, err := check(n.Base)
-	if err != nil {
-		return InvalidType, err
-	}
-	item, ok := collectionItem(base)
-	if !ok {
-		return InvalidType, fmt.Errorf("%s: projection requires an Array or Map, got %s", n.origin, base)
-	}
-	n.item.typ = item
-	body, err := check(n.Body)
-	if err != nil {
-		return InvalidType, err
-	}
-	return projectedType(base, body), nil
+func (n *Projection) check(c *Compiler) (Type, error) {
+	return n.checkBody(c, n.origin, ".()", "projection", n.Base, n.Body, n.item)
 }
 
-func (n *Projection) eval(ctx context.Context, f *frame) (Value, error) {
-	base, err := evaluate(ctx, n.Base, f)
-	if err != nil {
-		return nil, err
-	}
-	return transform(ctx, base, n.Type(), n.origin, func(item Value) (Value, bool, error) {
-		v, err := evaluate(ctx, n.Body, &frame{parent: f, sym: n.item, value: item})
-		return v, true, err
-	})
+func (n *Projection) eval(run *exec.Run, f *frame) (Value, error) {
+	return n.evalBody(run, f, n.origin, n.Base, n.Body, n.item)
 }

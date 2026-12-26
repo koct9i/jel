@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/types"
 )
 
@@ -31,8 +32,8 @@ type frame struct {
 type executable interface {
 	Expr
 	resolve(scope) (Expr, error)
-	check() (Type, error)
-	eval(context.Context, *frame) (Value, error)
+	check(*Compiler) (Type, error)
+	eval(*exec.Run, *frame) (Value, error)
 }
 
 func resolve(e Expr, s scope) (Expr, error) {
@@ -43,32 +44,19 @@ func resolve(e Expr, s scope) (Expr, error) {
 	return n.resolve(s)
 }
 
-func check(e Expr) (Type, error) {
-	t, err := e.(executable).check()
+func (c *Compiler) check(e Expr) (Type, error) {
+	t, err := e.(executable).check(c)
 	if err == nil {
 		e.setType(t)
 	}
 	return t, err
 }
 
-func evaluate(ctx context.Context, e Expr, f *frame) (Value, error) {
-	if err := ctx.Err(); err != nil {
+func evaluate(run *exec.Run, e Expr, f *frame) (Value, error) {
+	if err := run.Context.Err(); err != nil {
 		return nil, err
 	}
-	return e.(executable).eval(ctx, f)
-}
-
-// readValue fetches scalars only when a reference or field is evaluated.
-func readValue(ctx context.Context, v Value, pos string) (Value, error) {
-	s, ok := types.AsScalar(v)
-	if !ok {
-		return v, nil
-	}
-	value, err := s.Get(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", pos, err)
-	}
-	return value, nil
+	return e.(executable).eval(run, f)
 }
 
 // Program is a checked, immutable expression. Eval may be called concurrently
@@ -79,11 +67,21 @@ type Program struct {
 	scope scope
 }
 
+// Compiler configures binding and planning. The zero value uses the built-in
+// types and operations with local execution.
+type Compiler struct {
+	Types      types.Resolver
+	Operations exec.Registry
+	Provider   exec.Provider
+}
+
 // Compile binds and checks a private copy of the tree. The execution subset is
-// int64, String, Bool and null literals, references, Records, Arrays, one-layer
-// field projection, Array and Map filters and projections, >= on Int or
-// String, Boolean and/or/not, integer negation, type ascriptions and type
-// values. Type names are resolved using the built-in environment.
+// Int, Float, String, Bool and null literals, references, Records, Arrays, one-layer
+// field projection, Array and Map filters and projections, Int and Float
+// arithmetic, comparisons, Boolean logic, type ascriptions and type values.
+// Binary arithmetic and comparisons lift over one Array or Map layer.
+// Unary operators also apply to Arrays.
+// Type names are resolved using the built-in environment.
 //
 // Pass NeverType to leave the root context undeclared. Input and external
 // types must be non-nil. Eval requires every declared external name,
@@ -95,6 +93,12 @@ func (t *Tree) Compile(input Type, names map[string]Type) (*Program, error) {
 // CompileWithTypes uses resolver for type annotations and type values.
 // External variable names and type names have independent scopes.
 func (t *Tree) CompileWithTypes(input Type, names map[string]Type, resolver types.Resolver) (*Program, error) {
+	return Compiler{Types: resolver}.Compile(t, input, names)
+}
+
+// Compile binds kernels on a private copy, then offers checked operations
+// to the optional provider. Each evaluation supplies a fresh set of values.
+func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program, error) {
 	// Enforce the non-nil Type contract before reporting syntax or name errors.
 	hasInput := input.Kind() != types.KindNever
 	for _, typ := range names {
@@ -103,7 +107,7 @@ func (t *Tree) CompileWithTypes(input Type, names map[string]Type, resolver type
 	if _, err := EncodeJSON(t); err != nil {
 		return nil, err
 	}
-	s := scope{resolver: resolver, names: make(map[string]*symbol, len(names))}
+	s := scope{resolver: c.Types, names: make(map[string]*symbol, len(names))}
 	if hasInput {
 		if err := input.Check(); err != nil {
 			return nil, fmt.Errorf("input schema: %w", err)
@@ -123,8 +127,23 @@ func (t *Tree) CompileWithTypes(input Type, names map[string]Type, resolver type
 	if err != nil {
 		return nil, err
 	}
-	if _, err := check(root); err != nil {
+	if _, err := c.check(root); err != nil {
 		return nil, err
+	}
+	if c.Provider != nil {
+		err := Walk(root, func(e Expr) error {
+			if n, ok := e.(*Binary); ok {
+				plan, err := n.impl.Plan(c.Provider)
+				if err != nil {
+					return fmt.Errorf("%s: %w", n.origin, err)
+				}
+				n.impl = plan
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Program{root: root.(executable), scope: s}, nil
 }
@@ -170,5 +189,5 @@ func (p *Program) EvalContext(ctx context.Context, input Value, vars Record) (Va
 		}
 		f = &frame{parent: f, sym: sym, value: v}
 	}
-	return evaluate(ctx, p.root, f)
+	return evaluate(&exec.Run{Context: ctx}, p.root, f)
 }

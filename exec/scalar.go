@@ -1,0 +1,169 @@
+package exec
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/koct9i/jel/types"
+)
+
+// The table is assembled once at initialization. Every comparison family
+// supplies concrete signatures without applying the arithmetic conversions.
+func builtinOperations() map[Op]Operation {
+	ops := map[Op]Operation{
+		OpAdd: {Overloads: ArithmeticE(addInt, finite(add)), Lift: LiftExact},
+		OpSub: {Overloads: ArithmeticE(subInt, finite(sub)), Lift: LiftExact},
+		OpMul: {Overloads: Combine(
+			ArithmeticE(mulInt, finite(mul)),
+			ScaleE(types.DurationNative, types.IntNative, scaleDuration),
+		), Lift: LiftExact},
+		OpDiv: {Overloads: append(ArithmeticE(divInt, divFloat),
+			BinaryE(types.DurationNative, types.IntNative, types.DurationNative, divideDuration),
+		), Lift: LiftExact},
+		OpMod: {Overloads: ArithmeticE(modInt, modFloat), Lift: LiftExact},
+	}
+	for _, op := range []Op{OpEq, OpNe, OpLt, OpLe, OpGt, OpGe} {
+		equal := op == OpEq
+		overloads := Combine(
+			ordered(op, types.IntNative), ordered(op, types.FloatNative),
+			ordered(op, types.StringNative), mixedComparison(op),
+		)
+		if op == OpEq || op == OpNe {
+			overloads = append(overloads,
+				Binary(types.BoolNative, types.BoolNative, types.BoolNative, func(a, b bool) bool { return (a == b) == equal }),
+				Overload{types.NullType, types.NullType, types.BoolType, func(_ *Run, a, b any) (any, error) {
+					if a != nil || b != nil {
+						return nil, fmt.Errorf("expected Null operands, got %T and %T", a, b)
+					}
+					return equal, nil
+				}},
+			)
+		}
+		ops[op] = Operation{Overloads: overloads, Lift: LiftExact}
+	}
+	return ops
+}
+
+func comparison[T cmp.Ordered](op Op) func(T, T) bool {
+	switch op {
+	case OpEq:
+		return func(a, b T) bool { return a == b }
+	case OpNe:
+		return func(a, b T) bool { return a != b }
+	case OpLt:
+		return func(a, b T) bool { return a < b }
+	case OpLe:
+		return func(a, b T) bool { return a <= b }
+	case OpGt:
+		return func(a, b T) bool { return a > b }
+	case OpGe:
+		return func(a, b T) bool { return a >= b }
+	default:
+		panic("unknown comparison " + op)
+	}
+}
+
+func ordered[T cmp.Ordered](op Op, t types.Native[T]) []Overload {
+	return []Overload{Binary(t, t, types.BoolNative, comparison[T](op))}
+}
+
+func scaleDuration(d time.Duration, n int64) (time.Duration, error) {
+	v, err := mulInt(int64(d), n)
+	if err != nil {
+		return 0, errors.New("scaling overflows Duration")
+	}
+	return time.Duration(v), nil
+}
+
+func divideDuration(d time.Duration, n int64) (time.Duration, error) {
+	v, err := divInt(int64(d), n)
+	if err == errOverflow {
+		return 0, errors.New("division overflows Duration")
+	}
+	return time.Duration(v), err
+}
+
+var errOverflow = errors.New("arithmetic overflows Int")
+
+type number interface{ int64 | float64 }
+
+func add[T number](a, b T) T { return a + b }
+func sub[T number](a, b T) T { return a - b }
+func mul[T number](a, b T) T { return a * b }
+
+func addInt(a, b int64) (int64, error) {
+	v := add(a, b)
+	if b > 0 && v < a || b < 0 && v > a {
+		return 0, errOverflow
+	}
+	return v, nil
+}
+
+func subInt(a, b int64) (int64, error) {
+	v := sub(a, b)
+	if b > 0 && v > a || b < 0 && v < a {
+		return 0, errOverflow
+	}
+	return v, nil
+}
+
+func mulInt(a, b int64) (int64, error) {
+	v := mul(a, b)
+	// MinInt64 / -1 wraps in Go, so the inverse check alone misses this case.
+	if a == -1 && b == math.MinInt64 || a != 0 && v/a != b {
+		return 0, errOverflow
+	}
+	return v, nil
+}
+
+func divInt(a, b int64) (int64, error) {
+	if b == 0 {
+		return 0, errors.New("division by zero")
+	}
+	if a == math.MinInt64 && b == -1 {
+		return 0, errOverflow
+	}
+	return a / b, nil
+}
+
+func modInt(a, b int64) (int64, error) {
+	if b == 0 {
+		return 0, errors.New("remainder by zero")
+	}
+	return a % b, nil
+}
+
+type unarySignature struct {
+	op   string
+	kind types.Kind
+}
+
+var unaryOps = map[unarySignature]func(any) (any, error){
+	{"-", types.KindInt}: func(x any) (any, error) {
+		v, ok := x.(int64)
+		if !ok {
+			return nil, fmt.Errorf("expected Int, got %T", x)
+		}
+		if v == math.MinInt64 {
+			return nil, errors.New("integer negation overflows Int")
+		}
+		return -v, nil
+	},
+	{"-", types.KindFloat}: func(x any) (any, error) {
+		v, ok := x.(float64)
+		if !ok {
+			return nil, fmt.Errorf("expected Float, got %T", x)
+		}
+		return checkedFloat(-v)
+	},
+	{"@not", types.KindBool}: func(x any) (any, error) {
+		b, ok := x.(bool)
+		if !ok {
+			return nil, fmt.Errorf("expected Bool, got %T", x)
+		}
+		return !b, nil
+	},
+}

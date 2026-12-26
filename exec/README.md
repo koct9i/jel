@@ -1,0 +1,106 @@
+# Jel operation execution
+
+`github.com/koct9i/jel/exec` selects an operation from its name and
+[operand types](../types/README.md). The same executor can run concurrently
+on different values. It has no dependency on AST nodes or evaluation frames.
+
+```go
+scale, err := exec.Lookup("*", types.ArrayOf(types.IntType), types.IntType)
+if err != nil {
+    return err
+}
+fmt.Println(scale.Type()) // Array<Int>
+result, err := scale.Eval(ctx, types.Array{int64(2), int64(3)}, int64(10))
+if err != nil {
+    return err
+}
+fmt.Println(result) // [20 30]
+```
+
+`Lookup` checks the schemas and binds an implementation. For example,
+unary and binary `-` differ by arity. The two operand types distinguish
+scalar subtraction, broadcasting on either side, positional subtraction
+of two Arrays and subtraction of two Maps by key.
+Mixed Int and Float arithmetic returns Float in either operand order.
+Mixed comparisons return Bool and preserve the integer's precision.
+See the [operator list](../ast/README.md#operators) for supported types.
+
+Callers supply values that conform to the lookup schemas. Validate external
+input with `Type.Validate` at the application boundary. `Eval` accepts
+[stored values](../store/README.md) and passes its context to readers.
+
+| Operation | Lookup | Arguments to `Eval` after the context |
+| --- | --- | --- |
+| Arithmetic, comparison, `@not` | `Lookup(op, operandTypes...)` | Operand values in source order |
+| `@and`, `@or` | `Lookup(op, types.BoolType, types.BoolType)` | Left value and either a right value or a deferred `func() (any, error)` |
+| Field | `LookupField(baseType, name)` | Record or collection of Records |
+| Filter | `Lookup("[]", baseType, types.BoolType)` | Collection and a predicate of type `func(any) (any, error)` returning a Bool |
+| Projection | `Lookup(".()", baseType, bodyType)` | Collection and a `func(any) (any, error)` returning a value of `bodyType` |
+
+`ItemType` gives the schema of the callback argument. A filter retains the
+original items that pass its predicate. A projection replaces each item
+and preserves positions or Map keys. A logical executor calls a deferred
+right operand only when its value is needed.
+
+## Binary kernels
+
+An eager binary executor retains a [kernel](../jel-operation-kernels.md)
+with the operation, input and result types, form and implementation.
+`Executor.Kernel()` returns an inspection copy. A collection kernel
+binds its `Child` once, even for empty input.
+
+```go
+host := types.Nominal("Host", types.StringType)
+latency := types.MapOf(host, types.DurationType)
+e, err := exec.Lookup(exec.OpMul, latency, types.IntType)
+if err != nil {
+    return err
+}
+k := e.Kernel()
+fmt.Println(k.Form, k.Child.Form, e.Type()) // map.left native Map<Host, Duration>
+```
+
+`Registry.Bind` first looks for an exact pair of Jel types, then tries
+the operation's rules on the complete operands. Each rule can decline
+with `nil, nil`, return a kernel or report a diagnostic. An error stops
+resolution. Multiple matches are an error.
+
+If no declaration matches, `LiftExact` permits one Array or Map layer.
+`map.left` and `map.right` preserve keys and evaluate the other operand
+once. `map.zipExact` requires equal key types at binding and equal key
+sets at evaluation. Arrays use the corresponding forms with positional
+alignment. The child operation resolves with further lifting disabled.
+
+## Adding operations
+
+`exec.Builtins()` returns fresh declarations. `NewRegistry` snapshots a
+complete table and rejects duplicate input pairs for the same operator,
+even when the result types differ. A zero-value registry uses the built-ins.
+
+```go
+label := types.StringNative.Nominal("Label")
+ops := exec.Builtins()
+add := ops[exec.OpAdd]
+add.Overloads = append(add.Overloads, exec.Binary(label, types.StringNative, label,
+    func(name, suffix string) string { return name + suffix }))
+ops[exec.OpAdd] = add
+reg, err := exec.NewRegistry(ops)
+if err != nil {
+    return err
+}
+e, err := reg.Lookup(exec.OpAdd, label.Type(), types.StringType)
+```
+
+`Binary` and `BinaryE` tie the Go function signature to typed handles.
+`Arithmetic` expands four ordered Int and Float signatures. `Scale`
+expands two operand orders for distinct types with symmetric semantics.
+Use `ArithmeticE` or `ScaleE` for functions that can fail. `Combine`
+concatenates overload lists. Hosts can also supply `Rule` functions to
+derive a result schema from both operand types during checking.
+
+`Executor.Plan` offers an inspection copy to a provider. Accept only when
+the provider preserves all semantics, including numeric precision and
+complete Map alignment. A declined operation runs locally. An accepted
+operation propagates provider errors directly. Implementations must be
+safe for concurrent use. `EvalRun` lets related calls share the current
+evaluation's `Run` and context.

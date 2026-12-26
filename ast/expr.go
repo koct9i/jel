@@ -68,11 +68,12 @@ type Integer struct {
 	N int64
 }
 
-// Number is a JSON decimal number that is not represented by Integer. Text is
-// kept verbatim, including exponent and scale; no float64 conversion is made.
+// Number preserves the original JSON spelling, including exponent and scale.
+// Compilation stores the rounded Float on the program's private copy.
 type Number struct {
 	Info
-	Text string
+	Text  string
+	value float64
 }
 
 type String struct {
@@ -98,25 +99,28 @@ type Ref struct {
 
 type Field struct {
 	Info
+	operation
 	Base Expr
 	Name string
-	many bool
 }
 
 type Filter struct {
 	Info
+	operation
 	Base, Predicate Expr
 	item            *symbol
 }
 
 type Projection struct {
 	Info
+	operation
 	Base, Body Expr
 	item       *symbol
 }
 
 type Unary struct {
 	Info
+	operation
 	Op      string
 	Operand Expr
 }
@@ -124,13 +128,14 @@ type Unary struct {
 // Binary is eager. Logical is separate to preserve short-circuit semantics.
 type Binary struct {
 	Info
+	operation
 	Pair[Expr]
-	Op   string
-	impl binaryFunc
+	Op string
 }
 
 type Logical struct {
 	Info
+	operation
 	Pair[Expr]
 	Op string // @and or @or
 }

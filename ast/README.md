@@ -28,10 +28,11 @@ are preserved. `Tree` also implements `json.Marshaler` and `json.Unmarshaler`.
 Go's `json.Marshal` may HTML-escape operator characters; use `EncodeJSON` for
 readable canonical bytes.
 
-Numbers preserve their original decimal spelling without conversion to
-floating point. Plain integers within `int64` use `Integer`; other numbers,
-including negative zero, use `Number`. This syntax representation does not
-choose the draft's unresolved Float/Decimal runtime semantics.
+The parser preserves each number's original spelling. Compilation treats
+plain signed 64-bit integers as Int and rejects larger integer literals.
+A decimal point, an exponent or the spelling `-0` selects Float. The
+compiler rounds these literals to the nearest `float64` (ties to even)
+and reports overflow. Serialized syntax retains the original spelling.
 
 `Parse` accepts the expression syntax illustrated in the drafts. Precedence runs
 from paths, filters and calls through prefix negation (`-`, `not`), multiplicative
@@ -109,10 +110,10 @@ has static type `Type`. Serializing the compiled program preserves the alias.
 
 The execution model from [Implementing the Jel AST in Go](../jel-ast-go.md) is
 available through `Tree.Compile`, `Program.Type` and `Program.Eval`. It supports
-Int (`int64`), String, Bool and null literals, references, Array/Record
+Int (`int64`), Float (`float64`), String, Bool and null literals, references, Array/Record
 construction, one-layer field projection, Array and Map filters and contextual
-projections, `>=` for Int/String, logical operators, integer negation, type
-ascriptions and type values. The original `ast.Type` alias and schema helpers
+projections, scalar, Array and Map operators, type ascriptions and type values.
+The original `ast.Type` alias and schema helpers
 remain available. Evaluation validates declared inputs and requires every declared
 external variable. See `ExampleTree_Compile` in `program_test.go`.
 
@@ -128,9 +129,69 @@ Filters and projections on stored collections return in-memory
 schema, preserving Map keys and Array order. Ordinary Go slice inputs still
 produce `ast.Array`.
 
+### Operators
+
+During checking, the compiler resolves each operator through the
+[exec package](../exec/README.md) using the checked operand types.
+It records the executor and its result type on the program's private copy.
+Evaluation supplies values and callbacks to that executor. Source locations,
+lexical scopes and the current item binding stay in the AST package.
+Executors are excluded from serialized syntax.
+
+Use `ast.Compiler{Types: resolver, Operations: registry, Provider: provider}`
+and call `compiler.Compile(tree, input, names)` to customize resolution
+and planning. Each field is optional. After type checking, the compiler
+offers each eager binary kernel to `Provider.Plan` once. Every evaluation
+shares one fresh `exec.Run` across the expression and reads its own inputs.
+
+| Operands | Operators |
+| --- | --- |
+| Int or Float | `+`, `-`, `*`, `/`, `%`, unary `-` |
+| Duration and Int | `*` in either order, `Duration / Int` |
+| Int, Float or String | `<`, `<=`, `>`, `>=` |
+| Int, Float, String, Bool or Null | `=`, `!=` |
+| Bool | `not`, short-circuiting `and` and `or` |
+
+Numeric operators accept matching types and mixed Int and Float pairs.
+Two Int operands use checked 64-bit arithmetic with division truncated toward
+zero. When either operand is Float, arithmetic converts any Int operand to
+`float64` and returns Float. This conversion can round large integers.
+Remainder follows the dividend's sign. Division or remainder by zero and
+non-finite arithmetic results return errors.
+
+Comparisons preserve the full precision of the Int operand. For example,
+`9007199254740993 > 9007199254740992.0` is true. Comparisons with a host
+NaN are false except for `!=`. Numeric promotion applies to operators only.
+Type ascriptions still require assignability.
+
+Arithmetic, comparisons and unary operators apply to one layer of an Array.
+A scalar on either side applies to every element. Two Arrays must have equal
+lengths and pair by position. Comparisons produce one Bool per position.
+`and` and `or` take scalar operands, including inside filters and projections.
+Use a projection to operate on nested Arrays.
+
+Binary arithmetic and comparisons also apply to one layer of a stored Map.
+For example, `$latency * 3` preserves the type `Map<Host, Duration>`,
+including when the Map is empty. Duration scaling checks for overflow
+and division truncates to whole nanoseconds. Two Maps must have equal key
+schemas and exactly the same keys. Local execution materializes the result
+as a typed in-memory Map. Comparisons produce a Bool per key.
+
+```jel
+7 / 2.0                          // 3.5
+[1, 2, 3] * 0.5                  // [0.5, 1, 1.5]
+10 - [1, 2, 3] * [3, 4, 5]       // [7, 2, -5]
+[1, 2, 3, 4][$ % 2 = 0].($ * $)  // [4, 16]
+["a", "z"] < "m"                 // [true, false]
+[[1, 2], [3]].($ * 2)            // [[2, 4], [6]]
+```
+
+Try an expression from the module root with
+`go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
+
 Other syntax can be read, generated, traversed and round-tripped, but compilation
-reports an unsupported form. Map literals and calls, broader arithmetic, functions,
-bindings and the broader algebra in [JEL](../jel.md) remain
+reports an unsupported form. Map literals and calls, Decimal arithmetic,
+functions, bindings and the broader algebra in [JEL](../jel.md) remain
 future implementation work.
 
 Compilation copies syntax before binding or checking. Programs are immutable
