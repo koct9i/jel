@@ -103,6 +103,10 @@ func (w *writer) leave(n any) {
 func op(key string, payload any) map[string]any { return map[string]any{key: payload} }
 
 func (w *writer) expr(e Expr) (any, error) {
+	if t, ok := e.(TypeExpr); ok {
+		payload, err := w.typ(t)
+		return op("@type", payload), err
+	}
 	if err := w.enter(e); err != nil {
 		return nil, err
 	}
@@ -263,11 +267,8 @@ func (w *writer) expr(e Expr) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		t, err := w.typ(n.Type)
+		t, err := w.typ(n.TypeExpr)
 		return op(":", []any{e, t}), err
-	case *TypeValue:
-		t, err := w.typ(n.Type)
-		return op("@type", t), err
 	default:
 		return nil, syntax(pos, "unknown expression %T", e)
 	}

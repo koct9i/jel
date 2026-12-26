@@ -15,27 +15,35 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/koct9i/jel/types"
 )
 
 // Expr is a Jel expression. Its concrete node type describes syntax, not its
 // inferred Jel type. Only this package can define expression implementations.
 type Expr interface {
 	Origin() string
-	info() *Info
+	setOrigin(string)
+	// Type returns the current runtime type of the expression.
+	Type() Type
+	setType(Type)
 }
 
 // Info contains annotations that are excluded from the JSON syntax tree.
-// Its zero value is suitable for programmatically constructed nodes.
+// Its zero value has no type annotation.
 type Info struct {
 	origin string
-	typ    *Type
+	typ    Type
 }
 
-func (i *Info) Origin() string { return i.origin }
-func (i *Info) info() *Info    { return i }
+func (i *Info) Origin() string          { return i.origin }
+func (i *Info) setOrigin(origin string) { i.origin = origin }
+func (i *Info) Type() Type              { return i.typ }
+func (i *Info) setType(t Type)          { i.typ = t }
 
 func at[N Expr](origin string, n N) N {
-	n.info().origin = origin
+	n.setOrigin(origin)
+	n.setType(types.UnresolvedType)
 	return n
 }
 
@@ -182,32 +190,60 @@ type Block struct {
 
 type Ascription struct {
 	Info
-	Expr Expr
-	Type TypeExpr
+	Expr     Expr
+	TypeExpr TypeExpr
 }
 
-type TypeValue struct {
+// TypeExpr is an expression whose value is a runtime type descriptor.
+// Type reports types.TypeType. Resolved reports the descriptor denoted by
+// the syntax, or types.UnresolvedType until resolution.
+type TypeExpr interface {
+	Expr
+	Resolved() Type
+	setResolved(Type)
+}
+
+type typeInfo struct {
 	Info
-	Type TypeExpr
+	resolved Type
 }
 
-// TypeExpr is syntax in a type position. Type names are resolved separately.
-type TypeExpr interface{ typeExpr() }
+func (i *typeInfo) Resolved() Type {
+	if i.resolved == nil {
+		return types.UnresolvedType
+	}
+	return i.resolved
+}
+func (i *typeInfo) setResolved(t Type) { i.resolved = t }
 
-type TypeName struct{ Name string }
+func typeAt[N TypeExpr](origin string, n N) N {
+	n.setOrigin(origin)
+	n.setType(types.TypeType)
+	n.setResolved(types.UnresolvedType)
+	return n
+}
+
+type TypeName struct {
+	typeInfo
+	Name string
+}
 type TypeApply struct {
+	typeInfo
 	Name string
 	Args []TypeExpr
 }
-type RecordType struct{ Fields map[string]TypeExpr }
-type UnionType struct{ Members []TypeExpr }
-type IntersectionType struct{ Members []TypeExpr }
-
-func (*TypeName) typeExpr()         {}
-func (*TypeApply) typeExpr()        {}
-func (*RecordType) typeExpr()       {}
-func (*UnionType) typeExpr()        {}
-func (*IntersectionType) typeExpr() {}
+type RecordType struct {
+	typeInfo
+	Fields map[string]TypeExpr
+}
+type UnionType struct {
+	typeInfo
+	Members []TypeExpr
+}
+type IntersectionType struct {
+	typeInfo
+	Members []TypeExpr
+}
 
 // Tree contains an unbound expression. Use NewTree for generated syntax.
 type Tree struct{ root Expr }

@@ -1,19 +1,24 @@
 package ast
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/koct9i/jel/types"
+)
 
 type Value = any
-type Record map[string]Value
-type Array []Value
+type Record = types.Record
+type Array = types.Array
 
 type symbol struct {
 	name string
-	typ  *Type
+	typ  Type
 }
 
 type scope struct {
-	current *symbol
-	names   map[string]*symbol
+	resolver types.Resolver
+	current  *symbol
+	names    map[string]*symbol
 }
 
 type frame struct {
@@ -25,7 +30,7 @@ type frame struct {
 type executable interface {
 	Expr
 	resolve(scope) (Expr, error)
-	check() (*Type, error)
+	check() (Type, error)
 	eval(*frame) (Value, error)
 }
 
@@ -37,10 +42,10 @@ func resolve(e Expr, s scope) (Expr, error) {
 	return n.resolve(s)
 }
 
-func check(e Expr) (*Type, error) {
+func check(e Expr) (Type, error) {
 	t, err := e.(executable).check()
 	if err == nil {
-		e.info().typ = t
+		e.setType(t)
 	}
 	return t, err
 }
@@ -58,19 +63,30 @@ type Program struct {
 // Compile binds and checks a private copy of the tree. The execution subset is
 // int64, String, Bool and null literals, references, Records, Arrays, one-layer
 // field projection, Array filters and contextual projections, >= on Int or
-// String, Boolean and/or/not, and integer negation. Other syntax returns an
-// explicit unsupported-compilation error. Map algebra, calls, functions,
-// bindings and type-expression resolution are left to subsequent stages.
+// String, Boolean and/or/not, integer negation, type ascriptions and type
+// values. Type names are resolved using the built-in environment.
 //
-// A nil input descriptor means no root context is declared. All declared
-// external names are required by Eval, even if the expression does not use them.
-func (t *Tree) Compile(input *Type, names map[string]*Type) (*Program, error) {
+// Pass NeverType to leave the root context undeclared. Input and external
+// types must be non-nil. Eval requires every declared external name,
+// even if the expression does not use it.
+func (t *Tree) Compile(input Type, names map[string]Type) (*Program, error) {
+	return t.CompileWithTypes(input, names, types.Resolver{})
+}
+
+// CompileWithTypes uses resolver for type annotations and type values.
+// External variable names and type names have independent scopes.
+func (t *Tree) CompileWithTypes(input Type, names map[string]Type, resolver types.Resolver) (*Program, error) {
+	// Enforce the non-nil Type contract before reporting syntax or name errors.
+	hasInput := input.Kind() != types.KindNever
+	for _, typ := range names {
+		typ.Kind()
+	}
 	if _, err := EncodeJSON(t); err != nil {
 		return nil, err
 	}
-	s := scope{names: make(map[string]*symbol, len(names))}
-	if input != nil {
-		if err := validateType(input, 0); err != nil {
+	s := scope{resolver: resolver, names: make(map[string]*symbol, len(names))}
+	if hasInput {
+		if err := input.Check(); err != nil {
 			return nil, fmt.Errorf("input schema: %w", err)
 		}
 		s.current = &symbol{name: "$", typ: input}
@@ -79,7 +95,7 @@ func (t *Tree) Compile(input *Type, names map[string]*Type) (*Program, error) {
 		if !ident(name) {
 			return nil, fmt.Errorf("invalid external variable name %q", name)
 		}
-		if err := validateType(names[name], 0); err != nil {
+		if err := names[name].Check(); err != nil {
 			return nil, fmt.Errorf("$%s: %w", name, err)
 		}
 		s.names[name] = &symbol{name: "$" + name, typ: names[name]}
@@ -94,7 +110,7 @@ func (t *Tree) Compile(input *Type, names map[string]*Type) (*Program, error) {
 	return &Program{root: root.(executable), scope: s}, nil
 }
 
-func (p *Program) Type() *Type { return p.root.info().typ }
+func (p *Program) Type() Type { return p.root.Type() }
 
 // MarshalJSON emits syntax only, omitting symbols, checked types and operations.
 func (p *Program) MarshalJSON() ([]byte, error) {

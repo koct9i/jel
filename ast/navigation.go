@@ -1,24 +1,28 @@
 package ast
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/koct9i/jel/types"
+)
 
 func (n *Field) resolve(s scope) (Expr, error) {
 	base, err := resolve(n.Base, s)
 	return at(n.origin, &Field{Base: base, Name: n.Name}), err
 }
 
-func (n *Field) check() (*Type, error) {
+func (n *Field) check() (Type, error) {
 	base, err := check(n.Base)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
-	n.many = base.kind == kArray
+	n.many = base.Kind() == types.KindArray
 	if n.many {
-		base = base.elem
+		base = base.Element()
 	}
-	result := base.fields[n.Name]
-	if base.kind != kRecord || result == nil {
-		return nil, fmt.Errorf("%s: %s has no field %q", n.origin, base, n.Name)
+	result := base.Field(n.Name)
+	if !result.Valid() {
+		return InvalidType, fmt.Errorf("%s: %s has no field %q", n.origin, base, n.Name)
 	}
 	if n.many {
 		return ArrayOf(result), nil
@@ -32,7 +36,7 @@ func (n *Field) eval(f *frame) (Value, error) {
 		return nil, err
 	}
 	get := func(v Value) (Value, error) {
-		r, ok := recordValue(v)
+		r, ok := types.AsRecord(v)
 		if !ok {
 			return nil, fmt.Errorf("%s: expected Record, got %T", n.origin, v)
 		}
@@ -49,7 +53,7 @@ func (n *Field) eval(f *frame) (Value, error) {
 }
 
 func projectArray(base Value, pos string, fn func(Value) (Value, error)) (Value, error) {
-	items, ok := arrayValue(base)
+	items, ok := types.AsArray(base)
 	if !ok {
 		return nil, fmt.Errorf("%s: expected Array, got %T", pos, base)
 	}
@@ -69,27 +73,27 @@ func (n *Filter) resolve(s scope) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	item := &symbol{name: "$"}
+	item := &symbol{name: "$", typ: types.UnresolvedType}
 	s.current = item
 	pred, err := resolve(n.Predicate, s)
 	return at(n.origin, &Filter{Base: base, Predicate: pred, item: item}), err
 }
 
-func (n *Filter) check() (*Type, error) {
+func (n *Filter) check() (Type, error) {
 	base, err := check(n.Base)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
-	if base.kind != kArray {
-		return nil, fmt.Errorf("%s: filter requires an Array, got %s", n.origin, base)
+	if base.Kind() != types.KindArray {
+		return InvalidType, fmt.Errorf("%s: filter requires an Array, got %s", n.origin, base)
 	}
-	n.item.typ = base.elem
+	n.item.typ = base.Element()
 	pred, err := check(n.Predicate)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
 	if !pred.Equal(BoolType) {
-		return nil, fmt.Errorf("%s: predicate must be Bool, got %s", n.Predicate.Origin(), pred)
+		return InvalidType, fmt.Errorf("%s: predicate must be Bool, got %s", n.Predicate.Origin(), pred)
 	}
 	return base, nil
 }
@@ -99,7 +103,7 @@ func (n *Filter) eval(f *frame) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, ok := arrayValue(base)
+	items, ok := types.AsArray(base)
 	if !ok {
 		return nil, fmt.Errorf("%s: expected Array, got %T", n.origin, base)
 	}
@@ -125,24 +129,24 @@ func (n *Projection) resolve(s scope) (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	item := &symbol{name: "$"}
+	item := &symbol{name: "$", typ: types.UnresolvedType}
 	s.current = item
 	body, err := resolve(n.Body, s)
 	return at(n.origin, &Projection{Base: base, Body: body, item: item}), err
 }
 
-func (n *Projection) check() (*Type, error) {
+func (n *Projection) check() (Type, error) {
 	base, err := check(n.Base)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
-	if base.kind != kArray {
-		return nil, fmt.Errorf("%s: projection requires an Array, got %s", n.origin, base)
+	if base.Kind() != types.KindArray {
+		return InvalidType, fmt.Errorf("%s: projection requires an Array, got %s", n.origin, base)
 	}
-	n.item.typ = base.elem
+	n.item.typ = base.Element()
 	body, err := check(n.Body)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
 	return ArrayOf(body), nil
 }

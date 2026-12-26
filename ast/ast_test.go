@@ -266,7 +266,7 @@ func TestTraversal(t *testing.T) {
 	}
 	ascription := tree.Root().(*ast.Call).Args[2].(*ast.Ascription)
 	var types []string
-	if err := ast.WalkType(ascription.Type, func(t ast.TypeExpr) error {
+	if err := ast.WalkType(ascription.TypeExpr, func(t ast.TypeExpr) error {
 		types = append(types, fmt.Sprintf("%T", t))
 		return nil
 	}); err != nil || strings.Join(types, ",") != "*ast.TypeApply,*ast.TypeName" {
@@ -301,8 +301,8 @@ func TestGeneratedTrees(t *testing.T) {
 		&ast.Logical{Op: "+"}, &ast.Pipeline{Input: &ast.Integer{}},
 		&ast.Pipeline{Input: &ast.Integer{}, Stages: []*ast.Call{nil}},
 		&ast.Function{Params: []ast.Parameter{{Name: "$x"}}, Body: &ast.Integer{}},
-		&ast.TypeValue{Type: &ast.TypeApply{Name: "Array", Args: []ast.TypeExpr{}}},
-		&ast.TypeValue{Type: typeCycle},
+		&ast.TypeApply{Name: "Array", Args: []ast.TypeExpr{}},
+		typeCycle,
 	} {
 		if _, err := ast.NewTree(e); err == nil {
 			t.Errorf("accepted invalid generated tree: %T", e)

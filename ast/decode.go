@@ -7,6 +7,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/koct9i/jel/types"
 )
 
 const (
@@ -198,8 +200,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		}
 		return decodeRecord(obj, pos, false)
 	case "@type":
-		t, err := decodeType(payload, pos)
-		return at(pos, &TypeValue{Type: t}), err
+		return decodeType(payload, pos)
 	case "@function":
 		obj, ok := payload.(map[string]any)
 		if !ok || len(obj) != 2 {
@@ -299,7 +300,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, err
 		}
 		t, err := decodeType(args[1], pointer(pos, "1"))
-		return at(pos, &Ascription{Expr: e, Type: t}), err
+		return at(pos, &Ascription{Expr: e, TypeExpr: t}), err
 	case "~>":
 		args, err := operands(payload, pos, 2, -1)
 		if err != nil {
@@ -390,7 +391,7 @@ func decodeParameter(v any, pos string) (Parameter, error) {
 
 func decodeType(v any, pos string) (TypeExpr, error) {
 	if name, ok := v.(string); ok && typeName(name) {
-		return &TypeName{Name: name}, nil
+		return typeAt(pos, &TypeName{Name: name}), nil
 	}
 	obj, ok := v.(map[string]any)
 	if !ok || len(obj) != 1 {
@@ -403,7 +404,7 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 			if !ok {
 				return nil, syntax(loc, "expected Record type fields")
 			}
-			out := &RecordType{Fields: make(map[string]TypeExpr, len(fields))}
+			out := typeAt(pos, &RecordType{Fields: make(map[string]TypeExpr, len(fields))})
 			for _, k := range sortedKeys(fields) {
 				t, err := decodeType(fields[k], pointer(loc, k))
 				if err != nil {
@@ -437,34 +438,22 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 		}
 		switch name {
 		case "|":
-			return &UnionType{Members: ts}, nil
+			return typeAt(pos, &UnionType{Members: ts}), nil
 		case "&":
-			return &IntersectionType{Members: ts}, nil
+			return typeAt(pos, &IntersectionType{Members: ts}), nil
 		default:
-			return &TypeApply{Name: name, Args: ts}, nil
+			return typeAt(pos, &TypeApply{Name: name, Args: ts}), nil
 		}
 	}
 	panic("unreachable")
 }
 
 func typeArity(name string, n int, array bool, pos string) error {
-	switch name {
-	case "Array", "Bag", "Option":
-		if n != 1 || array {
-			return syntax(pos, "%s requires one type directly", name)
-		}
-	case "Map", "Function", "PartialFunction", "->":
-		if n != 2 || !array {
-			return syntax(pos, "%s requires an array of two types", name)
-		}
-	case "|", "&":
-		if n < 2 || !array {
-			return syntax(pos, "%s requires at least two types", name)
-		}
-	default:
-		if n == 0 || (n == 1 && array) {
-			return syntax(pos, "unary constructors take a type directly; multiple arguments take an array")
-		}
+	if n == 0 || (n == 1 && array) {
+		return syntax(pos, "unary constructors take a type directly, multiple arguments take an array")
+	}
+	if err := types.CheckArity(name, n); err != nil {
+		return syntax(pos, "%v", err)
 	}
 	return nil
 }

@@ -250,7 +250,7 @@ func (p *parser) expr(min int) (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			left = at(t.pos, &Ascription{Expr: left, Type: typ})
+			left = at(t.pos, &Ascription{Expr: left, TypeExpr: typ})
 			continue
 		}
 		right, err := p.expr(prec + 1)
@@ -589,7 +589,7 @@ func (p *parser) typ(min int) (TypeExpr, error) {
 		if prec == 0 || prec < min {
 			return left, nil
 		}
-		op := p.tok().text
+		op, pos := p.tok().text, p.tok().pos
 		p.i++
 		right, err := p.typ(prec + 1)
 		if err != nil {
@@ -599,13 +599,13 @@ func (p *parser) typ(min int) (TypeExpr, error) {
 			if lastOp == op {
 				left.(*UnionType).Members = append(left.(*UnionType).Members, right)
 			} else {
-				left = &UnionType{Members: []TypeExpr{left, right}}
+				left = typeAt(pos, &UnionType{Members: []TypeExpr{left, right}})
 			}
 		} else {
 			if lastOp == op {
 				left.(*IntersectionType).Members = append(left.(*IntersectionType).Members, right)
 			} else {
-				left = &IntersectionType{Members: []TypeExpr{left, right}}
+				left = typeAt(pos, &IntersectionType{Members: []TypeExpr{left, right}})
 			}
 		}
 		lastOp = op
@@ -613,6 +613,7 @@ func (p *parser) typ(min int) (TypeExpr, error) {
 }
 
 func (p *parser) typeAtom() (TypeExpr, error) {
+	start := p.tok()
 	if p.take("(") {
 		t, err := p.typ(0)
 		if err != nil {
@@ -623,7 +624,7 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 	if p.take("{") {
 		fields := make(map[string]TypeExpr)
 		if p.take("}") {
-			return &RecordType{Fields: fields}, nil
+			return typeAt(start.pos, &RecordType{Fields: fields}), nil
 		}
 		for {
 			loc := p.tok().pos
@@ -643,19 +644,18 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 			}
 			fields[name] = t
 			if p.take("}") {
-				return &RecordType{Fields: fields}, nil
+				return typeAt(start.pos, &RecordType{Fields: fields}), nil
 			}
 			if err := p.expect(","); err != nil {
 				return nil, err
 			}
 		}
 	}
-	t := p.tok()
-	if t.kind != tIdent {
-		return nil, syntax(t.pos, "expected type name")
+	if start.kind != tIdent {
+		return nil, syntax(start.pos, "expected type name")
 	}
 	p.i++
-	name := t.text
+	name := start.text
 	for p.take(".") {
 		if p.tok().kind != tIdent {
 			return nil, syntax(p.tok().pos, "expected qualified type name")
@@ -664,7 +664,7 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 		p.i++
 	}
 	if !p.take("<") {
-		return &TypeName{Name: name}, nil
+		return typeAt(start.pos, &TypeName{Name: name}), nil
 	}
 	args := make([]TypeExpr, 0)
 	for {
@@ -683,8 +683,8 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 	if name == "Function" {
 		name = "->"
 	}
-	if err := typeArity(name, len(args), len(args) != 1, t.pos); err != nil {
+	if err := typeArity(name, len(args), len(args) != 1, start.pos); err != nil {
 		return nil, err
 	}
-	return &TypeApply{Name: name, Args: args}, nil
+	return typeAt(start.pos, &TypeApply{Name: name, Args: args}), nil
 }

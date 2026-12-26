@@ -1,9 +1,8 @@
 package ast
 
 // Children returns immediate expression operands in syntax order. Record fields
-// use lexical name order. Field labels, declarations, type syntax and quoted
-// data are never mistaken for expression operands. @literal is already expanded
-// into constant expression nodes by DecodeJSON.
+// use lexical name order. Type values include their type operands. Annotations
+// on declarations and ascriptions are visited separately with WalkType.
 func Children(e Expr) []Expr {
 	if nilNode(e) {
 		return nil
@@ -53,6 +52,12 @@ func Children(e Expr) []Expr {
 		return append(out, n.Result)
 	case *Ascription:
 		return []Expr{n.Expr}
+	case TypeExpr:
+		var out []Expr
+		for _, child := range TypeChildren(n) {
+			out = append(out, child)
+		}
+		return out
 	}
 	return nil
 }
@@ -80,7 +85,7 @@ func Walk(root Expr, visit func(Expr) error) error {
 	return walk(root)
 }
 
-// TypeChildren returns type operands, separately from expression operands.
+// TypeChildren returns the immediate operands of a type expression.
 func TypeChildren(t TypeExpr) []TypeExpr {
 	if nilNode(t) {
 		return nil
@@ -104,22 +109,5 @@ func TypeChildren(t TypeExpr) []TypeExpr {
 
 // WalkType visits type syntax in preorder, stopping at the first error.
 func WalkType(root TypeExpr, visit func(TypeExpr) error) error {
-	w := writer{active: make(map[any]bool)}
-	var walk func(TypeExpr) error
-	walk = func(t TypeExpr) error {
-		if err := w.enter(t); err != nil {
-			return err
-		}
-		defer w.leave(t)
-		if err := visit(t); err != nil {
-			return err
-		}
-		for _, child := range TypeChildren(t) {
-			if err := walk(child); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return walk(root)
+	return Walk(root, func(e Expr) error { return visit(e.(TypeExpr)) })
 }

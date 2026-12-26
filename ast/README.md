@@ -45,26 +45,80 @@ disappear from the tree.
 zero-binding `@block` nodes currently have only JSON spellings; formatting them
 returns an error. Optional fields, refinements and generic declarations remain
 outside the draft type grammar. Named generic type constructors remain
-unresolved syntax; built-in constructors have checked arities.
+unresolved until compilation. Built-in constructors have checked arities.
 
 `NewTree` validates generated syntax. `Normalize` creates a canonical tree;
 `Equal` compares canonical syntax while ignoring annotations. `Children` and
-`Walk` traverse expression positions, and `TypeChildren` and `WalkType` traverse
-the separate type grammar. Trees may share nodes but cannot contain cycles.
+`Walk` traverse expression positions, including the operands of type values.
+Use `TypeChildren` and `WalkType` to inspect type syntax separately, including
+annotations on declarations and ascriptions. Trees may share nodes but cannot contain cycles.
 Nesting is limited to 512 syntax nodes along a branch.
+
+## Type resolution
+
+The [types package](../types/README.md) owns the runtime descriptors and
+resolution rules. `ast.Type` aliases the `types.Type` interface. Schema maps
+use `map[string]types.Type`.
+
+`Expr.Type()` returns the expression's current runtime type. Compilation sets
+types on a private copy and exposes the root's type through `Program.Type()`.
+Hand-built nodes with a zero-value `Info` return nil before compilation.
+
+`TypeExpr` extends `Expr`. Parsed type expressions have static type
+`types.TypeType` even while `Resolved()` is still `types.UnresolvedType`.
+Other parsed expressions start at `types.UnresolvedType`.
+The same type node can appear as a value or as an annotation. For example,
+`&ast.TypeName{Name: "Int"}` encodes as `{"@type":"Int"}` in a value position
+and as `"Int"` in `Ascription.TypeExpr`.
+
+`ResolveType` returns a separate tree of type nodes, each linked to its
+runtime descriptor. On success, `node.Resolved().Valid()` is true for every
+node in that copy. Resolution also works on a parameter or binding annotation
+outside the enclosing expression.
+
+`Tree.Compile` uses the built-in type names. `Tree.CompileWithTypes` accepts a
+resolver for additional names. Both require non-nil input and external types.
+Pass `types.NeverType` to leave `$` unbound, or `types.NullType` to bind it to a
+Jel null. A nil map of external names means no external variables.
+
+In this example an alias supplies the element schema for an empty Array.
+
+```go
+env, err := types.NewResolver(map[string]types.Type{
+    "User": types.RecordOf(map[string]types.Type{"name": types.StringType}),
+})
+if err != nil {
+    return err
+}
+tree, err := ast.Parse("([] : Array<User>).name")
+if err != nil {
+    return err
+}
+program, err := tree.CompileWithTypes(types.NeverType, nil, env)
+if err != nil {
+    return err
+}
+fmt.Println(program.Type()) // Array<String>
+```
+
+Ascription checks assignability without converting the value. A JSON
+`{"@type":"User"}` expression evaluates to the descriptor bound to `User` and
+has static type `Type`. Serializing the compiled program preserves the alias.
+
+## Execution
 
 The execution model from [Implementing the Jel AST in Go](../jel-ast-go.md) is
 available through `Tree.Compile`, `Program.Type` and `Program.Eval`. It supports
 Int (`int64`), String, Bool and null literals, references, Array/Record
 construction, one-layer field projection, Array filters and contextual
-projections, `>=` for Int/String, logical operators and integer negation.
-`IntType`, `StringType`, `BoolType`, `NullType`, `ArrayOf` and `RecordOf` supply
-host schemas. Evaluation validates declared inputs and requires every declared
+projections, `>=` for Int/String, logical operators, integer negation, type
+ascriptions and type values. The original `ast.Type` alias and schema helpers
+remain available. Evaluation validates declared inputs and requires every declared
 external variable. See `ExampleTree_Compile` in `program_test.go`.
 
 Other syntax can be read, generated, traversed and round-tripped, but compilation
 reports an unsupported form. Map execution, broader arithmetic, functions,
-bindings, type resolution and the broader algebra in [JEL](../jel.md) remain
+bindings and the broader algebra in [JEL](../jel.md) remain
 future implementation work.
 
 Compilation copies syntax before binding or checking. Programs are immutable

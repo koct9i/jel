@@ -3,21 +3,21 @@ package ast
 import "fmt"
 
 func (n *Integer) resolve(s scope) (Expr, error) { return at(n.origin, &Integer{N: n.N}), nil }
-func (n *Integer) check() (*Type, error)         { return IntType, nil }
+func (n *Integer) check() (Type, error)          { return IntType, nil }
 func (n *Integer) eval(f *frame) (Value, error)  { return n.N, nil }
 
 func (n *String) resolve(s scope) (Expr, error) { return at(n.origin, &String{Text: n.Text}), nil }
-func (n *String) check() (*Type, error)         { return StringType, nil }
+func (n *String) check() (Type, error)          { return StringType, nil }
 func (n *String) eval(f *frame) (Value, error)  { return n.Text, nil }
 
 func (n *Boolean) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Boolean{Value: n.Value}), nil
 }
-func (n *Boolean) check() (*Type, error)        { return BoolType, nil }
+func (n *Boolean) check() (Type, error)         { return BoolType, nil }
 func (n *Boolean) eval(f *frame) (Value, error) { return n.Value, nil }
 
 func (n *Null) resolve(s scope) (Expr, error) { return at(n.origin, &Null{}), nil }
-func (n *Null) check() (*Type, error)         { return NullType, nil }
+func (n *Null) check() (Type, error)          { return NullType, nil }
 func (n *Null) eval(f *frame) (Value, error)  { return nil, nil }
 
 func (n *Ref) resolve(s scope) (Expr, error) {
@@ -31,9 +31,9 @@ func (n *Ref) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Ref{Name: n.Name, sym: sym}), nil
 }
 
-func (n *Ref) check() (*Type, error) {
-	if n.sym == nil || n.sym.typ == nil {
-		return nil, fmt.Errorf("%s: missing type for $%s", n.origin, n.Name)
+func (n *Ref) check() (Type, error) {
+	if n.sym == nil || !n.sym.typ.Valid() {
+		return InvalidType, fmt.Errorf("%s: missing type for $%s", n.origin, n.Name)
 	}
 	return n.sym.typ, nil
 }
@@ -60,12 +60,12 @@ func (n *ArrayExpr) resolve(s scope) (Expr, error) {
 	return at(n.origin, &ArrayExpr{Items: items}), nil
 }
 
-func (n *ArrayExpr) check() (*Type, error) {
+func (n *ArrayExpr) check() (Type, error) {
 	element := NeverType
 	for i, e := range n.Items {
 		t, err := check(e)
 		if err != nil {
-			return nil, err
+			return InvalidType, err
 		}
 		if i == 0 {
 			element = t
@@ -100,12 +100,12 @@ func (n *RecordExpr) resolve(s scope) (Expr, error) {
 	return at(n.origin, &RecordExpr{Fields: fields}), nil
 }
 
-func (n *RecordExpr) check() (*Type, error) {
-	fields := make(map[string]*Type, len(n.Fields))
+func (n *RecordExpr) check() (Type, error) {
+	fields := make(map[string]Type, len(n.Fields))
 	for _, k := range sortedKeys(n.Fields) {
 		t, err := check(n.Fields[k])
 		if err != nil {
-			return nil, err
+			return InvalidType, err
 		}
 		fields[k] = t
 	}

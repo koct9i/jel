@@ -23,10 +23,10 @@ func (n *Binary) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Binary{Op: n.Op, Pair: pair}), err
 }
 
-func (n *Binary) check() (*Type, error) {
+func (n *Binary) check() (Type, error) {
 	args, err := n.Pair.Map(check)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
 	switch {
 	case n.Op == ">=" && args.Left.Equal(IntType) && args.Right.Equal(IntType):
@@ -34,7 +34,7 @@ func (n *Binary) check() (*Type, error) {
 	case n.Op == ">=" && args.Left.Equal(StringType) && args.Right.Equal(StringType):
 		n.impl = adapt(func(a, b string) bool { return a >= b })
 	default:
-		return nil, fmt.Errorf("%s: unsupported %s %s %s", n.origin, args.Left, n.Op, args.Right)
+		return InvalidType, fmt.Errorf("%s: unsupported %s %s %s", n.origin, args.Left, n.Op, args.Right)
 	}
 	return BoolType, nil
 }
@@ -56,13 +56,13 @@ func (n *Logical) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Logical{Op: n.Op, Pair: pair}), err
 }
 
-func (n *Logical) check() (*Type, error) {
+func (n *Logical) check() (Type, error) {
 	args, err := n.Pair.Map(check)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
 	if !args.Left.Equal(BoolType) || !args.Right.Equal(BoolType) {
-		return nil, fmt.Errorf("%s: %s requires Bool operands, got %s and %s", n.origin, n.Op, args.Left, args.Right)
+		return InvalidType, fmt.Errorf("%s: %s requires Bool operands, got %s and %s", n.origin, n.Op, args.Left, args.Right)
 	}
 	return BoolType, nil
 }
@@ -87,15 +87,15 @@ func (n *Unary) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Unary{Op: n.Op, Operand: x}), err
 }
 
-func (n *Unary) check() (*Type, error) {
+func (n *Unary) check() (Type, error) {
 	t, err := check(n.Operand)
 	if err != nil {
-		return nil, err
+		return InvalidType, err
 	}
 	if n.Op == "@not" && t.Equal(BoolType) || n.Op == "-" && t.Equal(IntType) {
 		return t, nil
 	}
-	return nil, fmt.Errorf("%s: unsupported %s %s", n.origin, n.Op, t)
+	return InvalidType, fmt.Errorf("%s: unsupported %s %s", n.origin, n.Op, t)
 }
 
 func (n *Unary) eval(f *frame) (Value, error) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Format returns text whose parsed canonical tree equals t. TypeValue and a
+// Format returns text whose parsed canonical tree equals t. Type values and a
 // zero-binding Block have no distinct text spelling in this implementation and
 // return an error. JSON can represent and round-trip every syntax node.
 func Format(t *Tree) (string, error) {
@@ -158,8 +158,8 @@ func formatExpr(e Expr) (string, error) {
 		return "(" + strings.Join(append(parts, result), "; ") + ")", err
 	case *Ascription:
 		x, err := formatExpr(n.Expr)
-		return "(" + x + " : " + formatType(n.Type) + ")", err
-	case *TypeValue:
+		return "(" + x + " : " + formatType(n.TypeExpr) + ")", err
+	case TypeExpr:
 		return "", syntax(n.Origin(), "@type values currently have only a JSON spelling")
 	}
 	return "", syntax(e.Origin(), "cannot format expression %T", e)

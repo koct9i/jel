@@ -1,0 +1,121 @@
+# Jel runtime types
+
+`github.com/koct9i/jel/types` depends only on the Go standard library. It
+defines runtime type descriptors, type name lookup, constructor application,
+assignability and host schema validation. The syntax of a type expression
+belongs to [ast](../ast/README.md#type-resolution).
+
+Use the `types.Type` interface directly for schema fields, arguments and
+results. The concrete descriptor identifies the exact Jel type. For example,
+`types.IntType` holds a `*types.Int`, `types.ArrayOf(types.IntType)` returns
+a `*types.ArrayType`, and `types.FunctionOf` returns a `*types.FunctionType`
+with `Argument()` and `Result()` methods. Unions and intersections may simplify
+to a single member, so their constructors return `types.Type`.
+
+Generic mixins share operations across descriptors. The assignment mixin
+checks both schemas once and defaults to exact equality. Numeric scalars
+add widening to `Number`. Array, Bag and Option share element covariance.
+Function and PartialFunction share argument and result variance. These
+mixins check that the constructors match before comparing their arguments.
+
+Use the shared primitive descriptors and constructors to obtain initialized
+descriptors. Copy the interface when passing a descriptor around. A zero
+value of a concrete descriptor lacks the receiver binding that the
+constructor establishes.
+
+Every `Type` argument must be non-nil. Passing a nil interface or a typed nil
+pointer is a programming error and panics. This includes type arguments,
+record fields and resolver declarations. Empty collections such as
+`RecordOf(nil)` are fine.
+
+`t.Valid()` reports whether the entire schema passes `t.Check()`, including
+nested types and Map keys. Use `Check()` for a diagnostic.
+
+Two descriptors represent compiler states. They return false from
+`Valid()` and cannot appear in a Jel schema.
+
+* `types.UnresolvedType` marks a type that still needs resolution.
+* `types.InvalidType` marks an absent type property, such as a missing Record
+  field. `Resolver.Resolve` also returns it alongside an error on failure.
+
+`Any`, `Never` and `Null` are valid Jel types. A Go nil value represents a
+Jel null when validated against `types.NullType`.
+
+The zero value of `types.Resolver` knows the built-ins. Use `NewResolver` to
+register additional names. It checks and copies the declarations. A resolver
+can be shared by concurrent compilations.
+
+```go
+host := types.Nominal("infra.Host", types.StringType)
+env, err := types.NewResolver(map[string]types.Type{
+    "infra.Host": host,
+    "Sample":     types.FloatType,
+})
+if err != nil {
+    return err
+}
+sample, err := env.Resolve("Sample")
+if err != nil {
+    return err
+}
+key := types.RecordOf(map[string]types.Type{
+    "host": host, "time": types.TimestampType,
+})
+series, err := env.Resolve("Map", key, sample)
+if err != nil {
+    return err
+}
+fmt.Println(series) // Map<{host: infra.Host, time: Timestamp}, Float>
+```
+
+Each call to `Nominal` creates a declaration, even if its name and representation
+match an earlier declaration. To share identity, bind the same descriptor
+under multiple names. Binding a name to an existing descriptor creates a
+transparent alias. Built-in names are reserved.
+
+Use `Resolve(name, args...)` for checked constructor application. Direct
+constructors such as `ArrayOf` and `MapOf` build descriptors for Go callers.
+Call `Check()` on a directly constructed schema to catch invalid arguments
+and inadmissible keys. Compilation and `Validate` also check schemas.
+
+| Form | Rule |
+| --- | --- |
+| `Array`, `Bag`, `Option` | One element type |
+| `Tuple` | One or more ordered types |
+| `Map` | A keyable key type and a value type |
+| `Set<K>` | Alias for `Map<K, Unit>` |
+| `Function` or `->`, `PartialFunction` | Argument type and result type |
+| `RecordOf` | A closed set of named fields |
+| `\|`, `&` | Two or more members in source syntax |
+
+`Equal` compares structural types. Record field order is insignificant.
+Unions and intersections flatten repeated operations and ignore duplicates
+and order. `AssignableTo` checks whether a static guarantee suffices for the
+destination. It allows `Never` as the bottom type, `Any` as the top type and
+numeric types under `Number`. Record fields must match by name. Map keys are
+invariant, Map values covariant and function arguments contravariant.
+Union and intersection checks are conservative.
+
+The initial key policy admits Bool, Int, String, Timestamp, Duration, Null,
+Unit, nominal types with keyable representations, and Records and Tuples of
+keyable components. Other types require further key equality rules.
+
+## Host values
+
+`Validate` checks the supplied representation without coercion. A host
+schema declaring a nominal type establishes its identity at the boundary.
+
+| Jel type | Go representation |
+| --- | --- |
+| Bool, Int, String | `bool`, `int64`, `string` |
+| Float, Decimal | `float64`, a valid numeric `json.Number` |
+| Number | Any of the Int, Float or Decimal representations |
+| Null, Unit | `nil`, `struct{}{}` |
+| Timestamp, Duration | `time.Time`, `time.Duration` |
+| Array, Record | `types.Array` or `[]any`, `types.Record` or `map[string]any` |
+| Type | A checked `types.Type` |
+
+Map, Bag, Tuple, Option and callable descriptors can be resolved and compared.
+Validation of concrete values for those kinds awaits their host representations.
+Runtime descriptors reject ordinary JSON serialization because it would lose
+declaration identity. Use the AST to exchange type expressions.

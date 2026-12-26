@@ -2,204 +2,148 @@ package ast
 
 import (
 	"fmt"
-	"strings"
+
+	"github.com/koct9i/jel/types"
 )
 
-type typeKind uint8
+// Type aliases the runtime descriptor interface. AST nodes retain their own
+// type syntax and store the descriptor on the resolved copy.
+type Type = types.Type
 
-const (
-	kAny typeKind = iota
-	kNever
-	kInt
-	kString
-	kBool
-	kNull
-	kArray
-	kRecord
-)
-
-// Type is an immutable semantic descriptor for the execution subset. It is
-// distinct from TypeExpr, which stores unresolved type syntax.
-type Type struct {
-	kind   typeKind
-	name   string
-	fields map[string]*Type
-	elem   *Type
-}
-
-// Primitive descriptors are shared. Treat these variables as read-only.
 var (
-	AnyType    = &Type{kind: kAny, name: "Any"}
-	NeverType  = &Type{kind: kNever, name: "Never"}
-	IntType    = &Type{kind: kInt, name: "Int"}
-	StringType = &Type{kind: kString, name: "String"}
-	BoolType   = &Type{kind: kBool, name: "Bool"}
-	NullType   = &Type{kind: kNull, name: "Null"}
+	InvalidType = types.InvalidType
+	AnyType     = types.AnyType
+	NeverType   = types.NeverType
+	IntType     = types.IntType
+	StringType  = types.StringType
+	BoolType    = types.BoolType
+	NullType    = types.NullType
 )
 
-func ArrayOf(element *Type) *Type {
-	return &Type{kind: kArray, name: "Array<" + element.String() + ">", elem: element}
-}
+func ArrayOf(element Type) Type            { return types.ArrayOf(element) }
+func RecordOf(fields map[string]Type) Type { return types.RecordOf(fields) }
 
-// RecordOf copies fields to create a closed structural Record descriptor.
-func RecordOf(fields map[string]*Type) *Type {
-	copy := make(map[string]*Type, len(fields))
-	parts := make([]string, 0, len(fields))
-	for _, k := range sortedKeys(fields) {
-		copy[k] = fields[k]
-		parts = append(parts, k+": "+fields[k].String())
-	}
-	return &Type{kind: kRecord, name: "{" + strings.Join(parts, ", ") + "}", fields: copy}
-}
-
-func (t *Type) String() string {
-	if t == nil {
-		return "<nil>"
-	}
-	return t.name
-}
-
-func (t *Type) Name() string { return t.String() }
-
-// Element returns the element type of an Array, or nil for other kinds.
-func (t *Type) Element() *Type { return t.elem }
-
-// Fields returns a copy of the field schema, or nil for non-Records.
-func (t *Type) Fields() map[string]*Type {
-	if t.fields == nil {
-		return nil
-	}
-	out := make(map[string]*Type, len(t.fields))
-	for k, v := range t.fields {
-		out[k] = v
-	}
-	return out
-}
-
-// Equal compares structural types independently of allocation and field order.
-func (t *Type) Equal(other *Type) bool {
-	if t == nil || other == nil {
-		return t == other
-	}
-	if t.kind != other.kind {
-		return false
-	}
-	switch t.kind {
-	case kArray:
-		return t.elem.Equal(other.elem)
-	case kRecord:
-		if len(t.fields) != len(other.fields) {
-			return false
+// ResolveType returns a fresh copy of the type syntax with each occurrence
+// linked to its runtime descriptor. It can also be used for parameter and
+// binding annotations independently of compiling the enclosing expression.
+func ResolveType(expr TypeExpr, resolver types.Resolver) (TypeExpr, error) {
+	w := writer{active: make(map[any]bool)}
+	var bind func(TypeExpr) (TypeExpr, error)
+	bind = func(expr TypeExpr) (TypeExpr, error) {
+		if err := w.enter(expr); err != nil {
+			return nil, err
 		}
-		for k, v := range t.fields {
-			if x, found := other.fields[k]; !found || !v.Equal(x) {
-				return false
+		defer w.leave(expr)
+
+		resolved := func(node TypeExpr, t Type) TypeExpr {
+			typeAt(expr.Origin(), node)
+			node.setResolved(t)
+			return node
+		}
+
+		var name string
+		var args []TypeExpr
+		switch n := expr.(type) {
+		case *TypeName:
+			t, err := resolver.Resolve(n.Name)
+			if err != nil {
+				return nil, err
 			}
-		}
-	}
-	return true
-}
-
-func validateType(t *Type, depth int) error {
-	if t == nil {
-		return fmt.Errorf("missing type descriptor")
-	}
-	if t.name == "" {
-		return fmt.Errorf("uninitialized type descriptor")
-	}
-	if depth > maxDepth {
-		return fmt.Errorf("type nesting exceeds %d", maxDepth)
-	}
-	switch t.kind {
-	case kArray:
-		return validateType(t.elem, depth+1)
-	case kRecord:
-		for _, k := range sortedKeys(t.fields) {
-			if err := validateType(t.fields[k], depth+1); err != nil {
-				return fmt.Errorf("field %q: %w", k, err)
-			}
-		}
-	}
-	return nil
-}
-
-// Validate checks the host representation against a descriptor. Int values use
-// int64. Record and Array, as well as map[string]any and []any, are accepted.
-func (t *Type) Validate(value Value) error {
-	if err := validateType(t, 0); err != nil {
-		return err
-	}
-	return validateValue(t, value, "$", 0)
-}
-
-func recordValue(v Value) (Record, bool) {
-	switch v := v.(type) {
-	case Record:
-		return v, true
-	case map[string]any:
-		return Record(v), true
-	}
-	return nil, false
-}
-
-func arrayValue(v Value) (Array, bool) {
-	switch v := v.(type) {
-	case Array:
-		return v, true
-	case []any:
-		return Array(v), true
-	}
-	return nil, false
-}
-
-func validateValue(t *Type, v Value, path string, depth int) error {
-	if depth > maxDepth {
-		return fmt.Errorf("%s: value nesting exceeds %d", path, maxDepth)
-	}
-	ok := false
-	switch t.kind {
-	case kAny:
-		return nil
-	case kInt:
-		_, ok = v.(int64)
-	case kString:
-		_, ok = v.(string)
-	case kBool:
-		_, ok = v.(bool)
-	case kNull:
-		ok = v == nil
-	case kArray:
-		items, found := arrayValue(v)
-		if found {
-			for i, item := range items {
-				if err := validateValue(t.elem, item, fmt.Sprintf("%s/%d", path, i), depth+1); err != nil {
-					return err
+			return resolved(&TypeName{Name: n.Name}, t), nil
+		case *RecordType:
+			fields := make(map[string]TypeExpr, len(n.Fields))
+			schema := make(map[string]Type, len(n.Fields))
+			for _, k := range sortedKeys(n.Fields) {
+				field, err := bind(n.Fields[k])
+				if err != nil {
+					return nil, fmt.Errorf("field %q: %w", k, err)
 				}
+				fields[k], schema[k] = field, field.Resolved()
 			}
-			return nil
+			t := types.RecordOf(schema)
+			if err := t.Check(); err != nil {
+				return nil, err
+			}
+			return resolved(&RecordType{Fields: fields}, t), nil
+		case *TypeApply:
+			if len(n.Args) == 0 || (n.Name != "->" && !typeName(n.Name)) {
+				return nil, fmt.Errorf("invalid type application %q", n.Name)
+			}
+			name, args = n.Name, n.Args
+		case *UnionType:
+			name, args = "|", n.Members
+		case *IntersectionType:
+			name, args = "&", n.Members
+		default:
+			return nil, fmt.Errorf("unknown type syntax %T", expr)
 		}
-	case kRecord:
-		r, found := recordValue(v)
-		if found {
-			for _, k := range sortedKeys(t.fields) {
-				x, found := r[k]
-				if !found {
-					return fmt.Errorf("%s: missing field %q", path, k)
-				}
-				if err := validateValue(t.fields[k], x, pointer(path, k), depth+1); err != nil {
-					return err
-				}
+
+		bound := make([]TypeExpr, len(args))
+		params := make([]Type, len(args))
+		for i, arg := range args {
+			a, err := bind(arg)
+			if err != nil {
+				return nil, fmt.Errorf("%s argument %d: %w", name, i+1, err)
 			}
-			for _, k := range sortedKeys(r) {
-				if _, found := t.fields[k]; !found {
-					return fmt.Errorf("%s: unknown field %q in closed Record", path, k)
-				}
-			}
-			return nil
+			bound[i], params[i] = a, a.Resolved()
+		}
+		t, err := resolver.Resolve(name, params...)
+		if err != nil {
+			return nil, err
+		}
+		switch name {
+		case "|":
+			return resolved(&UnionType{Members: bound}, t), nil
+		case "&":
+			return resolved(&IntersectionType{Members: bound}, t), nil
+		default:
+			return resolved(&TypeApply{Name: name, Args: bound}, t), nil
 		}
 	}
-	if !ok {
-		return fmt.Errorf("%s: expected %s, got %T", path, t, v)
-	}
-	return nil
+	return bind(expr)
 }
+
+func (n *Ascription) resolve(s scope) (Expr, error) {
+	x, err := resolve(n.Expr, s)
+	if err != nil {
+		return nil, err
+	}
+	typ, err := ResolveType(n.TypeExpr, s.resolver)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", n.origin, err)
+	}
+	return at(n.origin, &Ascription{Expr: x, TypeExpr: typ}), nil
+}
+
+func (n *Ascription) check() (Type, error) {
+	actual, err := check(n.Expr)
+	if err != nil {
+		return InvalidType, err
+	}
+	target := n.TypeExpr.Resolved()
+	if !actual.AssignableTo(target) {
+		return InvalidType, fmt.Errorf("%s: %s is not assignable to %s", n.origin, actual, target)
+	}
+	return target, nil
+}
+
+func (n *Ascription) eval(f *frame) (Value, error) {
+	return evaluate(n.Expr, f)
+}
+
+func resolveTypeExpr(n TypeExpr, s scope) (Expr, error) {
+	t, err := ResolveType(n, s.resolver)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", n.Origin(), err)
+	}
+	return t, nil
+}
+
+func (n *TypeName) resolve(s scope) (Expr, error)         { return resolveTypeExpr(n, s) }
+func (n *TypeApply) resolve(s scope) (Expr, error)        { return resolveTypeExpr(n, s) }
+func (n *RecordType) resolve(s scope) (Expr, error)       { return resolveTypeExpr(n, s) }
+func (n *UnionType) resolve(s scope) (Expr, error)        { return resolveTypeExpr(n, s) }
+func (n *IntersectionType) resolve(s scope) (Expr, error) { return resolveTypeExpr(n, s) }
+
+func (n *typeInfo) check() (Type, error)       { return types.TypeType, nil }
+func (n *typeInfo) eval(*frame) (Value, error) { return n.Resolved(), nil }
