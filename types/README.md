@@ -112,10 +112,18 @@ schema declaring a nominal type establishes its identity at the boundary.
 | Number | Any of the Int, Float or Decimal representations |
 | Null, Unit | `nil`, `struct{}{}` |
 | Timestamp, Duration | `time.Time`, `time.Duration` |
-| Array, Record | `types.Array` or `[]any`, `types.Record` or `map[string]any` |
+| Record | `types.Record` or `map[string]any` |
+| Array | `types.Array`, `[]any` or a typed `store.Array[V]` |
+| Map | A typed `store.Map[K, V]` |
+| Tuple, Option | `types.Tuple`, `store.Option[V]` |
 | Type | A checked `types.Type` |
 
-Map, Bag, Tuple, Option and callable descriptors can be resolved and compared.
-Validation of concrete values for those kinds awaits their host representations.
+For [stored values](../store/README.md), validation checks the declared
+schema without fetching data. `types.IsScalar(t)` identifies scalar schemas,
+including nominal types with a scalar representation. Built-in stores
+supply a `types.ScalarView` or `types.CollectionView` automatically. Use
+`store.WrapScalar` or `store.Wrap` to expose a custom typed provider to
+validation. The provider guarantees that reads conform to its declared
+schema. Bag and callable host representations remain open.
 Runtime descriptors reject ordinary JSON serialization because it would lose
 declaration identity. Use the AST to exchange type expressions.

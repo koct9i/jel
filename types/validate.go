@@ -32,17 +32,32 @@ func AsArray(v any) (Array, bool) {
 	return nil, false
 }
 
+// Built-in stores can supply an untyped view of their typed reads.
+func asView[T any](v any) (T, bool) {
+	if view, ok := v.(T); ok {
+		return view, true
+	}
+	if src, ok := v.(interface{ Untyped() T }); ok {
+		return src.Untyped(), true
+	}
+	var zero T
+	return zero, false
+}
+
 func mismatch(path string, t Type, v any) error {
 	return fmt.Errorf("%s: expected %s, got %T", path, t, v)
 }
 
 func (t *ArrayType) validate(v any, path string) error {
+	if c, ok := AsCollection(v); ok {
+		return validateCollection(t, c, path)
+	}
 	items, found := AsArray(v)
 	if !found {
 		return mismatch(path, t, v)
 	}
 	for i, item := range items {
-		if err := t.Element().validate(item, fmt.Sprintf("%s/%d", path, i)); err != nil {
+		if err := validateValue(t.Element(), item, fmt.Sprintf("%s/%d", path, i)); err != nil {
 			return err
 		}
 	}
@@ -60,7 +75,7 @@ func (t *RecordType) validate(v any, path string) error {
 			return fmt.Errorf("%s: missing field %q", path, k)
 		}
 		label := strings.ReplaceAll(strings.ReplaceAll(k, "~", "~0"), "/", "~1")
-		if err := t.fields[k].validate(x, path+"/"+label); err != nil {
+		if err := validateValue(t.fields[k], x, path+"/"+label); err != nil {
 			return err
 		}
 	}

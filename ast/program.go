@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/koct9i/jel/types"
@@ -31,7 +32,7 @@ type executable interface {
 	Expr
 	resolve(scope) (Expr, error)
 	check() (Type, error)
-	eval(*frame) (Value, error)
+	eval(context.Context, *frame) (Value, error)
 }
 
 func resolve(e Expr, s scope) (Expr, error) {
@@ -50,7 +51,25 @@ func check(e Expr) (Type, error) {
 	return t, err
 }
 
-func evaluate(e Expr, f *frame) (Value, error) { return e.(executable).eval(f) }
+func evaluate(ctx context.Context, e Expr, f *frame) (Value, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return e.(executable).eval(ctx, f)
+}
+
+// readValue fetches scalars only when a reference or field is evaluated.
+func readValue(ctx context.Context, v Value, pos string) (Value, error) {
+	s, ok := types.AsScalar(v)
+	if !ok {
+		return v, nil
+	}
+	value, err := s.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", pos, err)
+	}
+	return value, nil
+}
 
 // Program is a checked, immutable expression. Eval may be called concurrently
 // with independent inputs. Host values and schemas must remain immutable while
@@ -62,7 +81,7 @@ type Program struct {
 
 // Compile binds and checks a private copy of the tree. The execution subset is
 // int64, String, Bool and null literals, references, Records, Arrays, one-layer
-// field projection, Array filters and contextual projections, >= on Int or
+// field projection, Array and Map filters and projections, >= on Int or
 // String, Boolean and/or/not, integer negation, type ascriptions and type
 // values. Type names are resolved using the built-in environment.
 //
@@ -122,6 +141,14 @@ func (p *Program) MarshalJSON() ([]byte, error) {
 
 // Eval validates declared inputs, then creates fresh bindings for one run.
 func (p *Program) Eval(input Value, vars Record) (Value, error) {
+	return p.EvalContext(context.Background(), input, vars)
+}
+
+// EvalContext passes ctx to store readers and stops on cancellation.
+func (p *Program) EvalContext(ctx context.Context, input Value, vars Record) (Value, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if p == nil || p.root == nil {
 		return nil, fmt.Errorf("nil program")
 	}
@@ -143,5 +170,5 @@ func (p *Program) Eval(input Value, vars Record) (Value, error) {
 		}
 		f = &frame{parent: f, sym: sym, value: v}
 	}
-	return p.root.eval(f)
+	return evaluate(ctx, p.root, f)
 }

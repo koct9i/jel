@@ -7,8 +7,13 @@ import (
 	"time"
 )
 
+// scalarType marks descriptors whose values can be read as a single scalar.
+type scalarType[D Type] struct{ assignment[D] }
+
+func (*scalarType[D]) isScalar() {}
+
 // scalar associates an exact Jel descriptor D with its Go representation V.
-type scalar[D Type, V any] struct{ assignment[D] }
+type scalar[D Type, V any] struct{ scalarType[D] }
 
 func (s *scalar[D, V]) validate(v any, path string) error {
 	if _, ok := v.(V); !ok {
@@ -43,11 +48,11 @@ type Float struct{ numericScalar[*Float, float64] }
 type Decimal struct {
 	numericScalar[*Decimal, json.Number]
 }
-type Null struct{ assignment[*Null] }
+type Null struct{ scalarType[*Null] }
 type Any struct{ assignment[*Any] }
 type Never struct{ assignment[*Never] }
-type Number struct{ assignment[*Number] }
-type MetaType struct{ assignment[*MetaType] }
+type Number struct{ scalarType[*Number] }
+type MetaType struct{ scalarType[*MetaType] }
 
 // Shared primitives are exposed as Type so a variable initialized from one
 // can subsequently hold a different Jel type. Treat them as read-only.

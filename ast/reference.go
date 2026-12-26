@@ -1,24 +1,27 @@
 package ast
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
-func (n *Integer) resolve(s scope) (Expr, error) { return at(n.origin, &Integer{N: n.N}), nil }
-func (n *Integer) check() (Type, error)          { return IntType, nil }
-func (n *Integer) eval(f *frame) (Value, error)  { return n.N, nil }
+func (n *Integer) resolve(s scope) (Expr, error)                     { return at(n.origin, &Integer{N: n.N}), nil }
+func (n *Integer) check() (Type, error)                              { return IntType, nil }
+func (n *Integer) eval(ctx context.Context, f *frame) (Value, error) { return n.N, nil }
 
-func (n *String) resolve(s scope) (Expr, error) { return at(n.origin, &String{Text: n.Text}), nil }
-func (n *String) check() (Type, error)          { return StringType, nil }
-func (n *String) eval(f *frame) (Value, error)  { return n.Text, nil }
+func (n *String) resolve(s scope) (Expr, error)                     { return at(n.origin, &String{Text: n.Text}), nil }
+func (n *String) check() (Type, error)                              { return StringType, nil }
+func (n *String) eval(ctx context.Context, f *frame) (Value, error) { return n.Text, nil }
 
 func (n *Boolean) resolve(s scope) (Expr, error) {
 	return at(n.origin, &Boolean{Value: n.Value}), nil
 }
-func (n *Boolean) check() (Type, error)         { return BoolType, nil }
-func (n *Boolean) eval(f *frame) (Value, error) { return n.Value, nil }
+func (n *Boolean) check() (Type, error)                              { return BoolType, nil }
+func (n *Boolean) eval(ctx context.Context, f *frame) (Value, error) { return n.Value, nil }
 
-func (n *Null) resolve(s scope) (Expr, error) { return at(n.origin, &Null{}), nil }
-func (n *Null) check() (Type, error)          { return NullType, nil }
-func (n *Null) eval(f *frame) (Value, error)  { return nil, nil }
+func (n *Null) resolve(s scope) (Expr, error)                     { return at(n.origin, &Null{}), nil }
+func (n *Null) check() (Type, error)                              { return NullType, nil }
+func (n *Null) eval(ctx context.Context, f *frame) (Value, error) { return nil, nil }
 
 func (n *Ref) resolve(s scope) (Expr, error) {
 	sym := s.current
@@ -38,10 +41,10 @@ func (n *Ref) check() (Type, error) {
 	return n.sym.typ, nil
 }
 
-func (n *Ref) eval(f *frame) (Value, error) {
+func (n *Ref) eval(ctx context.Context, f *frame) (Value, error) {
 	for f != nil {
 		if f.sym == n.sym {
-			return f.value, nil
+			return readValue(ctx, f.value, n.origin)
 		}
 		f = f.parent
 	}
@@ -76,10 +79,10 @@ func (n *ArrayExpr) check() (Type, error) {
 	return ArrayOf(element), nil
 }
 
-func (n *ArrayExpr) eval(f *frame) (Value, error) {
+func (n *ArrayExpr) eval(ctx context.Context, f *frame) (Value, error) {
 	items := make(Array, len(n.Items))
 	for i, e := range n.Items {
-		x, err := evaluate(e, f)
+		x, err := evaluate(ctx, e, f)
 		if err != nil {
 			return nil, err
 		}
@@ -112,10 +115,10 @@ func (n *RecordExpr) check() (Type, error) {
 	return RecordOf(fields), nil
 }
 
-func (n *RecordExpr) eval(f *frame) (Value, error) {
+func (n *RecordExpr) eval(ctx context.Context, f *frame) (Value, error) {
 	fields := make(Record, len(n.Fields))
 	for _, k := range sortedKeys(n.Fields) {
-		x, err := evaluate(n.Fields[k], f)
+		x, err := evaluate(ctx, n.Fields[k], f)
 		if err != nil {
 			return nil, err
 		}

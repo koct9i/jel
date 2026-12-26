@@ -110,14 +110,26 @@ has static type `Type`. Serializing the compiled program preserves the alias.
 The execution model from [Implementing the Jel AST in Go](../jel-ast-go.md) is
 available through `Tree.Compile`, `Program.Type` and `Program.Eval`. It supports
 Int (`int64`), String, Bool and null literals, references, Array/Record
-construction, one-layer field projection, Array filters and contextual
+construction, one-layer field projection, Array and Map filters and contextual
 projections, `>=` for Int/String, logical operators, integer negation, type
 ascriptions and type values. The original `ast.Type` alias and schema helpers
 remain available. Evaluation validates declared inputs and requires every declared
 external variable. See `ExampleTree_Compile` in `program_test.go`.
 
+`Program.EvalContext` propagates cancellation to [store readers](../store/README.md).
+Scalars, Arrays and Maps from `store/memory` and `store/generated` can be
+supplied as inputs, external variables or Record fields. Use
+`store.WrapScalar` or `store.Wrap` to adapt custom typed providers. Schema
+validation leaves generators unevaluated. Each evaluated scalar reference
+or field selection reads its Go value, so short-circuited operands skip reads.
+
+Filters and projections on stored collections return in-memory
+`store.Array[any]` or `store.Map[any, any]` results with the checked Jel
+schema, preserving Map keys and Array order. Ordinary Go slice inputs still
+produce `ast.Array`.
+
 Other syntax can be read, generated, traversed and round-tripped, but compilation
-reports an unsupported form. Map execution, broader arithmetic, functions,
+reports an unsupported form. Map literals and calls, broader arithmetic, functions,
 bindings and the broader algebra in [JEL](../jel.md) remain
 future implementation work.
 

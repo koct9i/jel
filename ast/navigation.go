@@ -1,10 +1,32 @@
 package ast
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/store"
+	"github.com/koct9i/jel/store/memory"
 	"github.com/koct9i/jel/types"
 )
+
+// collectionItem selects one layer of navigation. A Map preserves its key
+// schema while a projection replaces only the value schema.
+func collectionItem(t Type) (Type, bool) {
+	switch t.Kind() {
+	case types.KindArray:
+		return t.Element(), true
+	case types.KindMap:
+		return t.Value(), true
+	}
+	return t, false
+}
+
+func projectedType(base, item Type) Type {
+	if base.Kind() == types.KindMap {
+		return types.MapOf(base.Key(), item)
+	}
+	return ArrayOf(item)
+}
 
 func (n *Field) resolve(s scope) (Expr, error) {
 	base, err := resolve(n.Base, s)
@@ -16,22 +38,20 @@ func (n *Field) check() (Type, error) {
 	if err != nil {
 		return InvalidType, err
 	}
-	n.many = base.Kind() == types.KindArray
-	if n.many {
-		base = base.Element()
-	}
-	result := base.Field(n.Name)
+	item, many := collectionItem(base)
+	n.many = many
+	result := item.Field(n.Name)
 	if !result.Valid() {
-		return InvalidType, fmt.Errorf("%s: %s has no field %q", n.origin, base, n.Name)
+		return InvalidType, fmt.Errorf("%s: %s has no field %q", n.origin, item, n.Name)
 	}
 	if n.many {
-		return ArrayOf(result), nil
+		return projectedType(base, result), nil
 	}
 	return result, nil
 }
 
-func (n *Field) eval(f *frame) (Value, error) {
-	base, err := evaluate(n.Base, f)
+func (n *Field) eval(ctx context.Context, f *frame) (Value, error) {
+	base, err := evaluate(ctx, n.Base, f)
 	if err != nil {
 		return nil, err
 	}
@@ -44,28 +64,62 @@ func (n *Field) eval(f *frame) (Value, error) {
 		if !found {
 			return nil, fmt.Errorf("%s: missing field %q", n.origin, n.Name)
 		}
-		return x, nil
+		return readValue(ctx, x, n.origin)
 	}
 	if !n.many {
 		return get(base)
 	}
-	return projectArray(base, n.origin, get)
+	return transform(ctx, base, n.Type(), n.origin, func(v Value) (Value, bool, error) {
+		x, err := get(v)
+		return x, true, err
+	})
 }
 
-func projectArray(base Value, pos string, fn func(Value) (Value, error)) (Value, error) {
-	items, ok := types.AsArray(base)
-	if !ok {
-		return nil, fmt.Errorf("%s: expected Array, got %T", pos, base)
+// transform consumes the source once. Plain Go slices retain the original
+// host result representation. Typed collections retain their schema.
+func transform(ctx context.Context, base Value, result Type, pos string, fn func(Value) (Value, bool, error)) (Value, error) {
+	if items, ok := types.AsArray(base); ok {
+		out := make(Array, 0, len(items))
+		for _, item := range items {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			v, keep, err := fn(item)
+			if err != nil {
+				return nil, err
+			}
+			if keep {
+				out = append(out, v)
+			}
+		}
+		return out, nil
 	}
-	out := make(Array, len(items))
-	for i, item := range items {
-		x, err := fn(item)
+	src, ok := types.AsCollection(base)
+	if !ok {
+		return nil, fmt.Errorf("%s: expected collection, got %T", pos, base)
+	}
+	var items []any
+	var entries []store.Entry[any, any]
+	for entry, err := range src.Entries(ctx) {
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", pos, err)
+		}
+		v, keep, err := fn(entry.Value)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = x
+		if keep {
+			if result.Kind() == types.KindMap {
+				entries = append(entries, store.Entry[any, any]{Key: entry.Key, Value: v})
+			} else {
+				items = append(items, v)
+			}
+		}
 	}
-	return out, nil
+	if result.Kind() == types.KindMap {
+		return memory.NewMap(result, entries)
+	}
+	return memory.NewArray(result, items)
 }
 
 func (n *Filter) resolve(s scope) (Expr, error) {
@@ -84,10 +138,11 @@ func (n *Filter) check() (Type, error) {
 	if err != nil {
 		return InvalidType, err
 	}
-	if base.Kind() != types.KindArray {
-		return InvalidType, fmt.Errorf("%s: filter requires an Array, got %s", n.origin, base)
+	item, ok := collectionItem(base)
+	if !ok {
+		return InvalidType, fmt.Errorf("%s: filter requires an Array or Map, got %s", n.origin, base)
 	}
-	n.item.typ = base.Element()
+	n.item.typ = item
 	pred, err := check(n.Predicate)
 	if err != nil {
 		return InvalidType, err
@@ -98,30 +153,22 @@ func (n *Filter) check() (Type, error) {
 	return base, nil
 }
 
-func (n *Filter) eval(f *frame) (Value, error) {
-	base, err := evaluate(n.Base, f)
+func (n *Filter) eval(ctx context.Context, f *frame) (Value, error) {
+	base, err := evaluate(ctx, n.Base, f)
 	if err != nil {
 		return nil, err
 	}
-	items, ok := types.AsArray(base)
-	if !ok {
-		return nil, fmt.Errorf("%s: expected Array, got %T", n.origin, base)
-	}
-	out := make(Array, 0, len(items))
-	for _, item := range items {
-		result, err := evaluate(n.Predicate, &frame{parent: f, sym: n.item, value: item})
+	return transform(ctx, base, n.Type(), n.origin, func(item Value) (Value, bool, error) {
+		result, err := evaluate(ctx, n.Predicate, &frame{parent: f, sym: n.item, value: item})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		keep, ok := result.(bool)
 		if !ok {
-			return nil, fmt.Errorf("%s: predicate returned %T", n.origin, result)
+			return nil, false, fmt.Errorf("%s: predicate returned %T", n.origin, result)
 		}
-		if keep {
-			out = append(out, item)
-		}
-	}
-	return out, nil
+		return item, keep, nil
+	})
 }
 
 func (n *Projection) resolve(s scope) (Expr, error) {
@@ -140,23 +187,25 @@ func (n *Projection) check() (Type, error) {
 	if err != nil {
 		return InvalidType, err
 	}
-	if base.Kind() != types.KindArray {
-		return InvalidType, fmt.Errorf("%s: projection requires an Array, got %s", n.origin, base)
+	item, ok := collectionItem(base)
+	if !ok {
+		return InvalidType, fmt.Errorf("%s: projection requires an Array or Map, got %s", n.origin, base)
 	}
-	n.item.typ = base.Element()
+	n.item.typ = item
 	body, err := check(n.Body)
 	if err != nil {
 		return InvalidType, err
 	}
-	return ArrayOf(body), nil
+	return projectedType(base, body), nil
 }
 
-func (n *Projection) eval(f *frame) (Value, error) {
-	base, err := evaluate(n.Base, f)
+func (n *Projection) eval(ctx context.Context, f *frame) (Value, error) {
+	base, err := evaluate(ctx, n.Base, f)
 	if err != nil {
 		return nil, err
 	}
-	return projectArray(base, n.origin, func(item Value) (Value, error) {
-		return evaluate(n.Body, &frame{parent: f, sym: n.item, value: item})
+	return transform(ctx, base, n.Type(), n.origin, func(item Value) (Value, bool, error) {
+		v, err := evaluate(ctx, n.Body, &frame{parent: f, sym: n.item, value: item})
+		return v, true, err
 	})
 }

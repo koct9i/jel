@@ -123,7 +123,7 @@ func (d *descriptor[D]) Validate(value any) error {
 	if err := d.Check(); err != nil {
 		return err
 	}
-	return d.self.validate(value, "$")
+	return validateValue(d.self, value, "$")
 }
 
 func (d *descriptor[D]) validate(_ any, path string) error {

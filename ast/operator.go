@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"context"
 	"fmt"
 	"math"
 )
@@ -39,8 +40,8 @@ func (n *Binary) check() (Type, error) {
 	return BoolType, nil
 }
 
-func (n *Binary) eval(f *frame) (Value, error) {
-	args, err := n.Pair.Map(func(e Expr) (Value, error) { return evaluate(e, f) })
+func (n *Binary) eval(ctx context.Context, f *frame) (Value, error) {
+	args, err := n.Pair.Map(func(e Expr) (Value, error) { return evaluate(ctx, e, f) })
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +68,8 @@ func (n *Logical) check() (Type, error) {
 	return BoolType, nil
 }
 
-func (n *Logical) eval(f *frame) (Value, error) {
-	left, err := evaluate(n.Left, f)
+func (n *Logical) eval(ctx context.Context, f *frame) (Value, error) {
+	left, err := evaluate(ctx, n.Left, f)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func (n *Logical) eval(f *frame) (Value, error) {
 	if (n.Op == "@and" && !b) || (n.Op == "@or" && b) {
 		return b, nil
 	}
-	return evaluate(n.Right, f)
+	return evaluate(ctx, n.Right, f)
 }
 
 func (n *Unary) resolve(s scope) (Expr, error) {
@@ -98,8 +99,8 @@ func (n *Unary) check() (Type, error) {
 	return InvalidType, fmt.Errorf("%s: unsupported %s %s", n.origin, n.Op, t)
 }
 
-func (n *Unary) eval(f *frame) (Value, error) {
-	x, err := evaluate(n.Operand, f)
+func (n *Unary) eval(ctx context.Context, f *frame) (Value, error) {
+	x, err := evaluate(ctx, n.Operand, f)
 	if err != nil {
 		return nil, err
 	}
