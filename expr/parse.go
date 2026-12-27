@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/koct9i/jel/lang"
 )
 
 type tokenKind uint8
@@ -201,25 +203,7 @@ func (p *parser) expect(s string) error {
 	return nil
 }
 
-func precedence(op string) int {
-	switch op {
-	case "~>":
-		return 1
-	case ":":
-		return 2
-	case "or":
-		return 3
-	case "and":
-		return 4
-	case "=", "!=", "<", "<=", ">", ">=":
-		return 5
-	case "+", "-":
-		return 6
-	case "*", "/", "%":
-		return 7
-	}
-	return 0
-}
+func precedence(op string) int { return lang.Precedence(op) }
 
 func (p *parser) expr(min int) (Expr, error) {
 	p.depth++

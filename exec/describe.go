@@ -5,22 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
-
-// Truth keeps an undeclared property distinct from a negative assertion.
-type Truth uint8
-
-const (
-	Unknown Truth = iota
-	Proven
-	Disproven
-)
-
-type Laws struct {
-	Commutative, Associative, Pure, MayFail Truth
-	Identity                                Value
-}
 
 func lawValue(law Truth) Value {
 	if law == Unknown {
@@ -29,7 +16,7 @@ func lawValue(law Truth) Value {
 	return law == Proven
 }
 
-func (c *Checker) reflectCall(id Op, t types.Type) (*Kernel, error) {
+func (c *Checker) reflectCall(id Op, t types.Type) (*Code, error) {
 	result := types.TypeType
 	var value Value
 	switch id {
@@ -52,11 +39,11 @@ func (c *Checker) reflectCall(id Op, t types.Type) (*Kernel, error) {
 	case OpDescribe:
 		result = descriptionType
 		registry := c.registry
-		return &Kernel{Form: id, Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
+		return &Code{Form: id, Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
 			return registry.describe(t, args[0]), nil
 		}}, nil
 	}
-	return &Kernel{Form: id, Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
+	return &Code{Form: id, Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
 }
 
 var descriptionType = types.RecordOf(map[string]types.Type{
@@ -82,9 +69,10 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 		id = f.ID()
 	case *types.FunctionType:
 		sig = f
-		if fn, ok := v.(FunctionValue); ok && fn.selected != nil {
-			id = fn.selected.Op
-			laws = fn.selected.Laws
+		if fn, ok := v.(FunctionValue); ok {
+			if selected := fn.Code(); selected != nil {
+				id, laws = selected.Op, selected.Laws
+			}
 		}
 	case *types.PartialType:
 		target = f.Target()
@@ -98,7 +86,7 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 	}
 	name := ""
 	if id != "" {
-		name = types.OperatorOf(id).Name()
+		name = lang.OperatorType(id).Name()
 		op := r.ops[id]
 		for _, o := range op.Overloads {
 			overloads = append(overloads, types.Signature([]types.Type{o.Left, o.Right}, o.Result))

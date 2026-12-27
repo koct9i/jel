@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -17,7 +18,7 @@ const (
 
 // Rule either declines with (nil, nil), binds the complete operand types,
 // or reports an error in its domain. Rules must be safe for concurrent use.
-type Rule func(*Checker, Op, types.Type, types.Type) (*Kernel, error)
+type Rule func(*Checker, Op, types.Type, types.Type) (*Code, error)
 
 type Operation struct {
 	Overloads []Overload
@@ -43,7 +44,7 @@ func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, erro
 			return Registry{}, fmt.Errorf("invalid operation %q or lift policy", op)
 		}
 		for i, o := range operation.Overloads {
-			if err := o.check(); err != nil {
+			if err := o.Check(); err != nil {
 				return Registry{}, fmt.Errorf("%s overload %d: %w", op, i, err)
 			}
 			for _, other := range operation.Overloads[:i] {
@@ -70,18 +71,6 @@ func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, erro
 	return r, nil
 }
 
-func (o Overload) check() error {
-	for _, t := range []types.Type{o.Left, o.Right, o.Result} {
-		if err := t.Check(); err != nil {
-			return err
-		}
-	}
-	if o.Eval == nil {
-		return fmt.Errorf("missing implementation")
-	}
-	return nil
-}
-
 // Builtins returns independent declarations for hosts to extend before
 // constructing a registry.
 func Builtins() map[Op]Operation {
@@ -100,10 +89,11 @@ var defaults = func() Registry {
 // Checker caches bindings for one compilation. A Registry can create many
 // independent checkers for concurrent compilations.
 type Checker struct {
+	facts    map[*Code]codeFacts
 	registry Registry
 	lift     bool
-	cache    map[signatureKey][]*Kernel
-	variants map[*Kernel][]*Kernel
+	cache    map[signatureKey][]*Code
+	variants map[*Code][]*Code
 	active   map[signatureKey][]signature
 }
 
@@ -120,22 +110,22 @@ func (r Registry) Checker() *Checker {
 	if r.ops == nil {
 		r = defaults
 	}
-	return &Checker{registry: r, lift: true,
-		cache: make(map[signatureKey][]*Kernel), active: make(map[signatureKey][]signature),
-		variants: make(map[*Kernel][]*Kernel),
+	return &Checker{registry: r, lift: true, facts: make(map[*Code]codeFacts),
+		cache: make(map[signatureKey][]*Code), active: make(map[signatureKey][]signature),
+		variants: make(map[*Code][]*Code),
 	}
 }
 
-func (r Registry) Bind(op Op, left, right types.Type) (*Kernel, error) {
+func (r Registry) Bind(op Op, left, right types.Type) (*Code, error) {
 	return r.Checker().Bind(op, left, right)
 }
 
-func (c *Checker) Bind(op Op, left, right types.Type) (*Kernel, error) {
-	return c.Resolve(types.OperatorOf(op), left, right)
+func (c *Checker) Bind(op Op, left, right types.Type) (*Code, error) {
+	return c.Resolve(lang.OperatorType(op), left, right)
 }
 
 // ResolveAs checks the required output even when the input signature was cached.
-func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Kernel, error) {
+func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Code, error) {
 	k, err := c.Resolve(target, args...)
 	if err != nil {
 		return nil, err
@@ -147,8 +137,8 @@ func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Ker
 }
 
 // Resolve binds an application from its static types. Treat the returned
-// kernel as immutable. No callable or captured value enters the cache.
-func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error) {
+// code as immutable. No callable or captured value enters the cache.
+func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) {
 	if err := target.Check(); err != nil {
 		return nil, err
 	}
@@ -185,8 +175,10 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error
 		return nil, err
 	}
 	// A host rule may reuse its declaration across concurrent checkers.
+	original := k
 	bound := *k
 	k = &bound
+	c.facts[k] = c.facts[original]
 	k.Callable = target
 	k.Args = slices.Clone(args)
 	if op, ok := target.(*types.OperatorType); ok {
@@ -203,7 +195,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error
 	return k, nil
 }
 
-func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, []Implementation, error) {
+func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implementation, error) {
 	if p, ok := target.(*types.PartialType); ok {
 		k, err := c.bindPartial(p, args)
 		return k, nil, err
@@ -212,7 +204,9 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, []Impl
 	if isOp && len(args) == 2 {
 		for _, o := range c.registry.ops[op.ID()].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				return &Kernel{Op: op.ID(), Overload: o, Form: "native", standard: c.registry.standard}, nil, nil
+				k := &Code{Op: op.ID(), Overload: o, Form: "native"}
+				c.facts[k] = codeFacts{standard: c.registry.standard}
+				return k, nil, nil
 			}
 		}
 	}
@@ -223,7 +217,7 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, []Impl
 	return k, impls, err
 }
 
-func (c *Checker) fallback(target types.Type, args []types.Type) (*Kernel, error) {
+func (c *Checker) fallback(target types.Type, args []types.Type) (*Code, error) {
 	switch t := target.(type) {
 	case *types.OperatorType:
 		if _, builtin := builtinArity(t.ID()); builtin {
@@ -233,7 +227,7 @@ func (c *Checker) fallback(target types.Type, args []types.Type) (*Kernel, error
 			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
 		}
 		if c.lift && c.registry.ops[t.ID()].Lift == LiftExact {
-			return c.liftKernel(t.ID(), args[0], args[1])
+			return c.liftCode(t.ID(), args[0], args[1])
 		}
 		return nil, nil
 	case *types.FunctionType:
@@ -245,9 +239,9 @@ func (c *Checker) fallback(target types.Type, args []types.Type) (*Kernel, error
 	}
 }
 
-func (c *Checker) parameterized(op Op, left, right types.Type) (*Kernel, error) {
+func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
 	operation := c.registry.ops[op]
-	var match *Kernel
+	var match *Code
 	for _, rule := range operation.Rules {
 		k, err := rule(c, op, left, right)
 		if err != nil {
@@ -259,13 +253,46 @@ func (c *Checker) parameterized(op Op, left, right types.Type) (*Kernel, error) 
 		if match != nil {
 			return nil, fmt.Errorf("ambiguous rules %q and %q", match.Form, k.Form)
 		}
-		if err := k.Overload.check(); err != nil {
+		if err := k.Overload.Check(); err != nil {
 			return nil, err
 		}
 		if k.Op != op || k.Form == "" || !k.Left.Equal(left) || !k.Right.Equal(right) {
-			return nil, fmt.Errorf("rule returned an inconsistent kernel")
+			return nil, fmt.Errorf("rule returned inconsistent code")
 		}
 		match = k
 	}
 	return match, nil
 }
+
+func (c *Checker) Lookup(op Op, args ...types.Type) (lang.Executor, error) {
+	return c.registry.Lookup(op, args...)
+}
+func (c *Checker) LookupField(base types.Type, name string) (lang.Executor, error) {
+	return LookupField(base, name)
+}
+
+func (c *Checker) Fusion(form string, codes ...*Code) *lang.Fusion {
+	if len(codes) != 2 {
+		return nil
+	}
+	outer, inner := codes[0], codes[1]
+	switch form {
+	case "ScaleShift":
+		if c.canScaleShift(inner, outer) {
+			return &lang.Fusion{Build: func() CallFunc { return ScaleShift(inner, outer) }}
+		}
+	case "array.compare":
+		if c.canFuseArrayComparison(inner, outer) {
+			return &lang.Fusion{Build: func() CallFunc { return FuseArrayComparison(inner, outer) }}
+		}
+	}
+	return nil
+}
+
+// NewChecker supplies the shared compiler contract. Checker retains the
+// concrete resolver for callers extending native operation rules.
+func (r Registry) NewChecker() lang.Checker { return r.Checker() }
+
+// These facts belong to the concrete engine and never enter shared code
+// descriptors or inspection copies. They establish fusion provenance.
+type codeFacts struct{ standard, lifted bool }

@@ -22,7 +22,7 @@ func quote(s string) string {
 }
 
 func bareField(s string) bool {
-	if !ident(s) {
+	if !ValidIdentifier(s) {
 		return false
 	}
 	switch s {
@@ -33,7 +33,7 @@ func bareField(s string) bool {
 }
 
 func fieldLabel(s string) string {
-	if ident(s) {
+	if ValidIdentifier(s) {
 		return s
 	}
 	return quote(s)

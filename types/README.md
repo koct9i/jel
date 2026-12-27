@@ -2,8 +2,9 @@
 
 `github.com/koct9i/jel/types` depends only on the Go standard library. It
 defines runtime type descriptors, type name lookup, constructor application,
-assignability and host schema validation. The syntax of a type expression
-belongs to [expr](../expr/README.md#type-resolution).
+assignability and host schema validation. Type expression syntax belongs to
+[expr](../expr/README.md). [plan](../plan/README.md#type-resolution) resolves that
+syntax into runtime descriptors.
 
 Use the `types.Type` interface directly for schema fields, arguments and
 results. The concrete descriptor identifies the exact Jel type. For example,
@@ -105,8 +106,11 @@ Use `Function<K, Option<V>>` for a function that can return no value
 for a key. A `Map<K, V>` has the same lookup result and also supports
 enumerating its entries.
 
-`OperatorOf("+")` identifies the singleton `Operator<Add>`.
-`NamedOperator("Add")` resolves the same identity from type syntax.
+`OperatorOf(id)` stores an opaque operation identity and uses it as the
+display name. `OperatorNamed(id, name)` accepts a separate display name.
+Equality and assignment compare identities. Language names are resolved by
+[`lang.OperatorType`](../lang/README.md) and `lang.NamedOperator`, which retain
+the `Operator<Add>` spelling for the addition identity.
 `PartialOf(target, slots...)` preserves the target descriptor and the
 location and type of each capture. Use `BlankType` for a missing argument.
 A blank is invalid as a standalone schema.
@@ -114,8 +118,8 @@ A blank is invalid as a standalone schema.
 `Signature(params, result)` builds a Function descriptor and
 `Parameters()` recovers the positional types. Multiple parameters use
 a Tuple and zero parameters use Unit. A single Tuple or Unit parameter
-uses a one-slot Tuple to preserve arity. The [execution package](../exec/README.md#first-class-calls)
-supplies the runtime operator, partial and function values.
+uses a one-slot Tuple to preserve arity. The [language contracts](../lang/README.md) supply the runtime operator,
+partial and function values.
 
 ## Host values
 

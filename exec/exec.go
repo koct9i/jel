@@ -11,7 +11,7 @@ import (
 
 // Executor binds a result schema and implementation to a checked operation.
 type Executor struct {
-	kernel *Kernel
+	code   *Code
 	result types.Type
 	arity  int
 	run    func(context.Context, []any) (any, error)
@@ -33,8 +33,8 @@ func (e *Executor) EvalRun(run *Run, args ...any) (any, error) {
 	if len(args) != e.arity {
 		return nil, fmt.Errorf("expected %d operands, got %d", e.arity, len(args))
 	}
-	if e.kernel != nil {
-		return e.kernel.Invoke(run, OperatorValue{e.kernel.Op}, args...)
+	if e.code != nil {
+		return e.code.Invoke(run, OperatorValue{ID: e.code.Op}, args...)
 	}
 	if err := run.Context.Err(); err != nil {
 		return nil, err
@@ -42,14 +42,6 @@ func (e *Executor) EvalRun(run *Run, args ...any) (any, error) {
 	v, err := e.run(run.Context, args)
 	if err != nil {
 		return nil, err
-	}
-	return v, nil
-}
-
-// Read fetches a stored scalar and passes other values through unchanged.
-func Read(ctx context.Context, v any) (any, error) {
-	if s, ok := types.AsScalar(v); ok {
-		return s.Get(ctx)
 	}
 	return v, nil
 }
@@ -108,7 +100,7 @@ func (r Registry) Lookup(op string, args ...types.Type) (*Executor, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &Executor{kernel: k, result: k.Result, arity: 2}, nil
+			return &Executor{code: k, result: k.Result, arity: 2}, nil
 		}
 	default:
 		return nil, fmt.Errorf("unsupported %s with %d operands", op, len(args))
@@ -139,4 +131,22 @@ func lookupUnary(op string, operand types.Type) (*Executor, error) {
 	return unary(item, func(_ context.Context, x any) (any, error) {
 		return apply(x)
 	}), nil
+}
+
+// Code returns an inspection copy, or nil for non-binary executors.
+func (e *Executor) Code() *Code { return e.code.Clone() }
+
+// Plan returns an executor for this provider without changing the local
+// executor. A failure during evaluation is never retried locally.
+func (e *Executor) Plan(p Provider) (*Executor, error) {
+	if e.code == nil {
+		return e, nil
+	}
+	k, err := e.code.Plan(p, nil)
+	if err != nil {
+		return nil, err
+	}
+	planned := *e
+	planned.code = k
+	return &planned, nil
 }

@@ -13,16 +13,12 @@ func TestMetrics(t *testing.T) {
 	if got := large.Plus(exec.Metrics{Work: 2, Allocations: 1}); got != large {
 		t.Fatal(got)
 	}
-	if large.Compare(exec.Metrics{Traversals: 1}) >= 0 || large.Compare(large) != 0 ||
-		(exec.Metrics{Work: 100}).Compare(exec.Metrics{Allocations: 1}) >= 0 {
-		t.Fatal("unexpected cost order")
-	}
 }
 
-func TestKernelCandidates(t *testing.T) {
+func TestCodeCandidates(t *testing.T) {
 	rule := testRule("base", exec.Any(), exec.Any())
 	x := exec.Var("X")
-	impl := exec.Implementation{Form: "same", Args: exec.Args(x, x), Build: func(base *exec.Kernel) exec.CallFunc {
+	impl := exec.Implementation{Form: "same", Args: exec.Args(x, x), Build: func(base *exec.Code) exec.CallFunc {
 		if base.Form != "base" || !base.Args[0].Equal(base.Args[1]) {
 			t.Fatal(base)
 		}
@@ -39,11 +35,11 @@ func TestKernelCandidates(t *testing.T) {
 	i := types.IntType
 	k := must(checker.Bind("test", i, i))
 	all := checker.Candidates(k)
-	if len(all) != 2 || all[1] != k || k.Form != "same" || all[0].Form != "base" || all[0].Result != k.Result || checker.Baseline(k) != all[0] {
+	if len(all) != 2 || all[0] != k || k.Form != "base" || all[1].Form != "same" || all[0].Result != k.Result || checker.Baseline(k) != all[0] {
 		t.Fatal(all)
 	}
 	all[1] = nil
-	if checker.Candidates(all[0])[1] != k || must(checker.Bind("test", i, i)) != k {
+	if checker.Candidates(all[0])[0] != k || must(checker.Bind("test", i, i)) != k {
 		t.Fatal("candidate cache was modified")
 	}
 	if other := must(checker.Bind("test", i, types.FloatType)); other.Form != "base" || len(checker.Candidates(other)) != 1 {

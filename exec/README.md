@@ -2,7 +2,11 @@
 
 `github.com/koct9i/jel/exec` selects an operation from its name and
 [operand types](../types/README.md). The same executor can run concurrently
-on different values. It has no dependency on AST nodes or evaluation frames.
+on different values. Shared descriptors and interfaces live in
+[lang](../lang/README.md). Expressions and the [planner](../plan/README.md)
+depend on those contracts. The concrete engine has no dependency on AST
+nodes or evaluation frames. Supply `exec.Registry{}` explicitly when creating
+an expression compiler.
 
 ```go
 scale, err := exec.Lookup("*", types.ArrayOf(types.IntType), types.IntType)
@@ -23,7 +27,7 @@ scalar subtraction, broadcasting on either side, positional subtraction
 of two Arrays and subtraction of two Maps by key.
 Mixed Int and Float arithmetic returns Float in either operand order.
 Mixed comparisons return Bool and preserve the integer's precision.
-See the [operator list](../expr/README.md#operators) for supported types.
+See the [operator list](../plan/README.md#operators) for supported types.
 
 Callers supply values that conform to the lookup schemas. Validate external
 input with `Type.Validate` at the application boundary. `Eval` accepts
@@ -42,11 +46,11 @@ original items that pass its predicate. A projection replaces each item
 and preserves positions or Map keys. A logical executor calls a deferred
 right operand only when its value is needed.
 
-## Binary kernels
+## Binary code
 
-An eager binary executor retains a [kernel](../jel-operation-kernels.md)
+An eager binary executor retains a [Code descriptor](../impl.md#5-operation-code)
 with the operation, input and result types, form and implementation.
-`Executor.Kernel()` returns an inspection copy. A collection kernel
+`Executor.Code()` returns an inspection copy. Code for a collection
 binds its `Child` once, even for empty input.
 
 ```go
@@ -56,13 +60,13 @@ e, err := exec.Lookup(exec.OpMul, latency, types.IntType)
 if err != nil {
     return err
 }
-k := e.Kernel()
+k := e.Code()
 fmt.Println(k.Form, k.Child.Form, e.Type()) // map.left native Map<Host, Duration>
 ```
 
 `Registry.Bind` first looks for an exact pair of Jel types, then tries
 the operation's rules on the complete operands. Each rule can decline
-with `nil, nil`, return a kernel or report a diagnostic. An error stops
+with `nil, nil`, return a code object or report a diagnostic. An error stops
 resolution. Multiple matches are an error.
 
 If no declaration matches, `LiftExact` permits one Array or Map layer.
@@ -107,8 +111,8 @@ evaluation's `Run` and context.
 
 ## First-class calls
 
-The [matching draft](../jel-kernel-matching.md) extends binary kernels to
-functions, operator values, Maps and partials. Create a checker per
+The [callable matching design](../impl.md#6-callable-matching-and-binding)
+extends binary code to functions, operator values, Maps and partials. Create a checker per
 compilation. Its cache uses semantic type equality, ordered arguments and
 lift permission. An infix operation and a call through its operator value
 use the same resolver.
@@ -129,10 +133,10 @@ result, err := k.Invoke(&exec.Run{Context: ctx}, v, 3.5) // 7.0
 ```
 
 `ResolveAs` additionally checks the required result, including on a
-cache hit. `Kernel.Route` supplies an argument or capture index for
+cache hit. `Code.Route` supplies an argument or capture index for
 each slot. Nested partials compose routes with captures numbered from
 the outermost partial inward. A `CallProvider` can implement `PlanCall`
-to inspect this route, the bound child and the constraint kernels in
+to inspect this route, the bound child and the constraint code in
 `Children`. Its returned function receives the actual callee every time.
 `Registry.Describe` exposes types and declarations without captures.
 
@@ -143,7 +147,7 @@ Each rule has a name, an explicit tier, a callable pattern, ordered argument
 patterns, optional constraints and a builder. The built-in higher-order
 rules are included in each registry.
 
-Use the [pattern helpers](pattern.go) in `exec` to build rules with
+Use the [pattern helpers](../lang/pattern.go), also available through `exec`, with
 `Exact`, `OperatorPattern`, `Var`, `Any`, `Blank` and constructor patterns.
 Only `Blank()` matches a partial's empty slot. `Exact(types.AnyType)`
 matches the Jel type Any. Each candidate
@@ -164,17 +168,22 @@ Map lookup rules.
 
 A `CallRule` may list equivalent `Implementation` values. Each has a form,
 ordered argument patterns, local `Metrics` and a builder that receives the
-bound rule with its resolved callback kernels. The argument patterns refine
+bound rule with its resolved callback code. The argument patterns refine
 the signature using fresh bindings. The builder must preserve the signature
 and semantics. Only the winning semantic rule contributes implementations.
 A lower cost cannot resolve an ambiguous overload.
 
-`Checker.Resolve` returns the cheapest local implementation for standalone
-execution. `Checker.Baseline` retrieves the checked rule and
-`Checker.Candidates` lists that rule followed by matching implementations
-in declaration order. Treat every returned kernel as immutable.
+`Checker.Resolve` returns the valid semantic baseline. `Checker.Candidates`
+lists that rule followed by equivalent implementations in declaration order.
+Signature resolution performs no cost ranking. The planner selects among
+these implementations under the current cost model. Treat every returned code as immutable.
 `MapEach` offers `ScaleArray` and `ShiftArray` for multiplication and addition
 with a captured right Int. `Reduce` offers `SumInt` and `ProductInt`.
-The [expression planner](../expr/README.md#inspecting-and-customizing-a-plan)
+The [expression planner](../plan/README.md)
 compares these choices with larger matches and can use different costs for
 different occurrences of the same signature.
+
+`exec.Checker` implements both `lang.Resolver` and `lang.CodeSource`.
+`Registry.NewChecker` returns their combined session interface for a compiler.
+Fusion provenance is held privately by that session. Inspection copies expose
+the checked operation and its laws while session facts remain in the engine.

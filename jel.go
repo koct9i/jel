@@ -9,6 +9,7 @@ import (
 
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/plan"
 )
 
 const usage = `Usage: jel EXPRESSION
@@ -40,7 +41,7 @@ func evaluate(source string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	program, err := tree.Compile(expr.NeverType, nil)
+	program, err := plan.Compile(tree, expr.NeverType, nil, exec.Registry{})
 	if err != nil {
 		return err
 	}

@@ -27,14 +27,14 @@ type CallConstraint struct {
 }
 
 // CallRule describes a statically matched invocation. Build runs only for
-// the unique winner and receives child kernels in Requires order.
+// the unique winner and receives child code in Requires order.
 type CallRule struct {
 	Name            string
 	Tier            Tier
 	Callable        Pattern
 	Args            []Pattern
 	Requires        []CallConstraint
-	Build           func(Bindings, []*Kernel) (*Kernel, error)
+	Build           func(Bindings, []*Code) (*Code, error)
 	Implementations []Implementation
 }
 
@@ -146,8 +146,8 @@ func matchArgs(patterns []Pattern, args []types.Type, b Bindings) bool {
 
 // Each successful constraint can supply variables for earlier constraints.
 // Retain children in declaration order regardless of inference order.
-func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Kernel, error) {
-	children := make([]*Kernel, len(reqs))
+func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Code, error) {
+	children := make([]*Code, len(reqs))
 	for remaining := len(reqs); remaining > 0; {
 		before := remaining
 		for i, req := range reqs {
@@ -183,15 +183,15 @@ func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Kernel, error
 	return children, nil
 }
 
-func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, []Implementation, error) {
+func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Implementation, error) {
 	rules := c.registry.candidates(target, len(args))
 	var failure error
 	for tier := TierExact; tier <= TierDynamic; tier++ {
 		var winner CallRule
 		var bindings Bindings
-		var children []*Kernel
+		var children []*Code
 		var names []string
-		var binary *Kernel
+		var binary *Code
 		if op, ok := target.(*types.OperatorType); ok && tier == TierStructural && len(args) == 2 {
 			var err error
 			binary, err = c.parameterized(op.ID(), args[0], args[1])
@@ -233,7 +233,7 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, []I
 				return nil, nil, err
 			}
 			if k == nil || k.Call == nil || k.Form == "" {
-				return nil, nil, fmt.Errorf("invalid kernel from %s", winner.Name)
+				return nil, nil, fmt.Errorf("invalid code from %s", winner.Name)
 			}
 			bound := *k
 			bound.Children = children
@@ -241,4 +241,61 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, []I
 		}
 	}
 	return nil, nil, failure
+}
+
+// Implementation is a costed alternative to a checked call rule. Its argument
+// patterns further restrict the signature. Build reuses the resolved children.
+type Implementation struct {
+	Form    string
+	Args    []Pattern
+	Metrics Metrics
+	Build   func(*Code) CallFunc
+}
+
+// Candidates returns equivalent implementations for the same checked
+// signature, starting with the semantic rule in declaration order.
+func (c *Checker) Candidates(k *Code) []*Code {
+	if variants, ok := c.variants[k]; ok {
+		return slices.Clone(variants)
+	}
+	return []*Code{k}
+}
+
+// Baseline returns the checked rule before physical specialization.
+func (c *Checker) Baseline(k *Code) *Code {
+	if variants, ok := c.variants[k]; ok {
+		return variants[0]
+	}
+	return k
+}
+
+func (c *Checker) implementations(base *Code, impls []Implementation) (*Code, error) {
+	if len(impls) == 0 {
+		return base, nil
+	}
+	all := []*Code{base}
+	for _, impl := range impls {
+		if !matchArgs(impl.Args, base.Args, Bindings{}) {
+			continue
+		}
+		if impl.Form == base.Form {
+			return nil, fmt.Errorf("duplicate code form %q", impl.Form)
+		}
+		k := *base
+		k.Form, k.Metrics, k.Call = impl.Form, impl.Metrics, impl.Build(base.Clone())
+		if k.Call == nil {
+			return nil, fmt.Errorf("missing implementation for %q", impl.Form)
+		}
+		c.facts[&k] = c.facts[base]
+		all = append(all, &k)
+	}
+	if len(all) == 1 {
+		return base, nil
+	}
+	// Signature resolution retains the semantic baseline. Planning owns
+	// cost policy and selects from these equivalent implementations.
+	for _, k := range all {
+		c.variants[k] = all
+	}
+	return base, nil
 }

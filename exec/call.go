@@ -7,77 +7,11 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-const (
-	OpMapEach   = "map"
-	OpReduce    = "reduce"
-	OpLookup    = "lookup"
-	OpZipWith   = "zipWith"
-	OpTypeOf    = "typeOf"
-	OpDescribe  = "describe"
-	OpSignature = "signature"
-)
-
 // Operator adapts a native Go function to one exact overload.
 type Operator[A, B, R any] func(A, B) R
 
 func (fn Operator[A, B, R]) Bind(a types.Native[A], b types.Native[B], result types.Native[R]) Overload {
 	return Binary(a, b, result, fn)
-}
-
-type OperatorValue struct{ ID Op }
-
-func (v OperatorValue) Type() types.Type { return types.OperatorOf(v.ID) }
-
-// A CallFunc receives the current callable value, including its environment.
-type CallFunc func(*Run, Value, []Value) (Value, error)
-
-type FunctionValue struct {
-	Signature *types.FunctionType
-	Apply     CallFunc
-	selected  *Kernel
-}
-
-func (f FunctionValue) Type() types.Type { return f.Signature }
-func (FunctionValue) MarshalJSON() ([]byte, error) {
-	return nil, fmt.Errorf("cannot serialize a function")
-}
-
-// View binds a particular callable to a checked function signature.
-func (k *Kernel) View(target Value, sig *types.FunctionType) FunctionValue {
-	return FunctionValue{Signature: sig, selected: k, Apply: func(r *Run, _ Value, args []Value) (Value, error) {
-		return k.Invoke(r, target, args...)
-	}}
-}
-
-type PartialValue struct {
-	Schema   *types.PartialType
-	Target   Value
-	Captures []Value
-}
-
-func (p PartialValue) Type() types.Type { return p.Schema }
-func (PartialValue) MarshalJSON() ([]byte, error) {
-	return nil, fmt.Errorf("cannot serialize a partial")
-}
-
-// Input routes one value to a child from either the captures or call arguments.
-type Input struct {
-	Captured bool
-	Index    int
-}
-
-// Invoke applies a checked call without selecting overloads or retaining values.
-func (k *Kernel) Invoke(run *Run, callee Value, args ...Value) (Value, error) {
-	if err := run.Context.Err(); err != nil {
-		return nil, err
-	}
-	if len(args) != len(k.Args) {
-		return nil, fmt.Errorf("expected %d arguments, got %d", len(k.Args), len(args))
-	}
-	if k.Call != nil {
-		return k.Call(run, callee, args)
-	}
-	return k.Eval(run, args[0], args[1])
 }
 
 func checkParams(want, got []types.Type, partial bool) error {
@@ -235,7 +169,7 @@ func acceptsSlot(t, want types.Type, lift LiftPolicy) bool {
 	return false
 }
 
-func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Kernel, error) {
+func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, error) {
 	full, route, err := expand(p, args)
 	if err != nil {
 		return nil, err
@@ -258,7 +192,7 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Kernel,
 		}
 		route, child = composed, child.Child
 	}
-	k := &Kernel{Op: child.Op, Form: "partial", Child: child, Route: route, Overload: Overload{Result: child.Result}}
+	k := &Code{Op: child.Op, Form: "partial", Child: child, Route: route, Overload: Overload{Result: child.Result}}
 	k.Call = func(run *Run, callee Value, args []Value) (Value, error) {
 		var captures []Value
 		for schema := p; schema != nil; schema, _ = schema.Target().(*types.PartialType) {
@@ -289,11 +223,11 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Kernel,
 	return k, nil
 }
 
-func bindFunction(f *types.FunctionType, args []types.Type) (*Kernel, error) {
+func bindFunction(f *types.FunctionType, args []types.Type) (*Code, error) {
 	if err := checkParams(f.Parameters(), args, false); err != nil {
 		return nil, err
 	}
-	return &Kernel{Form: "function", Overload: Overload{Result: f.Result()}, Call: func(run *Run, v Value, args []Value) (Value, error) {
+	return &Code{Form: "function", Overload: Overload{Result: f.Result()}, Call: func(run *Run, v Value, args []Value) (Value, error) {
 		fn, ok := v.(FunctionValue)
 		if !ok || fn.Apply == nil {
 			return nil, fmt.Errorf("expected function, got %T", v)
@@ -302,11 +236,11 @@ func bindFunction(f *types.FunctionType, args []types.Type) (*Kernel, error) {
 	}}, nil
 }
 
-func bindLookup(m types.Type, args []types.Type) (*Kernel, error) {
+func bindLookup(m types.Type, args []types.Type) (*Code, error) {
 	if err := checkParams([]types.Type{m.Key()}, args, false); err != nil {
 		return nil, err
 	}
-	return &Kernel{Form: "map.lookup", Overload: Overload{Result: types.OptionOf(m.Value())}, Call: func(run *Run, v Value, args []Value) (Value, error) {
+	return &Code{Form: "map.lookup", Overload: Overload{Result: types.OptionOf(m.Value())}, Call: func(run *Run, v Value, args []Value) (Value, error) {
 		view, err := mapView(m, v)
 		if err != nil {
 			return nil, err

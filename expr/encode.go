@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/koct9i/jel/lang"
 )
 
 func sortedKeys[M ~map[string]V, V any](m M) []string {
@@ -141,7 +143,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		if n.Name == "" {
 			return op("$", nil), nil
 		}
-		if !ident(n.Name) {
+		if !ValidIdentifier(n.Name) {
 			return nil, syntax(pos, "invalid variable name %q", n.Name)
 		}
 		return op("$", n.Name), nil
@@ -170,12 +172,10 @@ func (w *writer) expr(e Expr) (any, error) {
 		}
 		return w.operation(n.Op, []Expr{n.Operand})
 	case *Binary:
-		switch n.Op {
-		case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=":
-			return w.operation(n.Op, []Expr{n.Left, n.Right})
-		default:
+		if !lang.StrictOperator(n.Op) {
 			return nil, syntax(pos, "invalid binary operator %q", n.Op)
 		}
+		return w.operation(n.Op, []Expr{n.Left, n.Right})
 	case *Logical:
 		if n.Op != "@and" && n.Op != "@or" {
 			return nil, syntax(pos, "invalid logical operator %q", n.Op)
@@ -306,7 +306,7 @@ func (w *writer) operation(key string, es []Expr) (any, error) {
 }
 
 func (w *writer) parameter(p Parameter, pos string) (any, error) {
-	if !ident(p.Name) {
+	if !ValidIdentifier(p.Name) {
 		return nil, syntax(pos, "invalid declaration name %q", p.Name)
 	}
 	if p.Type == nil {
@@ -323,7 +323,7 @@ func (w *writer) typ(t TypeExpr) (any, error) {
 	defer w.leave(t)
 	switch n := t.(type) {
 	case *TypeName:
-		if !typeName(n.Name) {
+		if !ValidTypeName(n.Name) {
 			return nil, syntax("", "invalid type name %q", n.Name)
 		}
 		return n.Name, nil
@@ -338,7 +338,7 @@ func (w *writer) typ(t TypeExpr) (any, error) {
 		}
 		return op("@record", fields), nil
 	case *TypeApply:
-		if n.Name != "->" && !typeName(n.Name) {
+		if n.Name != "->" && !ValidTypeName(n.Name) {
 			return nil, syntax("", "invalid type constructor %q", n.Name)
 		}
 		return w.typeApplication(n.Name, n.Args)

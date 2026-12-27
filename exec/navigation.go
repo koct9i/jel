@@ -9,17 +9,6 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// ItemType returns the schema of the current value in a filter or projection.
-func ItemType(t types.Type) (types.Type, bool) {
-	switch t.Kind() {
-	case types.KindArray:
-		return t.Element(), true
-	case types.KindMap:
-		return t.Value(), true
-	}
-	return types.InvalidType, false
-}
-
 func projectedType(base, item types.Type) types.Type {
 	if base.Kind() == types.KindMap {
 		return types.MapOf(base.Key(), item)

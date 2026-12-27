@@ -6,49 +6,22 @@ import (
 )
 
 // OperatorType identifies a family independently of its selected signature.
+// Its identity is opaque to this package. The caller supplies any display name.
 type OperatorType struct {
 	assignment[*OperatorType]
-	id string
+	id, name string
 }
 
-var operationNames = map[string]string{
-	"+": "Add", "-": "Sub", "*": "Mul", "/": "Div", "%": "Mod",
-	"=": "Eq", "!=": "Ne", "<": "Lt", "<=": "Le", ">": "Gt", ">=": "Ge",
-	"map": "MapEach", "reduce": "Reduce", "lookup": "Lookup", "zipWith": "ZipWith",
-	"typeOf": "TypeOf", "signature": "Signature", "describe": "Describe",
-}
+// OperatorOf constructs a descriptor using the opaque identity as its name.
+func OperatorOf(id string) *OperatorType { return OperatorNamed(id, id) }
 
-var operators = func() map[string]*OperatorType {
-	out := make(map[string]*OperatorType)
-	for id := range operationNames {
-		out[id] = construct(&OperatorType{id: id}, KindOperator)
-	}
-	return out
-}()
-
-func OperatorOf(id string) *OperatorType {
-	if t, ok := operators[id]; ok {
-		return t
-	}
-	return construct(&OperatorType{id: id}, KindOperator)
+// OperatorNamed constructs a descriptor with a display name. Names do not
+// participate in equality or assignment, which compare operation identities.
+func OperatorNamed(id, name string) *OperatorType {
+	return construct(&OperatorType{id: id, name: name}, KindOperator)
 }
-
-func NamedOperator(name string) (Type, error) {
-	for id, n := range operationNames {
-		if name == n {
-			return operators[id], nil
-		}
-	}
-	return InvalidType, fmt.Errorf("unknown operator identity %q", name)
-}
-
-func (t *OperatorType) ID() string { return t.id }
-func (t *OperatorType) Name() string {
-	if name, ok := operationNames[t.id]; ok {
-		return name
-	}
-	return t.id
-}
+func (t *OperatorType) ID() string     { return t.id }
+func (t *OperatorType) Name() string   { return t.name }
 func (t *OperatorType) String() string { return "Operator<" + t.Name() + ">" }
 func (t *OperatorType) check(int) error {
 	if t.id == "" {

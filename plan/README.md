@@ -1,0 +1,330 @@
+# Jel expression planning
+
+`github.com/koct9i/jel/plan` matches checked expression trees, estimates the
+cost of equivalent implementations and emits runnable programs. Its generic
+planner uses runtime types and [language contracts](../lang/README.md).
+`Compiler` additionally uses [expr](../expr/README.md) structures for Jel syntax,
+lexical binding and checking. Neither layer imports the concrete engine.
+
+`Planner[E]` accepts expressions through the `Expression` constraint, which
+embeds `lang.Expr` and requires comparability for occurrence identity. A
+`Tree[E]` adapter supplies the language-specific structure and construction
+rules.
+
+The shared `lang.Expr` methods expose total subtree metrics and an inspection
+copy of the code. `Node.Metrics` supplies local cost, and `Node.Code`
+retains the original bound code for candidate lookup in the engine session.
+
+| Adapter method | Responsibility |
+| --- | --- |
+| `Describe` | Expose children, bound code, eager arguments, scope identities and known statistics |
+| `Simplify` | Apply proven reductions to an occurrence with simplified children |
+| `Rebuild` | Copy an occurrence with planned children, code and cumulative metrics |
+| `Replace` | Construct a fused application from its remaining inputs |
+
+`Planner.CodeSource` accepts a `lang.CodeSource`. It supplies equivalent
+implementations and fusion capabilities independently of signature resolution.
+
+The planner owns traversal, type and expression matching, local choice
+comparison and emission. The adapter owns lexical symbols, short-circuit
+semantics, item scopes and source references. `Node.Flow` describes expected
+child invocation counts. Binding keys identify lexical declarations, and
+`ResultChild` forwards a selected child's statistics. Each session copies
+its initial bindings and discards its caches after emission.
+
+A `Rule[E]` describes a connected expression pattern, local structural
+metrics, an optional legality test and an implementation builder. Repeated
+type variables share one set of bindings within a match. Nested patterns
+with omitted arguments retain the whole subtree as an input. A larger
+match can cover operations that already have cheaper implementations of
+their own. Its cost includes only the uncovered inputs. `Build` runs for a
+winning rule. Optional `Emit` constructs a custom replacement.
+
+`Snapshot`, `Stats` and `Estimate` describe expected input sizes, provenance
+and anticipated program reuse. An unknown count differs from exact zero.
+`Cost` keeps calls, element operations, memory traffic, allocations and
+preparation time separate. A host model can adjust each candidate's local
+cost through `Planner.Estimate`. The planner adds input costs once and
+compares amortized time when available. Structural metrics provide the
+fallback policy through `plan.CompareMetrics`. Ties retain the incumbent in registration order.
+
+`Planner.Trace` receives each comparison and its reason. A comparison may
+later be covered by a larger match. Only the final choices are emitted.
+Provider preparation follows selection and visits every bound code slot,
+including unary, contextual, field and logical operations.
+
+`Compiler` applies this machinery to `expr.Expr`. Configure it with
+`[]plan.Rule[expr.Expr]`, `plan.Candidate[expr.Expr]`, `plan.Snapshot`, `plan.Cost`
+and `plan.Decision`. `Compile(tree, input, names, registry)` is the convenience
+entry point. `CompileWithTypes` also accepts a host type resolver.
+
+`Code.ElementOps` and `Rule.ElementOps` describe operations per visited element.
+Zero uses the default of one. Cost estimation uses this metadata independently
+of implementation names.
+
+The general design, including future layouts and environments, is in
+[implementation design](../impl.md#7-expression-planning-and-optimization).
+
+## Type resolution
+
+The [types package](../types/README.md) owns the runtime descriptors and
+resolution rules. `expr.Type` aliases the `types.Type` interface. Schema maps
+use `map[string]types.Type`.
+
+`Expr.Type()` returns the expression's current runtime type. Compilation sets
+types on a private copy and exposes the root's type through `Program.Type()`.
+Hand-built nodes with a zero-value `Info` return nil before compilation.
+
+`TypeExpr` extends `Expr`. Parsed type expressions have static type
+`types.TypeType` even while `Resolved()` is still `types.UnresolvedType`.
+Other parsed expressions start at `types.UnresolvedType`.
+The same type node can appear as a value or as an annotation. For example,
+`&expr.TypeName{Name: "Int"}` encodes as `{"@type":"Int"}` in a value position
+and as `"Int"` in `Ascription.TypeExpr`.
+
+`plan.ResolveType` returns a separate tree of type nodes, each linked to its
+runtime descriptor. On success, `node.Resolved().Valid()` is true for every
+node in that copy. Resolution also works on a parameter or binding annotation
+outside the enclosing expression.
+
+`plan.Compile` uses the built-in type names. `plan.CompileWithTypes` accepts a
+resolver for additional names. Both take an operation registry and require non-nil input and external types.
+Supply `exec.Registry{}` for the built-in operations.
+Pass `types.NeverType` to leave `$` unbound, or `types.NullType` to bind it to a
+Jel null. A nil map of external names means no external variables.
+
+In this example an alias supplies the element schema for an empty Array.
+
+```go
+env, err := types.NewResolver(map[string]types.Type{
+    "User": types.RecordOf(map[string]types.Type{"name": types.StringType}),
+})
+if err != nil {
+    return err
+}
+tree, err := expr.Parse("([] : Array<User>).name")
+if err != nil {
+    return err
+}
+program, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, exec.Registry{})
+if err != nil {
+    return err
+}
+fmt.Println(program.Type()) // Array<String>
+```
+
+Ascription checks assignability without converting the value. A JSON
+`{"@type":"User"}` expression evaluates to the descriptor bound to `User` and
+has static type `Type`. Serializing the compiled program preserves the alias.
+
+## Execution
+
+The [compilation and evaluation model](../impl.md#4-expressions-and-compilation)
+is available through `plan.Compile`, `Program.Type` and `Program.Eval`. It supports
+Int (`int64`), Float (`float64`), String, Bool and null literals, references, Array/Record
+construction, one-layer field projection, Array and Map filters and contextual
+projections, scalar, Array and Map operators, type ascriptions and type values.
+The original `expr.Type` alias and schema helpers
+remain available. Evaluation validates declared inputs and requires every declared
+external variable. See `ExampleCompile` in `program_test.go`.
+
+`Program.EvalContext` propagates cancellation to [store readers](../store/README.md).
+Scalars, Arrays and Maps from `store/memory` and `store/generated` can be
+supplied as inputs, external variables or Record fields. Use
+`store.WrapScalar` or `store.Wrap` to adapt custom typed providers. Schema
+validation leaves generators unevaluated. Each evaluated scalar reference
+or field selection reads its Go value, so short-circuited operands skip reads.
+
+Filters and projections on stored collections return in-memory
+`store.Array[any]` or `store.Map[any, any]` results with the checked Jel
+schema, preserving Map keys and Array order. Ordinary Go slice inputs still
+produce `expr.Array`.
+
+### Operators
+
+During checking, the compiler resolves each operator through a
+[language registry](../lang/README.md) using the checked operand types.
+`plan.Compiler` uses `expr` structures, `lang` contracts and the generic planner.
+Checking consumes `lang.Resolver`, and planning consumes `lang.CodeSource`.
+The caller supplies the concrete execution engine.
+The [planner](../impl.md#7-expression-planning-and-optimization) simplifies the checked tree,
+chooses code and emits a fresh executable tree using the same `Expr` types.
+Evaluation supplies values and callbacks to the chosen code. Source
+locations are retained on expressions. Lexical symbols, callable views, capture
+guards and evaluation frames stay private to `plan`.
+
+Use `plan.Compiler{Types: resolver, Operations: registry, Provider: provider}`
+and call `compiler.Compile(tree, input, names)` to customize resolution
+and planning. `Operations` is required. The other fields are optional. After emission the compiler offers selected
+calls to the configured providers once per shared code. Every evaluation
+shares one fresh `lang.Run` across the expression and reads its own inputs.
+
+| Operands | Operators |
+| --- | --- |
+| Int or Float | `+`, `-`, `*`, `/`, `%`, unary `-` |
+| Duration and Int | `*` in either order, `Duration / Int` |
+| Int, Float or String | `<`, `<=`, `>`, `>=` |
+| Int, Float, String, Bool or Null | `=`, `!=` |
+| Bool | `not`, short-circuiting `and` and `or` |
+
+Numeric operators accept matching types and mixed Int and Float pairs.
+Two Int operands use checked 64-bit arithmetic with division truncated toward
+zero. When either operand is Float, arithmetic converts any Int operand to
+`float64` and returns Float. This conversion can round large integers.
+Remainder follows the dividend's sign. Division or remainder by zero and
+non-finite arithmetic results return errors.
+
+Comparisons preserve the full precision of the Int operand. For example,
+`9007199254740993 > 9007199254740992.0` is true. Comparisons with a host
+NaN are false except for `!=`. Numeric promotion applies to operators only.
+Type ascriptions still require assignability.
+
+Arithmetic, comparisons and unary operators apply to one layer of an Array.
+A scalar on either side applies to every element. Two Arrays must have equal
+lengths and pair by position. Comparisons produce one Bool per position.
+`and` and `or` take scalar operands, including inside filters and projections.
+Use a projection to operate on nested Arrays.
+
+Binary arithmetic and comparisons also apply to one layer of a stored Map.
+For example, `$latency * 3` preserves the type `Map<Host, Duration>`,
+including when the Map is empty. Duration scaling checks for overflow
+and division truncates to whole nanoseconds. Two Maps must have equal key
+schemas and exactly the same keys. Local execution materializes the result
+as a typed in-memory Map. Comparisons produce a Bool per key.
+
+```jel
+7 / 2.0                          // 3.5
+[1, 2, 3] * 0.5                  // [0.5, 1, 1.5]
+10 - [1, 2, 3] * [3, 4, 5]       // [7, 2, -5]
+[1, 2, 3, 4][$ % 2 = 0].($ * $)  // [4, 16]
+["a", "z"] < "m"                 // [true, false]
+[[1, 2], [3]].($ * 2)            // [[2, 4], [6]]
+```
+
+Try an expression from the module root with
+`go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
+
+### Inspecting and customizing a plan
+
+`program.Root()` returns an inspection copy. On each node, `Original()` links
+to caller-owned syntax, `Code()` returns a copy of the selected operation
+when present, and `Metrics()` estimates the whole subtree. The input tree
+stays unannotated. Program JSON preserves the original syntax even after
+simplification or fusion.
+
+```go
+tree, err := expr.Parse("$map($map($, (*)(_, 2)), (+)(_, 1))")
+if err != nil {
+    return err
+}
+compiler := plan.Compiler{
+    Operations: exec.Registry{},
+    Planning: plan.Snapshot{
+        Inputs: map[string]plan.Stats{
+            "": {Items: plan.Estimate{Value: 1024, Source: plan.Observed}},
+        },
+    },
+    Trace: func(d plan.Decision) {
+        fmt.Println(d.Origin, d.Form, d.Selected, d.Reason)
+    },
+}
+p, err := compiler.Compile(tree, types.ArrayOf(types.FloatType), nil)
+if err != nil {
+    return err
+}
+fmt.Println(p.Root().Code().Form, p.Cost().AllocBytes.Value) // ScaleShift 8192
+```
+
+The planner first folds literal short circuits such as `false and ...`.
+It then compares equivalent code and larger matches at every checked
+operation. A fused `Call` evaluates the remaining inputs once in argument
+order. For `ScaleShift` these are the source and both right partials.
+The built-in Float multiplication checks its result before adding the Int
+offset. If a capture needs a stored scalar read, a representation check
+selects the original two maps before evaluation. Checked Int arithmetic
+keeps separate maps because the addition could fail first. The other
+built-in fusion, `array.compare`, combines a pure left broadcast and a
+total comparison against a literal.
+
+Add physical rules with `Compiler.Rewrites`. A rule's `Pattern` can constrain
+the resolved operator, baseline form, callable type, result type and nested
+arguments. Type patterns share one set of `lang` bindings per match. Nested
+patterns with omitted `Args` retain that subtree as an input. A non-nil
+argument list covers an eager operation. `When` checks additional conditions.
+Only a winning rewrite calls `Build`. Its implementation must preserve the
+checked result, read order and errors. Lazy control flow, bindings and
+item scopes stay separate. The planner can optimize their children.
+
+`Compiler.Estimate` accepts `plan.Candidate[expr.Expr]` and returns `plan.Cost`.
+It receives the checked occurrence, candidate form, estimated
+invocations, result statistics and local cost. Return an adjusted local cost
+without charging its inputs. The planner adds the chosen input costs once.
+When both timings are available it minimizes `RunNS + SetupNS / ExpectedRuns`
+with a default of one run. With no timing model it compares traversals,
+allocations and relative work in that order. Ties keep the incumbent in
+registration order. `Trace` reports each comparison, including candidates
+that a larger match may later cover. Estimated bytes describe logical
+collection payload. Unknown counts and exact empty results remain distinct.
+
+Planning configuration and runnable programs live in `plan`. Syntax nodes and
+structural annotations live in `expr`.
+
+This implementation uses native storage layouts and one environment per
+resolved occurrence. Statistics never establish rewrite safety. The
+[planning tests](planning_test.go) include an example time model and a
+benchmark for combined and separate maps.
+
+### Operator values and calls
+
+Parenthesized strict binary operators are values. The AST keeps `(+)`,
+`1 + 2` and `(+)(1, 2)` distinct. JSON uses `{"@operator":"+"}` for
+the reference and `{"@blank":null}` for a complete argument slot. Use
+`$._` for a field named `_`. Logical forms retain short-circuit behavior.
+
+```jel
+$add := (+);
+$double := (*)(_, 2);
+{
+  mixed: $add(2, 3.5),
+  total: $reduce([1, 2, 3], $add),
+  scaled: $map([1.5, 3.5], $double)
+}
+```
+
+Blocks allow sequential bindings at the top level, inside parentheses
+and in function bodies. Names resolve lexically, including the built-ins.
+An operator retains its identity across aliases. Each use can select a
+different signature. An ascription such as
+`(+) : Function<(Int, Int), Int>` restricts the callable to one signature.
+Ordinary functions capture their lexical environment. Unannotated
+parameters need a call or callback context that determines one signature.
+For example, `$reduce([1, 2, 3], function($x, $y) { $x + $y })` infers Int
+for both parameters.
+
+A call with blanks evaluates the target and captures once. The next call
+fills the blanks left to right. `$map` and `$reduce` bind the callback before
+reading the Array. Reduction starts with the first value, proceeds left
+to right and reports an error for an empty Array. An empty Array can
+carry an element type through ascription, as in
+`$map([] : Array<Float>, (*)(_, 2))`.
+
+A supplied Map is callable by key and returns an Option, like
+`$lookup($prices, $sku)`. Use `$zipWith($a, $b, "exact", (+))` for
+a callback over aligned Map entries. Only exact alignment is supported.
+
+`$typeOf` returns a runtime descriptor. `$signature` requires a selected
+signature when a family is overloaded. `$describe` reports overloads,
+rules, partial slots and selected properties. Unknown properties appear
+as null. The CLI prints type descriptors as strings. The compiler's
+`CallProvider` field configures [general call planning](../exec/README.md#first-class-calls).
+
+Map literals, pipelines, Decimal arithmetic and the broader algebra in
+[JEL](../jel.md) remain future implementation work.
+
+Compilation copies syntax before binding or checking. Programs are immutable
+and support concurrent evaluation with independent frames. Callers must keep
+schemas and input values immutable during use and must not edit a parsed tree
+while it is being read or compiled.
+
+Run `go test -race ./...` and `go vet ./...` from the module root. The test suite
+also contains JSON and source round-trip fuzz targets.

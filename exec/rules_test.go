@@ -10,8 +10,8 @@ import (
 
 func testRule(name string, args ...exec.Pattern) exec.CallRule {
 	return exec.CallRule{Name: name, Tier: exec.TierStructural, Callable: exec.OperatorPattern("test"), Args: args,
-		Build: func(b exec.Bindings, children []*exec.Kernel) (*exec.Kernel, error) {
-			return &exec.Kernel{Form: name, Overload: exec.Overload{Result: types.IntType}, Call: func(*exec.Run, any, []any) (any, error) { return int64(1), nil }}, nil
+		Build: func(b exec.Bindings, children []*exec.Code) (*exec.Code, error) {
+			return &exec.Code{Form: name, Overload: exec.Overload{Result: types.IntType}, Call: func(*exec.Run, any, []any) (any, error) { return int64(1), nil }}, nil
 		}}
 }
 

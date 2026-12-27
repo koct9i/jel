@@ -377,3 +377,18 @@ func TestMissingTypeProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestOpaqueOperatorIdentity(t *testing.T) {
+	raw := types.OperatorOf("application.operator")
+	named := types.OperatorNamed("application.operator", "ReadableName")
+	other := types.OperatorNamed("different.operator", "ReadableName")
+	if err := named.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Name() != "application.operator" || named.String() != "Operator<ReadableName>" || !raw.Equal(named) || !named.Equal(raw) || !named.AssignableTo(raw) || named.Equal(other) {
+		t.Fatal(raw, named, other)
+	}
+	if types.OperatorNamed("", "MissingIdentity").Valid() {
+		t.Fatal("accepted an empty operator identity")
+	}
+}

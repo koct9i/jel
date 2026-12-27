@@ -179,7 +179,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return at(pos, &Ref{}), nil
 		}
 		name, ok := payload.(string)
-		if !ok || !ident(name) {
+		if !ok || !ValidIdentifier(name) {
 			return nil, syntax(pos, "invalid variable name")
 		}
 		return at(pos, &Ref{Name: name}), nil
@@ -371,7 +371,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return at(pos, &Binary{Op: op, Pair: pair}), nil
 		}
 	default:
-		if strings.HasPrefix(op, "$") && ident(op[1:]) {
+		if strings.HasPrefix(op, "$") && ValidIdentifier(op[1:]) {
 			args, err := operands(payload, pos, 0, -1)
 			if err != nil {
 				return nil, err
@@ -384,7 +384,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 }
 
 func decodeParameter(v any, pos string) (Parameter, error) {
-	if name, ok := v.(string); ok && ident(name) {
+	if name, ok := v.(string); ok && ValidIdentifier(name) {
 		return Parameter{Name: name}, nil
 	}
 	obj, ok := v.(map[string]any)
@@ -393,7 +393,7 @@ func decodeParameter(v any, pos string) (Parameter, error) {
 	}
 	name, ok := obj["name"].(string)
 	v, found := obj["type"]
-	if !ok || !ident(name) || !found {
+	if !ok || !ValidIdentifier(name) || !found {
 		return Parameter{}, syntax(pos, "expected declaration name and type")
 	}
 	t, err := decodeType(v, pointer(pos, "type"))
@@ -401,7 +401,7 @@ func decodeParameter(v any, pos string) (Parameter, error) {
 }
 
 func decodeType(v any, pos string) (TypeExpr, error) {
-	if name, ok := v.(string); ok && typeName(name) {
+	if name, ok := v.(string); ok && ValidTypeName(name) {
 		return typeAt(pos, &TypeName{Name: name}), nil
 	}
 	obj, ok := v.(map[string]any)
@@ -425,7 +425,7 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 			}
 			return out, nil
 		}
-		if name != "->" && name != "|" && name != "&" && !typeName(name) {
+		if name != "->" && name != "|" && name != "&" && !ValidTypeName(name) {
 			return nil, syntax(loc, "invalid type constructor %q", name)
 		}
 		args, array := payload.([]any)
