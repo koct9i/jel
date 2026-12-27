@@ -21,8 +21,7 @@ func (n *Field) check(c *Compiler) (Type, error) {
 	if err != nil {
 		return InvalidType, fmt.Errorf("%s: %w", n.origin, err)
 	}
-	n.impl = impl
-	return impl.Type(), nil
+	return n.bindExecutor(impl, ".", "field", base)
 }
 
 func (n *Field) eval(run *exec.Run, f *frame) (Value, error) {
@@ -34,7 +33,7 @@ func (n *Field) eval(run *exec.Run, f *frame) (Value, error) {
 }
 
 // Filters and projections check their bodies in the scope of one item.
-func (o *operation) checkBody(c *Compiler, pos, op, name string, base, body Expr, item *symbol) (Type, error) {
+func (o *Info) checkBody(c *Compiler, pos, op, name string, base, body Expr, item *symbol) (Type, error) {
 	src, err := c.check(base)
 	if err != nil {
 		return InvalidType, err
@@ -51,7 +50,7 @@ func (o *operation) checkBody(c *Compiler, pos, op, name string, base, body Expr
 	return o.bind(c, body.Origin(), op, src, result)
 }
 
-func (o *operation) evalBody(run *exec.Run, f *frame, pos string, base, body Expr, item *symbol) (Value, error) {
+func (o *Info) evalBody(run *exec.Run, f *frame, pos string, base, body Expr, item *symbol) (Value, error) {
 	src, err := evaluate(run, base, f)
 	if err != nil {
 		return nil, err

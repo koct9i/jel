@@ -113,6 +113,9 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 			if key.id == id {
 				for _, rule := range list {
 					rules = append(rules, rule.Name)
+					for _, impl := range rule.Implementations {
+						rules = append(rules, impl.Form)
+					}
 				}
 			}
 		}

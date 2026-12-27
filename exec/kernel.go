@@ -45,8 +45,11 @@ type Overload struct {
 type Kernel struct {
 	Op Op
 	Overload
-	Form  string
-	Child *Kernel
+	Form     string
+	Metrics  Metrics
+	Child    *Kernel
+	lifted   bool
+	standard bool
 	// General applications retain their ordered inputs and constraint results.
 	Callable types.Type
 	Args     []types.Type

@@ -24,6 +24,13 @@ import (
 // inferred Jel type. Only this package can define expression implementations.
 type Expr interface {
 	Origin() string
+	// Original links a compiled occurrence to its input syntax, when available.
+	Original() Expr
+	// Metrics estimates the total cost of this executable subtree.
+	Metrics() exec.Metrics
+	// Kernel returns an inspection copy for a bound operation, otherwise nil.
+	Kernel() *exec.Kernel
+	info() *Info
 	setOrigin(string)
 	// Type returns the current runtime type of the expression.
 	Type() Type
@@ -33,10 +40,17 @@ type Expr interface {
 // Info contains annotations that are excluded from the JSON syntax tree.
 // Its zero value has no type annotation.
 type Info struct {
-	origin string
-	typ    Type
+	origin   string
+	typ      Type
+	original Expr
+	metrics  exec.Metrics
+	kernel   *exec.Kernel
 }
 
+func (i *Info) info() *Info             { return i }
+func (i *Info) Original() Expr          { return i.original }
+func (i *Info) Metrics() exec.Metrics   { return i.metrics }
+func (i *Info) Kernel() *exec.Kernel    { return i.kernel.Clone() }
 func (i *Info) Origin() string          { return i.origin }
 func (i *Info) setOrigin(origin string) { i.origin = origin }
 func (i *Info) Type() Type              { return i.typ }
@@ -100,28 +114,24 @@ type Ref struct {
 
 type Field struct {
 	Info
-	operation
 	Base Expr
 	Name string
 }
 
 type Filter struct {
 	Info
-	operation
 	Base, Predicate Expr
 	item            *symbol
 }
 
 type Projection struct {
 	Info
-	operation
 	Base, Body Expr
 	item       *symbol
 }
 
 type Unary struct {
 	Info
-	operation
 	Op      string
 	Operand Expr
 }
@@ -129,14 +139,12 @@ type Unary struct {
 // Binary is eager. Logical is separate to preserve short-circuit semantics.
 type Binary struct {
 	Info
-	kernel *exec.Kernel
 	Pair[Expr]
 	Op string
 }
 
 type Logical struct {
 	Info
-	operation
 	Pair[Expr]
 	Op string // @and or @or
 }
@@ -172,7 +180,7 @@ func strictOperator(op string) bool { return precedence(op) >= 5 }
 
 type Call struct {
 	Info
-	kernel *exec.Kernel
+	guard  *callGuard
 	Callee Expr
 	Args   []Expr
 	views  []*exec.Kernel

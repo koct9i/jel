@@ -4,24 +4,33 @@ import (
 	"fmt"
 
 	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/types"
 )
 
-// Only a program's private copy of an operator has a bound executor.
-type operation struct {
-	impl *exec.Executor
+// Adapt operators with special evaluation conventions to the same kernel
+// representation. The expression still controls when a callback runs.
+func (o *Info) bindExecutor(impl *exec.Executor, op, form string, args ...Type) (Type, error) {
+	metrics := exec.Metrics{Work: 1}
+	if _, many := exec.ItemType(args[0]); many {
+		metrics.Allocations, metrics.Traversals = 1, 1
+	}
+	o.kernel = &exec.Kernel{Op: op, Form: form, Callable: types.OperatorOf(op), Args: args,
+		Overload: exec.Overload{Result: impl.Type()}, Metrics: metrics,
+		Call: func(run *exec.Run, _ Value, args []Value) (Value, error) { return impl.EvalRun(run, args...) },
+	}
+	return impl.Type(), nil
 }
 
-func (o *operation) bind(c *Compiler, pos, op string, args ...Type) (Type, error) {
+func (o *Info) bind(c *Compiler, pos, op string, args ...Type) (Type, error) {
 	impl, err := c.Operations.Lookup(op, args...)
 	if err != nil {
 		return InvalidType, fmt.Errorf("%s: %w", pos, err)
 	}
-	o.impl = impl
-	return impl.Type(), nil
+	return o.bindExecutor(impl, op, op, args...)
 }
 
-func (o *operation) apply(run *exec.Run, pos string, args ...Value) (Value, error) {
-	v, err := o.impl.EvalRun(run, args...)
+func (o *Info) apply(run *exec.Run, pos string, args ...Value) (Value, error) {
+	v, err := o.kernel.Invoke(run, exec.OperatorValue{ID: o.kernel.Op}, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", pos, err)
 	}
@@ -42,6 +51,7 @@ func (n *Binary) check(c *Compiler) (Type, error) {
 	if err != nil {
 		return InvalidType, fmt.Errorf("%s: %w", n.origin, err)
 	}
+	n.kernel = c.checker.Baseline(n.kernel)
 	return n.kernel.Result, nil
 }
 
@@ -50,11 +60,7 @@ func (n *Binary) eval(run *exec.Run, f *frame) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := n.kernel.Invoke(run, exec.OperatorValue{ID: n.kernel.Op}, args.Left, args.Right)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", n.origin, err)
-	}
-	return v, nil
+	return n.apply(run, n.origin, args.Left, args.Right)
 }
 
 func (n *Logical) resolve(s scope) (Expr, error) {

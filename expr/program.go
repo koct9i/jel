@@ -1,6 +1,7 @@
 package expr
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -43,7 +44,11 @@ func resolve(e Expr, s scope) (Expr, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s: compilation is not implemented for %T", e.Origin(), e)
 	}
-	return n.resolve(s)
+	out, err := n.resolve(s)
+	if err == nil {
+		out.info().original = e
+	}
+	return out, err
 }
 
 func (c *Compiler) check(e Expr) (Type, error) {
@@ -65,8 +70,10 @@ func evaluate(run *exec.Run, e Expr, f *frame) (Value, error) {
 // with independent inputs. Host values and schemas must remain immutable while
 // a program uses them.
 type Program struct {
-	root  executable
-	scope scope
+	root   executable
+	scope  scope
+	syntax []byte
+	cost   Cost
 }
 
 // Compiler configures binding and planning. The zero value uses the built-in
@@ -76,7 +83,13 @@ type Compiler struct {
 	Operations   exec.Registry
 	Provider     exec.Provider
 	CallProvider exec.CallProvider
-	checker      *exec.Checker
+	// Rewrites extends the built-in expression rules. Estimate can adjust
+	// each candidate's local cost before the costs of its inputs are added.
+	Rewrites []RewriteRule
+	Planning PlanningSnapshot
+	Estimate func(Candidate) Cost
+	Trace    func(Decision)
+	checker  *exec.Checker
 }
 
 // Compile binds and checks a private copy of the tree. The execution subset is
@@ -101,15 +114,16 @@ func (t *Tree) CompileWithTypes(input Type, names map[string]Type, resolver type
 	return Compiler{Types: resolver}.Compile(t, input, names)
 }
 
-// Compile binds kernels on a private copy, then offers checked operations
-// to the optional provider. Each evaluation supplies a fresh set of values.
+// Compile checks a private copy, rewrites it using estimated costs, then
+// offers the selected applications to the optional provider.
 func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program, error) {
 	// Enforce the non-nil Type contract before reporting syntax or name errors.
 	hasInput := input.Kind() != types.KindNever
 	for _, typ := range names {
 		typ.Kind()
 	}
-	if _, err := EncodeJSON(t); err != nil {
+	syntax, err := EncodeJSON(t)
+	if err != nil {
 		return nil, err
 	}
 	s := scope{resolver: c.Types, names: make(map[string]*symbol, len(names))}
@@ -134,6 +148,10 @@ func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program,
 		return nil, err
 	}
 	if _, err := c.check(root); err != nil {
+		return nil, err
+	}
+	root, cost, err := c.rewrite(root, s)
+	if err != nil {
 		return nil, err
 	}
 	if c.CallProvider == nil {
@@ -180,8 +198,16 @@ func (c Compiler) Compile(t *Tree, input Type, names map[string]Type) (*Program,
 			return nil, err
 		}
 	}
-	return &Program{root: root.(executable), scope: s}, nil
+	return &Program{root: root.(executable), scope: s, syntax: syntax, cost: cost}, nil
 }
+
+// Root returns an inspection copy of the rewritten tree. Original links
+// point to caller-owned input syntax and are never followed by evaluation.
+func (p *Program) Root() Expr            { return copyTree(p.root) }
+func (p *Program) Metrics() exec.Metrics { return p.root.Metrics() }
+
+// Cost reports the estimate for the selected plan under the compilation snapshot.
+func (p *Program) Cost() Cost { return p.cost }
 
 func (p *Program) Type() Type { return p.root.Type() }
 
@@ -190,7 +216,7 @@ func (p *Program) MarshalJSON() ([]byte, error) {
 	if p == nil || p.root == nil {
 		return nil, fmt.Errorf("nil program")
 	}
-	return EncodeJSON(&Tree{root: p.root})
+	return bytes.Clone(p.syntax), nil
 }
 
 // Eval validates declared inputs, then creates fresh bindings for one run.

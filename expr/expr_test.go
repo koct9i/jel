@@ -48,7 +48,7 @@ func TestCheckedExecutors(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := tree.Root().(*Logical)
-	if original.impl != nil || original.Left.(*Unary).impl != nil {
+	if original.Kernel() != nil || original.Left.Kernel() != nil {
 		t.Fatal("compilation attached executors to the parsed tree")
 	}
 	logical := p.root.(*Logical)
@@ -57,8 +57,8 @@ func TestCheckedExecutors(t *testing.T) {
 	if binary.kernel == nil || binary.kernel.Result != types.BoolType || binary.kernel.Op != ">=" {
 		t.Fatal("missing checked Bool kernel")
 	}
-	for _, op := range []*operation{&logical.operation, &unary.operation} {
-		if op.impl == nil || op.impl.Type() != types.BoolType {
+	for _, op := range []Expr{logical, unary} {
+		if k := op.Kernel(); k == nil || k.Result != types.BoolType {
 			t.Fatal("missing checked Bool executor")
 		}
 	}

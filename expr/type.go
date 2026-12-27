@@ -39,6 +39,7 @@ func ResolveType(expr TypeExpr, resolver types.Resolver) (TypeExpr, error) {
 
 		resolved := func(node TypeExpr, t Type) TypeExpr {
 			typeAt(expr.Origin(), node)
+			node.info().original = expr
 			node.setResolved(t)
 			return node
 		}
@@ -84,6 +85,7 @@ func ResolveType(expr TypeExpr, resolver types.Resolver) (TypeExpr, error) {
 					return nil, err
 				}
 				arg := typeAt(id.Origin(), &TypeName{Name: id.Name})
+				arg.info().original = id
 				arg.setResolved(t)
 				return resolved(&TypeApply{Name: n.Name, Args: []TypeExpr{arg}}, t), nil
 			}

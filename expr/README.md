@@ -133,15 +133,15 @@ produce `expr.Array`.
 
 During checking, the compiler resolves each operator through the
 [exec package](../exec/README.md) using the checked operand types.
-It records the executor and its result type on the program's private copy.
-Evaluation supplies values and callbacks to that executor. Source locations,
-lexical scopes and the current item binding stay in the `expr` package.
-Executors are excluded from serialized syntax.
+The [planner](../jel-expression-planning.md) simplifies the checked tree,
+chooses kernels and emits a fresh executable tree using the same `Expr` types.
+Evaluation supplies values and callbacks to the chosen kernels. Source
+locations, lexical scopes and the current item binding stay in `expr`.
 
 Use `expr.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
-and planning. Each field is optional. After type checking, the compiler
-offers shared kernels to the configured providers once per binding. Every evaluation
+and planning. Each field is optional. After emission the compiler offers selected
+calls to the configured providers once per shared kernel. Every evaluation
 shares one fresh `exec.Run` across the expression and reads its own inputs.
 
 | Operands | Operators |
@@ -188,6 +188,71 @@ as a typed in-memory Map. Comparisons produce a Bool per key.
 
 Try an expression from the module root with
 `go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
+
+### Inspecting and customizing a plan
+
+`program.Root()` returns an inspection copy. On each node, `Original()` links
+to caller-owned syntax, `Kernel()` returns a copy of the selected operation
+when present, and `Metrics()` estimates the whole subtree. The input tree
+stays unannotated. Program JSON preserves the original syntax even after
+simplification or fusion.
+
+```go
+tree, err := expr.Parse("$map($map($, (*)(_, 2)), (+)(_, 1))")
+if err != nil {
+    return err
+}
+compiler := expr.Compiler{
+    Planning: expr.PlanningSnapshot{
+        Inputs: map[string]expr.Stats{
+            "": {Items: expr.Estimate{Value: 1024, Source: expr.Observed}},
+        },
+    },
+    Trace: func(d expr.Decision) {
+        fmt.Println(d.Origin, d.Form, d.Selected, d.Reason)
+    },
+}
+p, err := compiler.Compile(tree, types.ArrayOf(types.FloatType), nil)
+if err != nil {
+    return err
+}
+fmt.Println(p.Root().Kernel().Form, p.Cost().AllocBytes.Value) // ScaleShift 8192
+```
+
+The planner first folds literal short circuits such as `false and ...`.
+It then compares equivalent kernels and larger matches at every checked
+operation. A fused `Call` evaluates the remaining inputs once in argument
+order. For `ScaleShift` these are the source and both right partials.
+The built-in Float multiplication checks its result before adding the Int
+offset. If a capture needs a stored scalar read, a representation check
+selects the original two maps before evaluation. Checked Int arithmetic
+keeps separate maps because the addition could fail first. The other
+built-in fusion, `array.compare`, combines a pure left broadcast and a
+total comparison against a literal.
+
+Add physical rules with `Compiler.Rewrites`. A rule's `Pattern` can constrain
+the resolved operator, baseline form, callable type, result type and nested
+arguments. Type patterns share one set of `exec` bindings per match. Nested
+patterns with omitted `Args` retain that subtree as an input. A non-nil
+argument list covers an eager operation. `When` checks additional conditions.
+Only a winning rewrite calls `Build`. Its implementation must preserve the
+checked result, read order and errors. Lazy control flow, bindings and
+item scopes stay separate. The planner can optimize their children.
+
+`Compiler.Estimate` receives the checked occurrence, candidate form, estimated
+invocations, result statistics and local cost. Return an adjusted local cost
+without charging its inputs. The planner adds the chosen input costs once.
+When both timings are available it minimizes `RunNS + SetupNS / ExpectedRuns`
+with a default of one run. With no timing model it compares traversals,
+allocations and relative work in that order. Ties keep the incumbent in
+registration order. `Trace` reports each comparison, including candidates
+that a larger match may later cover. Estimated bytes describe logical
+collection payload. Unknown counts and exact empty results remain distinct.
+
+This implementation uses native storage layouts and one environment per
+resolved occurrence. Statistics never establish rewrite safety. The
+[planning tests](planning_test.go) include an example time model and a
+benchmark for combined and separate maps.
 
 ### Operator values and calls
 

@@ -22,6 +22,7 @@ func (n *Call) resolve(s scope) (Expr, error) {
 	for i, e := range n.Args {
 		if blank, ok := e.(*Blank); ok {
 			args[i] = at(blank.origin, &Blank{})
+			args[i].info().original = blank
 			continue
 		}
 		args[i], err = resolve(e, s)
@@ -178,10 +179,14 @@ func (n *Call) bindCall(c *Compiler, inputs []Type) (Type, error) {
 	if err != nil {
 		return InvalidType, err
 	}
+	n.kernel = c.checker.Baseline(n.kernel)
 	return n.kernel.Result, nil
 }
 
 func (n *Call) eval(run *exec.Run, f *frame) (Value, error) {
+	if n.guard != nil && !n.guard.safe(f) {
+		return evaluate(run, n.guard.fallback, f)
+	}
 	callee, err := evaluate(run, n.Callee, f)
 	if err != nil {
 		return nil, err
@@ -201,6 +206,9 @@ func (n *Call) eval(run *exec.Run, f *frame) (Value, error) {
 		return exec.PartialValue{Schema: n.Type().(*types.PartialType), Target: callee, Captures: args}, nil
 	}
 	v, err := n.kernel.Invoke(run, callee, args...)
+	if located, ok := err.(locatedError); ok {
+		return nil, located.err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", n.origin, err)
 	}

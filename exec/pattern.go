@@ -69,6 +69,9 @@ func (p Pattern) String() string {
 	return "<invalid>"
 }
 
+// Defined reports whether the pattern was specified.
+func (p Pattern) Defined() bool { return p.kind != invalid }
+
 func (p Pattern) Check() error {
 	switch p.kind {
 	case exact:

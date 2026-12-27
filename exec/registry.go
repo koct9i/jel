@@ -28,8 +28,9 @@ type Operation struct {
 // Registry is an immutable table of operations and application rules. Its zero value
 // selects the built-ins.
 type Registry struct {
-	ops   map[Op]Operation
-	rules map[ruleKey][]CallRule
+	standard bool
+	ops      map[Op]Operation
+	rules    map[ruleKey][]CallRule
 }
 
 // NewRegistry snapshots a complete binary operation table and extends the
@@ -92,6 +93,7 @@ var defaults = func() Registry {
 	if err != nil {
 		panic(err)
 	}
+	r.standard = true
 	return r
 }()
 
@@ -101,6 +103,7 @@ type Checker struct {
 	registry Registry
 	lift     bool
 	cache    map[signatureKey][]*Kernel
+	variants map[*Kernel][]*Kernel
 	active   map[signatureKey][]signature
 }
 
@@ -117,7 +120,10 @@ func (r Registry) Checker() *Checker {
 	if r.ops == nil {
 		r = defaults
 	}
-	return &Checker{registry: r, lift: true, cache: make(map[signatureKey][]*Kernel), active: make(map[signatureKey][]signature)}
+	return &Checker{registry: r, lift: true,
+		cache: make(map[signatureKey][]*Kernel), active: make(map[signatureKey][]signature),
+		variants: make(map[*Kernel][]*Kernel),
+	}
 }
 
 func (r Registry) Bind(op Op, left, right types.Type) (*Kernel, error) {
@@ -165,7 +171,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error
 	}
 	c.active[key] = append(active, signature{target, args})
 	defer func() { c.active[key] = active }()
-	k, err := c.resolve(target, args)
+	k, impls, err := c.resolve(target, args)
 	if err != nil {
 		return nil, fmt.Errorf("%s %v: %w", target, args, err)
 	}
@@ -186,25 +192,38 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Kernel, error
 	if op, ok := target.(*types.OperatorType); ok {
 		k.Op = op.ID()
 	}
+	if k.Metrics == (Metrics{}) {
+		k.Metrics = Metrics{Work: 1}
+	}
+	k, err = c.implementations(k, impls)
+	if err != nil {
+		return nil, err
+	}
 	c.cache[key] = append(c.cache[key], k)
 	return k, nil
 }
 
-func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, error) {
+func (c *Checker) resolve(target types.Type, args []types.Type) (*Kernel, []Implementation, error) {
 	if p, ok := target.(*types.PartialType); ok {
-		return c.bindPartial(p, args)
+		k, err := c.bindPartial(p, args)
+		return k, nil, err
 	}
 	op, isOp := target.(*types.OperatorType)
 	if isOp && len(args) == 2 {
 		for _, o := range c.registry.ops[op.ID()].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				return &Kernel{Op: op.ID(), Overload: o, Form: "native"}, nil
+				return &Kernel{Op: op.ID(), Overload: o, Form: "native", standard: c.registry.standard}, nil, nil
 			}
 		}
 	}
-	if k, err := c.selectRule(target, args); k != nil || err != nil {
-		return k, err
+	k, impls, err := c.selectRule(target, args)
+	if k == nil && err == nil {
+		k, err = c.fallback(target, args)
 	}
+	return k, impls, err
+}
+
+func (c *Checker) fallback(target types.Type, args []types.Type) (*Kernel, error) {
 	switch t := target.(type) {
 	case *types.OperatorType:
 		if _, builtin := builtinArity(t.ID()); builtin {

@@ -12,23 +12,24 @@ type Provider interface {
 	Plan(*Kernel) (BinaryFunc, bool)
 }
 
-func (k *Kernel) clone() *Kernel {
+// Clone copies the kernel metadata for inspection, including its children.
+func (k *Kernel) Clone() *Kernel {
 	if k == nil {
 		return nil
 	}
 	copy := *k
-	copy.Child = k.Child.clone()
+	copy.Child = k.Child.Clone()
 	copy.Args = slices.Clone(k.Args)
 	copy.Route = slices.Clone(k.Route)
 	copy.Children = make([]*Kernel, len(k.Children))
 	for i, child := range k.Children {
-		copy.Children[i] = child.clone()
+		copy.Children[i] = child.Clone()
 	}
 	return &copy
 }
 
 // Kernel returns an inspection copy, or nil for non-binary executors.
-func (e *Executor) Kernel() *Kernel { return e.kernel.clone() }
+func (e *Executor) Kernel() *Kernel { return e.kernel.Clone() }
 
 // Plan returns an executor for this provider without changing the local
 // executor. A failure during evaluation is never retried locally.
@@ -55,7 +56,7 @@ type CallProvider interface {
 // when the native calling convention is available.
 func (k *Kernel) Plan(provider Provider, calls CallProvider) (*Kernel, error) {
 	if calls != nil {
-		if fn, ok := calls.PlanCall(k.clone()); ok {
+		if fn, ok := calls.PlanCall(k.Clone()); ok {
 			if fn == nil {
 				return nil, fmt.Errorf("provider accepted %s without an implementation", k.Form)
 			}
@@ -65,7 +66,7 @@ func (k *Kernel) Plan(provider Provider, calls CallProvider) (*Kernel, error) {
 		}
 	}
 	if provider != nil && k.Call == nil {
-		if fn, ok := provider.Plan(k.clone()); ok {
+		if fn, ok := provider.Plan(k.Clone()); ok {
 			if fn == nil {
 				return nil, fmt.Errorf("provider accepted %s without an implementation", k.Op)
 			}

@@ -159,3 +159,22 @@ Multiple successful matches in the winning tier are ambiguous. The
 checker rejects cycles and constraints with no remaining source of
 input types. See [higher.go](higher.go) for the mapping, reduction and
 Map lookup rules.
+
+### Choosing an implementation
+
+A `CallRule` may list equivalent `Implementation` values. Each has a form,
+ordered argument patterns, local `Metrics` and a builder that receives the
+bound rule with its resolved callback kernels. The argument patterns refine
+the signature using fresh bindings. The builder must preserve the signature
+and semantics. Only the winning semantic rule contributes implementations.
+A lower cost cannot resolve an ambiguous overload.
+
+`Checker.Resolve` returns the cheapest local implementation for standalone
+execution. `Checker.Baseline` retrieves the checked rule and
+`Checker.Candidates` lists that rule followed by matching implementations
+in declaration order. Treat every returned kernel as immutable.
+`MapEach` offers `ScaleArray` and `ShiftArray` for multiplication and addition
+with a captured right Int. `Reduce` offers `SumInt` and `ProductInt`.
+The [expression planner](../expr/README.md#inspecting-and-customizing-a-plan)
+compares these choices with larger matches and can use different costs for
+different occurrences of the same signature.

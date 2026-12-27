@@ -29,12 +29,13 @@ type CallConstraint struct {
 // CallRule describes a statically matched invocation. Build runs only for
 // the unique winner and receives child kernels in Requires order.
 type CallRule struct {
-	Name     string
-	Tier     Tier
-	Callable Pattern
-	Args     []Pattern
-	Requires []CallConstraint
-	Build    func(Bindings, []*Kernel) (*Kernel, error)
+	Name            string
+	Tier            Tier
+	Callable        Pattern
+	Args            []Pattern
+	Requires        []CallConstraint
+	Build           func(Bindings, []*Kernel) (*Kernel, error)
+	Implementations []Implementation
 }
 
 type ruleKey struct {
@@ -71,6 +72,16 @@ func (r Registry) register(rule CallRule) error {
 		rule.Requires[i].Args = slices.Clone(req.Args)
 		patterns = append(patterns, req.Callable, req.Result)
 		patterns = append(patterns, req.Args...)
+	}
+	rule.Implementations = slices.Clone(rule.Implementations)
+	forms := map[string]bool{}
+	for i, impl := range rule.Implementations {
+		if impl.Form == "" || forms[impl.Form] || impl.Build == nil || len(impl.Args) != len(rule.Args) {
+			return fmt.Errorf("rule %s: invalid or duplicate implementation %q", rule.Name, impl.Form)
+		}
+		forms[impl.Form] = true
+		rule.Implementations[i].Args = slices.Clone(impl.Args)
+		patterns = append(patterns, impl.Args...)
 	}
 	for _, p := range patterns {
 		if err := p.Check(); err != nil {
@@ -118,7 +129,14 @@ func (r CallRule) matches(target types.Type, args []types.Type, b Bindings) bool
 	if !r.Callable.Match(target, b) {
 		return false
 	}
-	for i, p := range r.Args {
+	return matchArgs(r.Args, args, b)
+}
+
+func matchArgs(patterns []Pattern, args []types.Type, b Bindings) bool {
+	if len(patterns) != len(args) {
+		return false
+	}
+	for i, p := range patterns {
 		if !p.Match(args[i], b) {
 			return false
 		}
@@ -165,7 +183,7 @@ func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Kernel, error
 	return children, nil
 }
 
-func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, error) {
+func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, []Implementation, error) {
 	rules := c.registry.candidates(target, len(args))
 	var failure error
 	for tier := TierExact; tier <= TierDynamic; tier++ {
@@ -178,7 +196,7 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, err
 			var err error
 			binary, err = c.parameterized(op.ID(), args[0], args[1])
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if binary != nil {
 				names = append(names, binary.Form)
@@ -204,23 +222,23 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Kernel, err
 		}
 		if len(names) > 1 {
 			slices.Sort(names)
-			return nil, fmt.Errorf("ambiguous rules %s", strings.Join(names, ", "))
+			return nil, nil, fmt.Errorf("ambiguous rules %s", strings.Join(names, ", "))
 		}
 		if binary != nil {
-			return binary, nil
+			return binary, nil, nil
 		}
 		if len(names) == 1 {
 			k, err := winner.Build(bindings, children)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if k == nil || k.Call == nil || k.Form == "" {
-				return nil, fmt.Errorf("invalid kernel from %s", winner.Name)
+				return nil, nil, fmt.Errorf("invalid kernel from %s", winner.Name)
 			}
 			bound := *k
 			bound.Children = children
-			return &bound, nil
+			return &bound, winner.Implementations, nil
 		}
 	}
-	return nil, failure
+	return nil, nil, failure
 }

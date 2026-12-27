@@ -43,7 +43,9 @@ func (c *Checker) liftKernel(op Op, left, right types.Type) (*Kernel, error) {
 	if err != nil || child == nil {
 		return nil, err
 	}
-	k := &Kernel{Op: op, Child: child, Overload: Overload{Left: left, Right: right}}
+	k := &Kernel{Op: op, Child: child, lifted: true,
+		Metrics:  Metrics{Work: 2, Allocations: 1, Traversals: 1},
+		Overload: Overload{Left: left, Right: right}}
 	if mapLeft || mapRight {
 		k.bindMap(mapLeft, mapRight)
 	} else {
@@ -143,4 +145,38 @@ func mapView(want types.Type, v any) (types.CollectionView, error) {
 		return nil, err
 	}
 	return view, nil
+}
+
+// CanFuseArrayComparison requires a pure, total comparison so that it
+// cannot hide a later read or arithmetic failure.
+func CanFuseArrayComparison(inner, outer *Kernel) bool {
+	if !inner.lifted || !outer.lifted || inner.Form != "array.left" || outer.Form != "array.left" ||
+		!inner.Result.Equal(outer.Left) {
+		return false
+	}
+	a, b := inner.Child, outer.Child
+	if a == nil || b == nil || b.Result != types.BoolType || b.Laws.Pure != Proven || b.Laws.MayFail != Disproven ||
+		a.Laws.Pure != Proven || !types.IsScalar(a.Result) {
+		return false
+	}
+	return true
+}
+
+// FuseArrayComparison combines two left broadcasts. The caller checks
+// CanFuseArrayComparison and ensures the final operand can be moved early.
+func FuseArrayComparison(inner, outer *Kernel) CallFunc {
+	a, b := inner.Child, outer.Child
+	return func(run *Run, _ Value, args []Value) (Value, error) {
+		right, err := Read(run.Context, args[1])
+		if err != nil {
+			return nil, err
+		}
+		return mapArray(run.Context, args[0], outer.Result, func(x any) (any, error) {
+			v, err := a.Invoke(run, OperatorValue{ID: a.Op}, x, right)
+			if err != nil {
+				return nil, err
+			}
+			return b.Invoke(run, OperatorValue{ID: b.Op}, v, args[2])
+		})
+	}
 }
