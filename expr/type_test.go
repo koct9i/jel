@@ -1,4 +1,4 @@
-package ast_test
+package expr_test
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/types"
 )
 
@@ -17,27 +17,27 @@ func TestResolvedTypeSyntax(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree := parse(t, "function($x: Map<{host: Host, time: Timestamp}, Option<Sample | Int>>) { $x }")
-	syntax := tree.Root().(*ast.Function).Params[0].Type
-	bound, err := ast.ResolveType(syntax, r)
+	syntax := tree.Root().(*expr.Function).Params[0].Type
+	bound, err := expr.ResolveType(syntax, r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bound.Resolved().Key().Field("host") != host || bound.Resolved().Value().Element() != types.IntType {
 		t.Fatalf("unexpected descriptor %v", bound.Resolved())
 	}
-	members := bound.(*ast.TypeApply).Args[1].(*ast.TypeApply).Args[0].(*ast.UnionType).Members
-	if len(members) != 2 || members[0].(*ast.TypeName).Name != "Sample" || members[0].Resolved() != types.IntType {
+	members := bound.(*expr.TypeApply).Args[1].(*expr.TypeApply).Args[0].(*expr.UnionType).Members
+	if len(members) != 2 || members[0].(*expr.TypeName).Name != "Sample" || members[0].Resolved() != types.IntType {
 		t.Fatal("normalization lost the original alias or members")
 	}
-	for _, expr := range []ast.TypeExpr{syntax, bound} {
-		if err := ast.WalkType(expr, func(node ast.TypeExpr) error {
+	for _, typeExpr := range []expr.TypeExpr{syntax, bound} {
+		if err := expr.WalkType(typeExpr, func(node expr.TypeExpr) error {
 			if node.Type() != types.TypeType || node.Origin() == "" {
 				t.Errorf("%T has static type %v and origin %q", node, node.Type(), node.Origin())
 			}
-			if node.Resolved().Valid() != (expr == bound) {
+			if node.Resolved().Valid() != (typeExpr == bound) {
 				t.Errorf("unexpected annotation on %T", node)
 			}
-			if expr == syntax && node.Resolved() != types.UnresolvedType {
+			if typeExpr == syntax && node.Resolved() != types.UnresolvedType {
 				t.Errorf("parsed %T has type %v", node, node.Resolved())
 			}
 			return nil
@@ -45,10 +45,10 @@ func TestResolvedTypeSyntax(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cycle := &ast.TypeApply{Name: "Array"}
-	cycle.Args = []ast.TypeExpr{cycle}
-	for _, bad := range []ast.TypeExpr{nil, cycle, &ast.TypeApply{Name: "Int"}, &ast.TypeName{Name: "Missing"}, &ast.UnionType{}} {
-		if _, err := ast.ResolveType(bad, r); err == nil {
+	cycle := &expr.TypeApply{Name: "Array"}
+	cycle.Args = []expr.TypeExpr{cycle}
+	for _, bad := range []expr.TypeExpr{nil, cycle, &expr.TypeApply{Name: "Int"}, &expr.TypeName{Name: "Missing"}, &expr.UnionType{}} {
+		if _, err := expr.ResolveType(bad, r); err == nil {
 			t.Errorf("accepted invalid %T", bad)
 		}
 	}
@@ -68,10 +68,10 @@ func TestCompileRejectsPlaceholderSchemas(t *testing.T) {
 
 func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 	// Reuse one type expression as an array element and an annotation.
-	var typ ast.TypeExpr = &ast.TypeName{Name: "Type"}
-	tree, err := ast.NewTree(&ast.Ascription{
-		Expr:     &ast.ArrayExpr{Items: []ast.Expr{typ, &ast.TypeName{Name: "Int"}}},
-		TypeExpr: &ast.TypeApply{Name: "Array", Args: []ast.TypeExpr{typ}},
+	var typ expr.TypeExpr = &expr.TypeName{Name: "Type"}
+	tree, err := expr.NewTree(&expr.Ascription{
+		Expr:     &expr.ArrayExpr{Items: []expr.Expr{typ, &expr.TypeName{Name: "Int"}}},
+		TypeExpr: &expr.TypeApply{Name: "Array", Args: []expr.TypeExpr{typ}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 	if got := canonical(t, tree); got != wire {
 		t.Fatalf("unexpected type encoding %s", got)
 	}
-	for _, input := range []*ast.Tree{tree, decode(t, wire)} {
+	for _, input := range []*expr.Tree{tree, decode(t, wire)} {
 		p, err := input.Compile(types.NeverType, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -89,7 +89,7 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 			t.Fatalf("unexpected result type %v", p.Type())
 		}
 		got, err := p.Eval(nil, nil)
-		if err != nil || !reflect.DeepEqual(got, ast.Array{types.TypeType, types.IntType}) {
+		if err != nil || !reflect.DeepEqual(got, expr.Array{types.TypeType, types.IntType}) {
 			t.Fatalf("unexpected type values %v, %v", got, err)
 		}
 	}
@@ -97,14 +97,14 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 
 func TestTypeExprTraversal(t *testing.T) {
 	tree := decode(t, `{"@type":{"Array":"Int"}}`)
-	root := tree.Root().(*ast.TypeApply)
-	bound, err := ast.ResolveType(root, types.Resolver{})
+	root := tree.Root().(*expr.TypeApply)
+	bound, err := expr.ResolveType(root, types.Resolver{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expr := range []ast.TypeExpr{root, bound} {
+	for _, typeExpr := range []expr.TypeExpr{root, bound} {
 		var origins []string
-		if err := ast.Walk(expr, func(e ast.Expr) error {
+		if err := expr.Walk(typeExpr, func(e expr.Expr) error {
 			origins = append(origins, e.Origin())
 			if e.Type() != types.TypeType {
 				t.Errorf("unexpected static type %v", e.Type())
@@ -147,7 +147,7 @@ func TestTypeExprEvaluation(t *testing.T) {
 
 func TestTypeExpressionsAndEnvironments(t *testing.T) {
 	tree := decode(t, `{"@type":{"Map":[{"@record":{"id":"app.ID"}},{"Array":"String"}]}}`)
-	syntax := tree.Root().(ast.TypeExpr)
+	syntax := tree.Root().(expr.TypeExpr)
 	original := canonical(t, tree)
 	for _, repr := range []types.Type{types.IntType, types.StringType} {
 		t.Run(repr.String(), func(t *testing.T) {
@@ -186,7 +186,7 @@ func TestTypeExpressionsAndEnvironments(t *testing.T) {
 }
 
 func TestAscription(t *testing.T) {
-	for _, tree := range []*ast.Tree{
+	for _, tree := range []*expr.Tree{
 		parse(t, `([] : Array<{name: String}>).name`),
 		decode(t, `{".":[{":":[[],{"Array":{"@record":{"name":"String"}}}]},"name"]}`),
 	} {
@@ -195,7 +195,7 @@ func TestAscription(t *testing.T) {
 			t.Fatal(err)
 		}
 		v, err := p.Eval(nil, nil)
-		if err != nil || !p.Type().Equal(types.ArrayOf(types.StringType)) || !reflect.DeepEqual(v, ast.Array{}) {
+		if err != nil || !p.Type().Equal(types.ArrayOf(types.StringType)) || !reflect.DeepEqual(v, expr.Array{}) {
 			t.Fatalf("projection of typed empty Array: %s, %#v, %v", p.Type(), v, err)
 		}
 	}
@@ -208,8 +208,8 @@ func TestAscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree.Root().(*ast.Ascription).TypeExpr.(*ast.TypeName).Name = "String"
-	got, err := p.Eval(nil, ast.Record{"Count": int64(5)})
+	tree.Root().(*expr.Ascription).TypeExpr.(*expr.TypeName).Name = "String"
+	got, err := p.Eval(nil, expr.Record{"Count": int64(5)})
 	if err != nil || got != int64(5) || p.Type() != types.NumberType {
 		t.Fatalf("%v, %v, %v", p.Type(), got, err)
 	}

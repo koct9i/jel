@@ -23,7 +23,7 @@ scalar subtraction, broadcasting on either side, positional subtraction
 of two Arrays and subtraction of two Maps by key.
 Mixed Int and Float arithmetic returns Float in either operand order.
 Mixed comparisons return Bool and preserve the integer's precision.
-See the [operator list](../ast/README.md#operators) for supported types.
+See the [operator list](../expr/README.md#operators) for supported types.
 
 Callers supply values that conform to the lookup schemas. Validate external
 input with `Type.Validate` at the application boundary. `Eval` accepts

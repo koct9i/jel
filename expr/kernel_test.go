@@ -1,4 +1,4 @@
-package ast_test
+package expr_test
 
 import (
 	"encoding/json"
@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/koct9i/jel/ast"
 	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/memory"
 	"github.com/koct9i/jel/types"
@@ -42,7 +42,7 @@ func TestKernelPlanningAndFreshValues(t *testing.T) {
 	latency := types.MapOf(host, types.DurationType)
 	tree := parse(t, "$latency * 3")
 	plans := 0
-	compiler := ast.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
+	compiler := expr.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
 		plans++
 		if k.Op != "*" || k.Form != "map.left" || k.Child.Result != types.DurationType || !k.Result.Equal(latency) {
 			t.Fatal(k)
@@ -51,7 +51,7 @@ func TestKernelPlanningAndFreshValues(t *testing.T) {
 		k.Child.Overload.Eval = nil
 		return nil, false
 	})}
-	p, err := compiler.Compile(tree, types.NeverType, map[string]ast.Type{"latency": latency})
+	p, err := compiler.Compile(tree, types.NeverType, map[string]expr.Type{"latency": latency})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestKernelPlanningAndFreshValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := p.Eval(nil, ast.Record{"latency": src})
+		result, err := p.Eval(nil, expr.Record{"latency": src})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestKernelPlanningAndFreshValues(t *testing.T) {
 		t.Fatalf("planned %d times", plans)
 	}
 	wire, err := json.Marshal(p)
-	if err != nil || !ast.Equal(tree, decode(t, string(wire))) {
+	if err != nil || !expr.Equal(tree, decode(t, string(wire))) {
 		t.Fatal(string(wire), err)
 	}
 }
@@ -86,7 +86,7 @@ func TestKernelProvider(t *testing.T) {
 	failure := errors.New("provider failed")
 	ctx := t.Context()
 	calls := 0
-	compiler := ast.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
+	compiler := expr.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
 		if k.Op != ">" {
 			return nil, false
 		}
@@ -128,7 +128,7 @@ func TestCompilerOperationRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree := parse(t, "$ + 2")
-	p, err := (ast.Compiler{Operations: reg}).Compile(tree, id.Type(), nil)
+	p, err := (expr.Compiler{Operations: reg}).Compile(tree, id.Type(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestCompilerOperationRegistry(t *testing.T) {
 
 func TestEvaluationOwnsRun(t *testing.T) {
 	var runs []*exec.Run
-	c := ast.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
+	c := expr.Compiler{Provider: planner(func(k *exec.Kernel) (exec.BinaryFunc, bool) {
 		return func(run *exec.Run, x, y any) (any, error) {
 			runs = append(runs, run)
 			return k.Eval(run, x, y)

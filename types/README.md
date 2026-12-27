@@ -3,7 +3,7 @@
 `github.com/koct9i/jel/types` depends only on the Go standard library. It
 defines runtime type descriptors, type name lookup, constructor application,
 assignability and host schema validation. The syntax of a type expression
-belongs to [ast](../ast/README.md#type-resolution).
+belongs to [expr](../expr/README.md#type-resolution).
 
 Use the `types.Type` interface directly for schema fields, arguments and
 results. The concrete descriptor identifies the exact Jel type. For example,

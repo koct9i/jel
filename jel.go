@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/koct9i/jel/ast"
 	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/expr"
 )
 
 const usage = `Usage: jel EXPRESSION
@@ -36,11 +36,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func evaluate(source string, out io.Writer) error {
-	tree, err := ast.Parse(source)
+	tree, err := expr.Parse(source)
 	if err != nil {
 		return err
 	}
-	program, err := tree.Compile(ast.NeverType, nil)
+	program, err := tree.Compile(expr.NeverType, nil)
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func evaluate(source string, out io.Writer) error {
 // display without serializing runtime identities or closure state.
 func display(value any) any {
 	switch v := value.(type) {
-	case ast.Type:
+	case expr.Type:
 		return v.String()
 	case exec.OperatorValue:
 		return v.Type().String()
@@ -65,14 +65,14 @@ func display(value any) any {
 		return v.Type().String()
 	case exec.FunctionValue:
 		return v.Type().String()
-	case ast.Array:
-		out := make(ast.Array, len(v))
+	case expr.Array:
+		out := make(expr.Array, len(v))
 		for i, item := range v {
 			out[i] = display(item)
 		}
 		return out
-	case ast.Record:
-		out := make(ast.Record, len(v))
+	case expr.Record:
+		out := make(expr.Record, len(v))
 		for key, item := range v {
 			out[key] = display(item)
 		}

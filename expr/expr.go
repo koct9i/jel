@@ -1,4 +1,4 @@
-// Package ast implements Jel's public syntax tree, text and JSON readers, and
+// Package expr implements Jel's public syntax tree, text and JSON readers, and
 // canonical writers. Syntax is independent of name resolution and type checking.
 //
 // DecodeJSON implements the JSON AST with operator references and blanks. Numbers
@@ -9,7 +9,7 @@
 // jel-ast-go.md. Its supported forms are documented on Compile. A Tree owns
 // syntax, a Program owns a separately bound and checked copy, and each evaluation
 // owns its bindings. Callers must not mutate a tree during a read or compilation.
-package ast
+package expr
 
 import (
 	"fmt"

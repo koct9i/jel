@@ -1,4 +1,4 @@
-package ast_test
+package expr_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/types"
@@ -52,7 +52,7 @@ func TestOperators(t *testing.T) {
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
-			for _, input := range []*ast.Tree{tree, decode(t, canonical(t, tree))} {
+			for _, input := range []*expr.Tree{tree, decode(t, canonical(t, tree))} {
 				p, err := input.Compile(types.NeverType, nil)
 				if err != nil {
 					t.Fatal(err)
@@ -169,12 +169,12 @@ func TestStoredArrayOperators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = parse(t, "$ + $right").Compile(schema, map[string]ast.Type{"right": schema})
+	p, err = parse(t, "$ + $right").Compile(schema, map[string]expr.Type{"right": schema})
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls = 0
-	if got, err := p.EvalContext(ctx, a, ast.Record{"right": right}); got != nil || !errors.Is(err, failure) || calls != 2 {
+	if got, err := p.EvalContext(ctx, a, expr.Record{"right": right}); got != nil || !errors.Is(err, failure) || calls != 2 {
 		t.Fatal(got, err, calls)
 	}
 }
@@ -195,11 +195,11 @@ func TestMixedStoredOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := parse(t, "$ * $scale").Compile(schema, map[string]ast.Type{"scale": types.FloatType})
+	p, err := parse(t, "$ * $scale").Compile(schema, map[string]expr.Type{"scale": types.FloatType})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := p.EvalContext(t.Context(), a, ast.Record{"scale": scale})
+	v, err := p.EvalContext(t.Context(), a, expr.Record{"scale": scale})
 	if err != nil {
 		t.Fatal(err)
 	}

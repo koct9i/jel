@@ -1,4 +1,4 @@
-package ast_test
+package expr_test
 
 import (
 	"encoding/json"
@@ -7,21 +7,21 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/types"
 )
 
-func userSchema() (ast.Type, ast.Type) {
-	user := ast.RecordOf(map[string]ast.Type{"age": ast.IntType, "name": ast.StringType})
-	root := ast.RecordOf(map[string]ast.Type{"users": ast.ArrayOf(user)})
+func userSchema() (expr.Type, expr.Type) {
+	user := expr.RecordOf(map[string]expr.Type{"age": expr.IntType, "name": expr.StringType})
+	root := expr.RecordOf(map[string]expr.Type{"users": expr.ArrayOf(user)})
 	return user, root
 }
 
-func users() ast.Record {
-	return ast.Record{"users": ast.Array{
-		ast.Record{"name": "Ada", "age": int64(18)},
-		ast.Record{"name": "Bo", "age": int64(16)},
-		ast.Record{"name": "Cy", "age": int64(25)},
+func users() expr.Record {
+	return expr.Record{"users": expr.Array{
+		expr.Record{"name": "Ada", "age": int64(18)},
+		expr.Record{"name": "Bo", "age": int64(16)},
+		expr.Record{"name": "Cy", "age": int64(25)},
 	}}
 }
 
@@ -29,9 +29,9 @@ func TestDocumentedProgram(t *testing.T) {
 	_, root := userSchema()
 	source := parse(t, `users[age >= $minimum].name`)
 	wire := decode(t, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`)
-	for _, tree := range []*ast.Tree{source, wire} {
+	for _, tree := range []*expr.Tree{source, wire} {
 		original := canonical(t, tree)
-		program, err := tree.Compile(root, map[string]ast.Type{"minimum": ast.IntType})
+		program, err := tree.Compile(root, map[string]expr.Type{"minimum": expr.IntType})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestDocumentedProgram(t *testing.T) {
 			minimum int64
 			want    string
 		}{{18, `["Ada","Cy"]`}, {21, `["Cy"]`}, {30, `[]`}, {18, `["Ada","Cy"]`}} {
-			value, err := program.Eval(users(), ast.Record{"minimum": tc.minimum})
+			value, err := program.Eval(users(), expr.Record{"minimum": tc.minimum})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,18 +56,18 @@ func TestDocumentedProgram(t *testing.T) {
 			t.Fatal("compilation mutated source tree")
 		}
 		data, err := json.Marshal(program)
-		if err != nil || !ast.Equal(tree, decode(t, string(data))) {
+		if err != nil || !expr.Equal(tree, decode(t, string(data))) {
 			t.Fatalf("checked syntax changed: %s, %v", data, err)
 		}
-		if _, err := tree.Compile(root, map[string]ast.Type{"minimum": ast.StringType}); err == nil {
+		if _, err := tree.Compile(root, map[string]expr.Type{"minimum": expr.StringType}); err == nil {
 			t.Fatal("accepted an incompatible second compilation")
 		}
-		if _, err := program.Eval(users(), ast.Record{"minimum": int64(18)}); err != nil {
+		if _, err := program.Eval(users(), expr.Record{"minimum": int64(18)}); err != nil {
 			t.Fatalf("failed compilation invalidated the first program: %v", err)
 		}
 		// A caller editing the public parsed nodes cannot change an existing Program.
-		tree.Root().(*ast.Field).Name = "missing"
-		if _, err := program.Eval(users(), ast.Record{"minimum": int64(18)}); err != nil {
+		tree.Root().(*expr.Field).Name = "missing"
+		if _, err := program.Eval(users(), expr.Record{"minimum": int64(18)}); err != nil {
 			t.Fatalf("parsed tree aliases program: %v", err)
 		}
 	}
@@ -77,11 +77,11 @@ func TestCompileErrors(t *testing.T) {
 	_, root := userSchema()
 	for _, tc := range []struct {
 		source string
-		names  map[string]ast.Type
+		names  map[string]expr.Type
 		want   string
 	}{
 		{`users[age >= $minimum].name`, nil, "undefined $minimum"},
-		{`users[age >= $minimum].name`, map[string]ast.Type{"minimum": ast.StringType}, "unsupported Int >= String"},
+		{`users[age >= $minimum].name`, map[string]expr.Type{"minimum": expr.StringType}, "unsupported Int >= String"},
 		{`users[age].name`, nil, "predicate must be Bool"},
 		{`users[age >= 18].missing`, nil, `has no field "missing"`},
 		{`users.name[1]`, nil, "predicate must be Bool"},
@@ -92,7 +92,7 @@ func TestCompileErrors(t *testing.T) {
 		{`1[true]`, nil, "filter requires an Array"},
 		{`1.(name)`, nil, "projection requires an Array"},
 		{`map {}`, nil, "compilation is not implemented"},
-		{`$f()`, map[string]ast.Type{"f": ast.AnyType}, "compilation is not implemented"},
+		{`$f()`, map[string]expr.Type{"f": expr.AnyType}, "compilation is not implemented"},
 		{`1e999`, nil, "overflows Float"},
 		{`9223372036854775808`, nil, "overflows Int"},
 		{`1 + true`, nil, "unsupported Int + Bool"},
@@ -106,14 +106,14 @@ func TestCompileErrors(t *testing.T) {
 	if _, err := parse(t, `$`).Compile(types.NeverType, nil); err == nil {
 		t.Fatal("accepted an undeclared context")
 	}
-	if _, err := parse(t, `1`).Compile(types.NeverType, map[string]ast.Type{"bad-name": ast.IntType}); err == nil {
+	if _, err := parse(t, `1`).Compile(types.NeverType, map[string]expr.Type{"bad-name": expr.IntType}); err == nil {
 		t.Fatal("accepted invalid external name")
 	}
 }
 
 func TestCompileNilTypePanics(t *testing.T) {
 	tree := parse(t, "1")
-	for label, typ := range map[string]ast.Type{"nil": nil, "typedNil": (*types.ArrayType)(nil)} {
+	for label, typ := range map[string]expr.Type{"nil": nil, "typedNil": (*types.ArrayType)(nil)} {
 		for _, target := range []string{"input", "external"} {
 			t.Run(label+"/"+target, func(t *testing.T) {
 				defer func() {
@@ -124,7 +124,7 @@ func TestCompileNilTypePanics(t *testing.T) {
 				if target == "input" {
 					tree.Compile(typ, nil)
 				} else {
-					tree.Compile(types.NeverType, map[string]ast.Type{"x": typ})
+					tree.Compile(types.NeverType, map[string]expr.Type{"x": typ})
 				}
 			})
 		}
@@ -143,32 +143,32 @@ func TestNullInput(t *testing.T) {
 
 func TestRuntimeValidation(t *testing.T) {
 	_, root := userSchema()
-	p, err := parse(t, `users[age >= $minimum].name`).Compile(root, map[string]ast.Type{"minimum": ast.IntType})
+	p, err := parse(t, `users[age >= $minimum].name`).Compile(root, map[string]expr.Type{"minimum": expr.IntType})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		input ast.Value
-		vars  ast.Record
+		input expr.Value
+		vars  expr.Record
 		want  string
 	}{
 		{users(), nil, "missing value for $minimum"},
-		{users(), ast.Record{"minimum": "18"}, "expected Int"},
-		{ast.Record{}, ast.Record{"minimum": int64(18)}, `missing field "users"`},
-		{ast.Record{"users": ast.Array{int64(1)}}, ast.Record{"minimum": int64(18)}, "expected {"},
-		{ast.Record{"users": ast.Array{ast.Record{"age": 18, "name": "Ada"}}}, ast.Record{"minimum": int64(18)}, "expected Int"},
-		{ast.Record{"users": ast.Array{}, "other": 1}, ast.Record{"minimum": int64(18)}, "unknown field"},
+		{users(), expr.Record{"minimum": "18"}, "expected Int"},
+		{expr.Record{}, expr.Record{"minimum": int64(18)}, `missing field "users"`},
+		{expr.Record{"users": expr.Array{int64(1)}}, expr.Record{"minimum": int64(18)}, "expected {"},
+		{expr.Record{"users": expr.Array{expr.Record{"age": 18, "name": "Ada"}}}, expr.Record{"minimum": int64(18)}, "expected Int"},
+		{expr.Record{"users": expr.Array{}, "other": 1}, expr.Record{"minimum": int64(18)}, "unknown field"},
 	} {
 		if _, err := p.Eval(tc.input, tc.vars); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("got %v, want %q", err, tc.want)
 		}
 	}
-	if result, err := p.Eval(map[string]any{"users": []any{map[string]any{"age": int64(20), "name": "Ada"}}}, ast.Record{"minimum": int64(18)}); err != nil {
+	if result, err := p.Eval(map[string]any{"users": []any{map[string]any{"age": int64(20), "name": "Ada"}}}, expr.Record{"minimum": int64(18)}); err != nil {
 		t.Fatal(err)
 	} else if data, _ := json.Marshal(result); string(data) != `["Ada"]` {
 		t.Fatalf("Go container integration: %s", data)
 	}
-	if result, err := p.Eval(ast.Record{"users": ast.Array{}}, ast.Record{"minimum": int64(18)}); err != nil {
+	if result, err := p.Eval(expr.Record{"users": expr.Array{}}, expr.Record{"minimum": int64(18)}); err != nil {
 		t.Fatal(err)
 	} else if data, _ := json.Marshal(result); string(data) != `[]` {
 		t.Fatalf("empty shape: %s", data)
@@ -177,22 +177,22 @@ func TestRuntimeValidation(t *testing.T) {
 
 func TestNestedContextsAndShape(t *testing.T) {
 	user, _ := userSchema()
-	group := ast.RecordOf(map[string]ast.Type{"label": ast.StringType, "users": ast.ArrayOf(user)})
-	root := ast.RecordOf(map[string]ast.Type{"groups": ast.ArrayOf(group)})
-	input := ast.Record{"groups": ast.Array{
-		ast.Record{"label": "first", "users": users()["users"]},
-		ast.Record{"label": "empty", "users": ast.Array{}},
+	group := expr.RecordOf(map[string]expr.Type{"label": expr.StringType, "users": expr.ArrayOf(user)})
+	root := expr.RecordOf(map[string]expr.Type{"groups": expr.ArrayOf(group)})
+	input := expr.Record{"groups": expr.Array{
+		expr.Record{"label": "first", "users": users()["users"]},
+		expr.Record{"label": "empty", "users": expr.Array{}},
 	}}
 	for _, tc := range []struct{ source, want string }{
 		{`groups.(users[age >= $minimum].name)`, `[["Ada","Cy"],[]]`},
 		{`groups.({before:label, picked:users[age >= $minimum].name, after:label})`, `[{"after":"first","before":"first","picked":["Ada","Cy"]},{"after":"empty","before":"empty","picked":[]}]`},
 		{`groups.users`, `[[{"age":18,"name":"Ada"},{"age":16,"name":"Bo"},{"age":25,"name":"Cy"}],[]]`},
 	} {
-		p, err := parse(t, tc.source).Compile(root, map[string]ast.Type{"minimum": ast.IntType})
+		p, err := parse(t, tc.source).Compile(root, map[string]expr.Type{"minimum": expr.IntType})
 		if err != nil {
 			t.Fatal(err)
 		}
-		v, err := p.Eval(input, ast.Record{"minimum": int64(18)})
+		v, err := p.Eval(input, expr.Record{"minimum": int64(18)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,12 +261,12 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 	errors := make(chan error, 20)
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
-			kind := ast.IntType
-			vars := ast.Record{"x": int64(2), "y": int64(1)}
+			kind := expr.IntType
+			vars := expr.Record{"x": int64(2), "y": int64(1)}
 			if i%2 == 1 {
-				kind, vars = ast.StringType, ast.Record{"x": "b", "y": "a"}
+				kind, vars = expr.StringType, expr.Record{"x": "b", "y": "a"}
 			}
-			p, err := tree.Compile(types.NeverType, map[string]ast.Type{"x": kind, "y": kind})
+			p, err := tree.Compile(types.NeverType, map[string]expr.Type{"x": kind, "y": kind})
 			if err != nil {
 				errors <- err
 				return
@@ -286,14 +286,14 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 		t.Error(err)
 	}
 	_, root := userSchema()
-	p, err := parse(t, `users[age >= $minimum].name`).Compile(root, map[string]ast.Type{"minimum": ast.IntType})
+	p, err := parse(t, `users[age >= $minimum].name`).Compile(root, map[string]expr.Type{"minimum": expr.IntType})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 20 {
 		wg.Go(func() {
 			minimum := int64(18 + i)
-			if _, err := p.Eval(users(), ast.Record{"minimum": minimum}); err != nil {
+			if _, err := p.Eval(users(), expr.Record{"minimum": minimum}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -302,47 +302,47 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 }
 
 func TestTypeDescriptors(t *testing.T) {
-	fields := map[string]ast.Type{"name": ast.StringType}
-	a := ast.RecordOf(fields)
-	fields["name"] = ast.IntType
-	b := ast.RecordOf(map[string]ast.Type{"name": ast.StringType})
-	if !a.Equal(b) || !ast.ArrayOf(a).Equal(ast.ArrayOf(b)) {
+	fields := map[string]expr.Type{"name": expr.StringType}
+	a := expr.RecordOf(fields)
+	fields["name"] = expr.IntType
+	b := expr.RecordOf(map[string]expr.Type{"name": expr.StringType})
+	if !a.Equal(b) || !expr.ArrayOf(a).Equal(expr.ArrayOf(b)) {
 		t.Fatal("structural type equality depends on allocation")
 	}
 	returned := a.Fields()
-	returned["name"] = ast.IntType
+	returned["name"] = expr.IntType
 	if !a.Equal(b) {
 		t.Fatal("schema storage is mutable through Fields")
 	}
-	if ast.ArrayOf(a).Element() != a {
+	if expr.ArrayOf(a).Element() != a {
 		t.Fatal("incorrect Array element descriptor")
 	}
-	if ast.IntType.Equal(ast.StringType) || a.Equal(ast.ArrayOf(b)) {
+	if expr.IntType.Equal(expr.StringType) || a.Equal(expr.ArrayOf(b)) {
 		t.Fatal("distinct types compare equal")
 	}
-	if err := ast.NeverType.Validate(int64(1)); err == nil {
+	if err := expr.NeverType.Validate(int64(1)); err == nil {
 		t.Fatal("Never accepted a value")
 	}
 }
 
 func ExampleTree_Compile() {
-	tree, err := ast.Parse(`users[age >= $minimum].name`)
+	tree, err := expr.Parse(`users[age >= $minimum].name`)
 	if err != nil {
 		panic(err)
 	}
-	user := ast.RecordOf(map[string]ast.Type{"age": ast.IntType, "name": ast.StringType})
-	root := ast.RecordOf(map[string]ast.Type{"users": ast.ArrayOf(user)})
-	program, err := tree.Compile(root, map[string]ast.Type{"minimum": ast.IntType})
+	user := expr.RecordOf(map[string]expr.Type{"age": expr.IntType, "name": expr.StringType})
+	root := expr.RecordOf(map[string]expr.Type{"users": expr.ArrayOf(user)})
+	program, err := tree.Compile(root, map[string]expr.Type{"minimum": expr.IntType})
 	if err != nil {
 		panic(err)
 	}
-	input := ast.Record{"users": ast.Array{
-		ast.Record{"name": "Ada", "age": int64(18)},
-		ast.Record{"name": "Bo", "age": int64(16)},
-		ast.Record{"name": "Cy", "age": int64(25)},
+	input := expr.Record{"users": expr.Array{
+		expr.Record{"name": "Ada", "age": int64(18)},
+		expr.Record{"name": "Bo", "age": int64(16)},
+		expr.Record{"name": "Cy", "age": int64(25)},
 	}}
 	for _, minimum := range []int64{18, 21, 30} {
-		value, err := program.Eval(input, ast.Record{"minimum": minimum})
+		value, err := program.Eval(input, expr.Record{"minimum": minimum})
 		if err != nil {
 			panic(err)
 		}

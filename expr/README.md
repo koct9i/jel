@@ -1,15 +1,15 @@
-# Jel AST
+# Jel expressions
 
-Package `github.com/koct9i/jel/ast` implements the public syntax tree from
+Package `github.com/koct9i/jel/expr` implements the public syntax tree from
 [Jel AST in JSON](../jel-ast.md), with concrete Go nodes shared by the source
 parser and JSON reader.
 
 ```go
-tree, err := ast.Parse(`users[age >= $minimum].name`)
+tree, err := expr.Parse(`users[age >= $minimum].name`)
 if err != nil {
     return err
 }
-data, err := ast.EncodeJSON(tree)
+data, err := expr.EncodeJSON(tree)
 // {".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}
 ```
 
@@ -58,7 +58,7 @@ Nesting is limited to 512 syntax nodes along a branch.
 ## Type resolution
 
 The [types package](../types/README.md) owns the runtime descriptors and
-resolution rules. `ast.Type` aliases the `types.Type` interface. Schema maps
+resolution rules. `expr.Type` aliases the `types.Type` interface. Schema maps
 use `map[string]types.Type`.
 
 `Expr.Type()` returns the expression's current runtime type. Compilation sets
@@ -69,7 +69,7 @@ Hand-built nodes with a zero-value `Info` return nil before compilation.
 `types.TypeType` even while `Resolved()` is still `types.UnresolvedType`.
 Other parsed expressions start at `types.UnresolvedType`.
 The same type node can appear as a value or as an annotation. For example,
-`&ast.TypeName{Name: "Int"}` encodes as `{"@type":"Int"}` in a value position
+`&expr.TypeName{Name: "Int"}` encodes as `{"@type":"Int"}` in a value position
 and as `"Int"` in `Ascription.TypeExpr`.
 
 `ResolveType` returns a separate tree of type nodes, each linked to its
@@ -91,7 +91,7 @@ env, err := types.NewResolver(map[string]types.Type{
 if err != nil {
     return err
 }
-tree, err := ast.Parse("([] : Array<User>).name")
+tree, err := expr.Parse("([] : Array<User>).name")
 if err != nil {
     return err
 }
@@ -113,7 +113,7 @@ available through `Tree.Compile`, `Program.Type` and `Program.Eval`. It supports
 Int (`int64`), Float (`float64`), String, Bool and null literals, references, Array/Record
 construction, one-layer field projection, Array and Map filters and contextual
 projections, scalar, Array and Map operators, type ascriptions and type values.
-The original `ast.Type` alias and schema helpers
+The original `expr.Type` alias and schema helpers
 remain available. Evaluation validates declared inputs and requires every declared
 external variable. See `ExampleTree_Compile` in `program_test.go`.
 
@@ -127,7 +127,7 @@ or field selection reads its Go value, so short-circuited operands skip reads.
 Filters and projections on stored collections return in-memory
 `store.Array[any]` or `store.Map[any, any]` results with the checked Jel
 schema, preserving Map keys and Array order. Ordinary Go slice inputs still
-produce `ast.Array`.
+produce `expr.Array`.
 
 ### Operators
 
@@ -135,10 +135,10 @@ During checking, the compiler resolves each operator through the
 [exec package](../exec/README.md) using the checked operand types.
 It records the executor and its result type on the program's private copy.
 Evaluation supplies values and callbacks to that executor. Source locations,
-lexical scopes and the current item binding stay in the AST package.
+lexical scopes and the current item binding stay in the `expr` package.
 Executors are excluded from serialized syntax.
 
-Use `ast.Compiler{Types: resolver, Operations: registry, Provider: provider}`
+Use `expr.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
 and planning. Each field is optional. After type checking, the compiler
 offers shared kernels to the configured providers once per binding. Every evaluation

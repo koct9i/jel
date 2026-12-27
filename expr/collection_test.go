@@ -1,11 +1,11 @@
-package ast_test
+package expr_test
 
 import (
 	"context"
 	"errors"
 	"testing"
 
-	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/store/memory"
@@ -16,16 +16,16 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	user, root := userSchema()
 	arrayType := types.ArrayOf(user)
 	mapType := types.MapOf(types.StringType, user)
-	var rows []ast.Record
-	for _, row := range users()["users"].(ast.Array) {
-		rows = append(rows, row.(ast.Record))
+	var rows []expr.Record
+	for _, row := range users()["users"].(expr.Array) {
+		rows = append(rows, row.(expr.Record))
 	}
 	a, err := memory.NewArray(arrayType, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
-	m, err := generated.NewMap(mapType, []string{"a", "b", "c"}, func(ctx context.Context, key string) (ast.Record, error) {
+	m, err := generated.NewMap(mapType, []string{"a", "b", "c"}, func(ctx context.Context, key string) (expr.Record, error) {
 		calls++
 		return rows[key[0]-'a'], nil
 	})
@@ -36,7 +36,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Eval(ast.Record{"users": a}, nil)
+	out, err := p.Eval(expr.Record{"users": a}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,14 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 		}
 	}
 
-	p, err = parse(t, "$users[age >= 18].(name)").Compile(types.NeverType, map[string]ast.Type{"users": mapType})
+	p, err = parse(t, "$users[age >= 18].(name)").Compile(types.NeverType, map[string]expr.Type{"users": mapType})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !p.Type().Equal(types.MapOf(types.StringType, types.StringType)) {
 		t.Fatal(p.Type())
 	}
-	out, err = p.EvalContext(t.Context(), nil, ast.Record{"users": store.Wrap(m)})
+	out, err = p.EvalContext(t.Context(), nil, expr.Record{"users": store.Wrap(m)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package ast_test
+package expr_test
 
 import (
 	"encoding/json"
@@ -7,30 +7,30 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/ast"
+	"github.com/koct9i/jel/expr"
 )
 
-func decode(t *testing.T, data string) *ast.Tree {
+func decode(t *testing.T, data string) *expr.Tree {
 	t.Helper()
-	tree, err := ast.DecodeJSON([]byte(data))
+	tree, err := expr.DecodeJSON([]byte(data))
 	if err != nil {
 		t.Fatalf("DecodeJSON(%s): %v", data, err)
 	}
 	return tree
 }
 
-func parse(t *testing.T, source string) *ast.Tree {
+func parse(t *testing.T, source string) *expr.Tree {
 	t.Helper()
-	tree, err := ast.Parse(source)
+	tree, err := expr.Parse(source)
 	if err != nil {
 		t.Fatalf("Parse(%q): %v", source, err)
 	}
 	return tree
 }
 
-func canonical(t *testing.T, tree *ast.Tree) string {
+func canonical(t *testing.T, tree *expr.Tree) string {
 	t.Helper()
-	data, err := ast.EncodeJSON(tree)
+	data, err := expr.EncodeJSON(tree)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,22 +102,22 @@ func TestTextAndJSON(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			text := parse(t, tc.source)
 			wire := decode(t, tc.json)
-			if !ast.Equal(text, wire) {
+			if !expr.Equal(text, wire) {
 				t.Fatalf("source: %s\nJSON:   %s", canonical(t, text), canonical(t, wire))
 			}
-			for _, tree := range []*ast.Tree{text, wire} {
-				formatted, err := ast.Format(tree)
+			for _, tree := range []*expr.Tree{text, wire} {
+				formatted, err := expr.Format(tree)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := parse(t, formatted); !ast.Equal(tree, got) {
+				if got := parse(t, formatted); !expr.Equal(tree, got) {
 					t.Fatalf("format %q: got %s, want %s", formatted, canonical(t, got), canonical(t, tree))
 				}
-				normal, err := ast.Normalize(tree)
+				normal, err := expr.Normalize(tree)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if twice, err := ast.Normalize(normal); err != nil || !ast.Equal(normal, twice) {
+				if twice, err := expr.Normalize(normal); err != nil || !expr.Equal(normal, twice) {
 					t.Fatalf("normalization is not idempotent: %v", err)
 				}
 			}
@@ -184,7 +184,7 @@ func TestJSONValidation(t *testing.T) {
 	}
 	for _, data := range invalid {
 		t.Run(data, func(t *testing.T) {
-			if _, err := ast.DecodeJSON([]byte(data)); err == nil {
+			if _, err := expr.DecodeJSON([]byte(data)); err == nil {
 				t.Fatalf("accepted invalid JSON AST %s", data)
 			}
 		})
@@ -206,7 +206,7 @@ func TestTextValidation(t *testing.T) {
 		string([]byte{0xff}),
 	} {
 		t.Run(src, func(t *testing.T) {
-			if _, err := ast.Parse(src); err == nil {
+			if _, err := expr.Parse(src); err == nil {
 				t.Fatalf("accepted invalid source %q", src)
 			}
 		})
@@ -233,8 +233,8 @@ func TestAnnotationsAndUnmarshal(t *testing.T) {
 	if !strings.HasPrefix(decode(t, `{".":[{"$":"x"},"a/b~"]}`).Root().Origin(), "#/") {
 		t.Fatal("missing JSON origin")
 	}
-	_, err := ast.DecodeJSON([]byte(`{"a/b~":{"+":[1]}}`))
-	var se *ast.SyntaxError
+	_, err := expr.DecodeJSON([]byte(`{"a/b~":{"+":[1]}}`))
+	var se *expr.SyntaxError
 	if !errors.As(err, &se) || se.Origin != "#/a~1b~0/+" {
 		t.Fatalf("escaped diagnostic path: %v", err)
 	}
@@ -253,69 +253,69 @@ func TestAnnotationsAndUnmarshal(t *testing.T) {
 func TestTraversal(t *testing.T) {
 	tree := decode(t, `{"$f":[[1,2],{".":[{"$":"user"},"name"]},{":":[3,{"Array":"Int"}]}]}`)
 	var kinds []string
-	err := ast.Walk(tree.Root(), func(e ast.Expr) error {
+	err := expr.Walk(tree.Root(), func(e expr.Expr) error {
 		kinds = append(kinds, fmt.Sprintf("%T", e))
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "*ast.Call,*ast.Ref,*ast.ArrayExpr,*ast.Integer,*ast.Integer,*ast.Field,*ast.Ref,*ast.Ascription,*ast.Integer"
+	want := "*expr.Call,*expr.Ref,*expr.ArrayExpr,*expr.Integer,*expr.Integer,*expr.Field,*expr.Ref,*expr.Ascription,*expr.Integer"
 	if strings.Join(kinds, ",") != want {
 		t.Fatalf("expression positions: %v", kinds)
 	}
-	ascription := tree.Root().(*ast.Call).Args[2].(*ast.Ascription)
+	ascription := tree.Root().(*expr.Call).Args[2].(*expr.Ascription)
 	var types []string
-	if err := ast.WalkType(ascription.TypeExpr, func(t ast.TypeExpr) error {
+	if err := expr.WalkType(ascription.TypeExpr, func(t expr.TypeExpr) error {
 		types = append(types, fmt.Sprintf("%T", t))
 		return nil
-	}); err != nil || strings.Join(types, ",") != "*ast.TypeApply,*ast.TypeName" {
+	}); err != nil || strings.Join(types, ",") != "*expr.TypeApply,*expr.TypeName" {
 		t.Fatalf("type traversal: %v, %v", types, err)
 	}
 	stop := errors.New("stop")
 	visits := 0
-	if err := ast.Walk(tree.Root(), func(e ast.Expr) error { visits++; return stop }); !errors.Is(err, stop) || visits != 1 {
+	if err := expr.Walk(tree.Root(), func(e expr.Expr) error { visits++; return stop }); !errors.Is(err, stop) || visits != 1 {
 		t.Fatal("Walk failed to stop at the first error")
 	}
-	children := ast.Children(tree.Root())
+	children := expr.Children(tree.Root())
 	children[0] = nil
-	if ast.Children(tree.Root())[0] == nil {
+	if expr.Children(tree.Root())[0] == nil {
 		t.Fatal("Children returned mutable internal storage")
 	}
 }
 
 func TestGeneratedTrees(t *testing.T) {
-	good, err := ast.NewTree(&ast.RecordExpr{Fields: map[string]ast.Expr{"+": &ast.Integer{N: 3}}})
+	good, err := expr.NewTree(&expr.RecordExpr{Fields: map[string]expr.Expr{"+": &expr.Integer{N: 3}}})
 	if err != nil || canonical(t, good) != `{"@record":{"+":3}}` {
 		t.Fatalf("generated Record: %v", err)
 	}
-	cycle := &ast.Field{Name: "x"}
+	cycle := &expr.Field{Name: "x"}
 	cycle.Base = cycle
-	typeCycle := &ast.TypeApply{Name: "Array"}
-	typeCycle.Args = []ast.TypeExpr{typeCycle}
-	for _, e := range []ast.Expr{
-		nil, (*ast.Ref)(nil), cycle, &ast.Field{Name: "x"}, &ast.Number{Text: " 1"},
-		&ast.Number{Text: "1 "}, &ast.Number{Text: "null"}, &ast.Number{Text: "01"},
-		&ast.Ref{Name: "bad name"}, &ast.Unary{Op: "+", Operand: &ast.Integer{}},
-		&ast.Binary{Op: "[]", Pair: ast.Pair[ast.Expr]{Left: &ast.Integer{}, Right: &ast.Integer{}}},
-		&ast.Logical{Op: "+"}, &ast.Pipeline{Input: &ast.Integer{}},
-		&ast.Pipeline{Input: &ast.Integer{}, Stages: []*ast.Call{nil}},
-		&ast.Function{Params: []ast.Parameter{{Name: "$x"}}, Body: &ast.Integer{}},
-		&ast.TypeApply{Name: "Array", Args: []ast.TypeExpr{}},
+	typeCycle := &expr.TypeApply{Name: "Array"}
+	typeCycle.Args = []expr.TypeExpr{typeCycle}
+	for _, e := range []expr.Expr{
+		nil, (*expr.Ref)(nil), cycle, &expr.Field{Name: "x"}, &expr.Number{Text: " 1"},
+		&expr.Number{Text: "1 "}, &expr.Number{Text: "null"}, &expr.Number{Text: "01"},
+		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: "+", Operand: &expr.Integer{}},
+		&expr.Binary{Op: "[]", Pair: expr.Pair[expr.Expr]{Left: &expr.Integer{}, Right: &expr.Integer{}}},
+		&expr.Logical{Op: "+"}, &expr.Pipeline{Input: &expr.Integer{}},
+		&expr.Pipeline{Input: &expr.Integer{}, Stages: []*expr.Call{nil}},
+		&expr.Function{Params: []expr.Parameter{{Name: "$x"}}, Body: &expr.Integer{}},
+		&expr.TypeApply{Name: "Array", Args: []expr.TypeExpr{}},
 		typeCycle,
 	} {
-		if _, err := ast.NewTree(e); err == nil {
+		if _, err := expr.NewTree(e); err == nil {
 			t.Errorf("accepted invalid generated tree: %T", e)
 		}
 	}
-	if err := ast.Walk(cycle, func(ast.Expr) error { return nil }); err == nil {
+	if err := expr.Walk(cycle, func(expr.Expr) error { return nil }); err == nil {
 		t.Fatal("Walk accepted a cycle")
 	}
-	if err := ast.WalkType(typeCycle, func(ast.TypeExpr) error { return nil }); err == nil {
+	if err := expr.WalkType(typeCycle, func(expr.TypeExpr) error { return nil }); err == nil {
 		t.Fatal("WalkType accepted a cycle")
 	}
 	for _, data := range []string{`{"@type":"Int"}`, `{"@block":[1]}`} {
-		if _, err := ast.Format(decode(t, data)); err == nil {
+		if _, err := expr.Format(decode(t, data)); err == nil {
 			t.Fatalf("expected unsupported text spelling: %s", data)
 		}
 	}
@@ -323,24 +323,24 @@ func TestGeneratedTrees(t *testing.T) {
 
 func TestDepthLimit(t *testing.T) {
 	data := strings.Repeat("[", 600) + "0" + strings.Repeat("]", 600)
-	if _, err := ast.DecodeJSON([]byte(data)); err == nil {
+	if _, err := expr.DecodeJSON([]byte(data)); err == nil {
 		t.Fatal("accepted excessive JSON nesting")
 	}
 	text := strings.Repeat("(", 600) + "0" + strings.Repeat(")", 600)
-	if _, err := ast.Parse(text); err == nil {
+	if _, err := expr.Parse(text); err == nil {
 		t.Fatal("accepted excessive text nesting")
 	}
 	// Expression and wire depths differ: each binary node adds both an object
 	// and an operand array. A valid generated tree must still round-trip.
-	var root ast.Expr = &ast.Integer{N: 1}
+	var root expr.Expr = &expr.Integer{N: 1}
 	for range 300 {
-		root = &ast.Binary{Op: "+", Pair: ast.Pair[ast.Expr]{Left: root, Right: &ast.Integer{N: 1}}}
+		root = &expr.Binary{Op: "+", Pair: expr.Pair[expr.Expr]{Left: root, Right: &expr.Integer{N: 1}}}
 	}
-	tree, err := ast.NewTree(root)
+	tree, err := expr.NewTree(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decode(t, canonical(t, tree)); !ast.Equal(tree, got) {
+	if got := decode(t, canonical(t, tree)); !expr.Equal(tree, got) {
 		t.Fatal("valid tree's wire depth prevents round-trip")
 	}
 }
@@ -353,7 +353,7 @@ func FuzzJSONRoundTrip(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		tree, err := ast.DecodeJSON([]byte(data))
+		tree, err := expr.DecodeJSON([]byte(data))
 		if err != nil {
 			return
 		}
@@ -361,8 +361,8 @@ func FuzzJSONRoundTrip(f *testing.F) {
 		if got := canonical(t, decode(t, wire)); got != wire {
 			t.Fatalf("unstable JSON: %s -> %s", wire, got)
 		}
-		if source, err := ast.Format(tree); err == nil {
-			if other := parse(t, source); !ast.Equal(tree, other) {
+		if source, err := expr.Format(tree); err == nil {
+			if other := parse(t, source); !expr.Equal(tree, other) {
 				t.Fatalf("text changed syntax: %s -> %q -> %s", wire, source, canonical(t, other))
 			}
 		}
@@ -374,15 +374,15 @@ func FuzzTextRoundTrip(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
-		tree, err := ast.Parse(source)
+		tree, err := expr.Parse(source)
 		if err != nil {
 			return
 		}
-		formatted, err := ast.Format(tree)
+		formatted, err := expr.Format(tree)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := parse(t, formatted); !ast.Equal(tree, got) {
+		if got := parse(t, formatted); !expr.Equal(tree, got) {
 			t.Fatalf("text changed syntax: %s -> %q -> %s", canonical(t, tree), formatted, canonical(t, got))
 		}
 	})
