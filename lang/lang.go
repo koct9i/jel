@@ -65,7 +65,7 @@ func (k *Code) Eval(run *Run, x, y Value) (Value, error) {
 		if k.Callable.Kind() != types.KindOperator {
 			return nil, fmt.Errorf("use Invoke with a %s value", k.Callable)
 		}
-		return k.Invoke(run, OperatorValue{ID: k.Op}, x, y)
+		return k.Invoke(run, OperatorValue{Op: k.Op}, x, y)
 	}
 	if err := run.Context.Err(); err != nil {
 		return nil, err
@@ -102,9 +102,9 @@ func (k *Code) Clone() *Code {
 	return &copy
 }
 
-type OperatorValue struct{ ID Op }
+type OperatorValue struct{ Op Op }
 
-func (v OperatorValue) Type() types.Type { return OperatorType(v.ID) }
+func (v OperatorValue) Type() types.Type { return v.Op }
 
 // A CallFunc receives the current callable value, including its environment.
 type CallFunc func(*Run, Value, []Value) (Value, error)
@@ -300,7 +300,7 @@ func (k *Code) Plan(provider Provider, calls CallProvider) (*Code, error) {
 	if provider != nil && k.Call == nil {
 		if fn, ok := provider.Plan(k.Clone()); ok {
 			if fn == nil {
-				return nil, fmt.Errorf("provider accepted %s without an implementation", k.Op)
+				return nil, fmt.Errorf("provider accepted %s without an implementation", k.Op.Name())
 			}
 			planned := *k
 			planned.Overload.Eval = fn
@@ -342,7 +342,6 @@ type Registry interface{ NewChecker() Checker }
 // Resolver checks callable signatures and supplies valid local code.
 // It has no dependency on implementation selection or fusion support.
 type Resolver interface {
-	Bind(Op, types.Type, types.Type) (*Code, error)
 	Resolve(types.Type, ...types.Type) (*Code, error)
 	ResolveAs(types.Type, types.Type, ...types.Type) (*Code, error)
 	Partial(types.Type, ...types.Type) (*types.PartialType, error)

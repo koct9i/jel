@@ -7,144 +7,120 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// Op is a stable operation identity. Built-ins retain their JSON spellings.
-type Op = string
+// Op is an immutable operator descriptor shared by language and execution.
+type Op = *types.OperatorType
 
-const (
-	OpAdd       = "+"
-	OpSub       = "-"
-	OpMul       = "*"
-	OpDiv       = "/"
-	OpMod       = "%"
-	OpEq        = "="
-	OpNe        = "!="
-	OpLt        = "<"
-	OpLe        = "<="
-	OpGt        = ">"
-	OpGe        = ">="
-	OpAnd       = "@and"
-	OpOr        = "@or"
-	OpNot       = "@not"
-	OpField     = "."
-	OpFilter    = "[]"
-	OpProject   = ".()"
-	OpAscribe   = ":"
-	OpPipe      = "~>"
-	OpMapEach   = "map"
-	OpReduce    = "reduce"
-	OpLookup    = "lookup"
-	OpRequire   = "require"
-	OpZipWith   = "zipWith"
-	OpTypeOf    = "typeOf"
-	OpDescribe  = "describe"
-	OpSignature = "signature"
+// Built-in descriptors and their variables are shared and must remain immutable.
+var (
+	OpAdd       = types.NewOperator(types.OperatorDefinition{Name: "Add", Source: "+", Arity: 2, Precedence: 6, Callable: true})
+	OpSub       = types.NewOperator(types.OperatorDefinition{Name: "Sub", Source: "-", Arity: 2, Precedence: 6, Callable: true})
+	OpMul       = types.NewOperator(types.OperatorDefinition{Name: "Mul", Source: "*", Arity: 2, Precedence: 7, Callable: true})
+	OpDiv       = types.NewOperator(types.OperatorDefinition{Name: "Div", Source: "/", Arity: 2, Precedence: 7, Callable: true})
+	OpMod       = types.NewOperator(types.OperatorDefinition{Name: "Mod", Source: "%", Arity: 2, Precedence: 7, Callable: true})
+	OpEq        = types.NewOperator(types.OperatorDefinition{Name: "Eq", Source: "=", Arity: 2, Precedence: 5, Callable: true})
+	OpNe        = types.NewOperator(types.OperatorDefinition{Name: "Ne", Source: "!=", Arity: 2, Precedence: 5, Callable: true})
+	OpLt        = types.NewOperator(types.OperatorDefinition{Name: "Lt", Source: "<", Arity: 2, Precedence: 5, Callable: true})
+	OpLe        = types.NewOperator(types.OperatorDefinition{Name: "Le", Source: "<=", Arity: 2, Precedence: 5, Callable: true})
+	OpGt        = types.NewOperator(types.OperatorDefinition{Name: "Gt", Source: ">", Arity: 2, Precedence: 5, Callable: true})
+	OpGe        = types.NewOperator(types.OperatorDefinition{Name: "Ge", Source: ">=", Arity: 2, Precedence: 5, Callable: true})
+	OpAnd       = types.NewOperator(types.OperatorDefinition{Name: "And", Source: "and", Arity: 2, Precedence: 4, Evaluation: types.ShortCircuit})
+	OpOr        = types.NewOperator(types.OperatorDefinition{Name: "Or", Source: "or", Arity: 2, Precedence: 3, Evaluation: types.ShortCircuit})
+	OpNot       = types.NewOperator(types.OperatorDefinition{Name: "Not", Source: "not", Arity: 1})
+	OpField     = types.NewOperator(types.OperatorDefinition{Name: "Field", Source: ".", Arity: 2})
+	OpFilter    = types.NewOperator(types.OperatorDefinition{Name: "Filter", Source: "[]", Arity: 2, Evaluation: types.Contextual})
+	OpProject   = types.NewOperator(types.OperatorDefinition{Name: "Project", Source: ".()", Arity: 2, Evaluation: types.Contextual})
+	OpAscribe   = types.NewOperator(types.OperatorDefinition{Name: "Ascribe", Source: ":", Arity: 2, Precedence: 2, Evaluation: types.Annotation})
+	OpPipe      = types.NewOperator(types.OperatorDefinition{Name: "Pipe", Source: "~>", Arity: -1, Precedence: 1})
+	OpMapEach   = types.NewOperator(types.OperatorDefinition{Name: "MapEach", Source: "map", Arity: 2, Callable: true, Builtin: true})
+	OpReduce    = types.NewOperator(types.OperatorDefinition{Name: "Reduce", Source: "reduce", Arity: 2, Callable: true, Builtin: true})
+	OpLookup    = types.NewOperator(types.OperatorDefinition{Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true})
+	OpRequire   = types.NewOperator(types.OperatorDefinition{Name: "Require", Source: "require", Arity: 2, Callable: true, Builtin: true})
+	OpZipWith   = types.NewOperator(types.OperatorDefinition{Name: "ZipWith", Source: "zipWith", Arity: 4, Callable: true, Builtin: true})
+	OpTypeOf    = types.NewOperator(types.OperatorDefinition{Name: "TypeOf", Source: "typeOf", Arity: 1, Callable: true, Builtin: true})
+	OpDescribe  = types.NewOperator(types.OperatorDefinition{Name: "Describe", Source: "describe", Arity: 1, Callable: true, Builtin: true})
+	OpSignature = types.NewOperator(types.OperatorDefinition{Name: "Signature", Source: "signature", Arity: 1, Callable: true, Builtin: true})
 )
 
-// Evaluation describes when an operation needs its operands.
-type Evaluation uint8
+var definitions = []Op{
+	OpAdd,
+	OpSub,
+	OpMul,
+	OpDiv,
+	OpMod,
+	OpEq,
+	OpNe,
+	OpLt,
+	OpLe,
+	OpGt,
+	OpGe,
+	OpAnd,
+	OpOr,
+	OpNot,
+	OpField,
+	OpFilter,
+	OpProject,
+	OpAscribe,
+	OpPipe,
+	OpMapEach,
+	OpReduce,
+	OpLookup,
+	OpRequire,
+	OpZipWith,
+	OpTypeOf,
+	OpDescribe,
+	OpSignature,
+}
 
-const (
-	Eager Evaluation = iota
-	ShortCircuit
-	Contextual
-	// Annotation resolves the type operand during checking.
-	Annotation
+// Every index retains the declared descriptor; no parallel type table is built.
+var (
+	byName    = make(map[string]Op)
+	bySource  = make(map[string]Op)
+	byBuiltin = make(map[string]Op)
 )
 
-// Operation describes language identity and calling syntax. Arity is the
-// callable arity, with -1 for a variable number of operands. Unary minus is
-// a separate syntax form using the subtraction spelling. Laws belong to a
-// resolved signature and are carried by its code.
-type Operation struct {
-	ID                Op
-	Name, Source      string
-	Arity, Precedence int
-	Evaluation        Evaluation
-	Callable, Builtin bool
-}
-
-var definitions = []Operation{
-	{ID: OpAdd, Name: "Add", Source: "+", Arity: 2, Precedence: 6, Callable: true},
-	{ID: OpSub, Name: "Sub", Source: "-", Arity: 2, Precedence: 6, Callable: true},
-	{ID: OpMul, Name: "Mul", Source: "*", Arity: 2, Precedence: 7, Callable: true},
-	{ID: OpDiv, Name: "Div", Source: "/", Arity: 2, Precedence: 7, Callable: true},
-	{ID: OpMod, Name: "Mod", Source: "%", Arity: 2, Precedence: 7, Callable: true},
-	{ID: OpEq, Name: "Eq", Source: "=", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpNe, Name: "Ne", Source: "!=", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpLt, Name: "Lt", Source: "<", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpLe, Name: "Le", Source: "<=", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpGt, Name: "Gt", Source: ">", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpGe, Name: "Ge", Source: ">=", Arity: 2, Precedence: 5, Callable: true},
-	{ID: OpAnd, Name: "And", Source: "and", Arity: 2, Precedence: 4, Evaluation: ShortCircuit},
-	{ID: OpOr, Name: "Or", Source: "or", Arity: 2, Precedence: 3, Evaluation: ShortCircuit},
-	{ID: OpNot, Name: "Not", Source: "not", Arity: 1},
-	{ID: OpField, Name: "Field", Source: ".", Arity: 2},
-	{ID: OpFilter, Name: "Filter", Source: "[]", Arity: 2, Evaluation: Contextual},
-	{ID: OpProject, Name: "Project", Source: ".()", Arity: 2, Evaluation: Contextual},
-	{ID: OpAscribe, Name: "Ascribe", Source: ":", Arity: 2, Precedence: 2, Evaluation: Annotation},
-	{ID: OpPipe, Name: "Pipe", Source: "~>", Arity: -1, Precedence: 1},
-	{ID: OpMapEach, Name: "MapEach", Source: "map", Arity: 2, Callable: true, Builtin: true},
-	{ID: OpReduce, Name: "Reduce", Source: "reduce", Arity: 2, Callable: true, Builtin: true},
-	{ID: OpLookup, Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true},
-	{ID: OpRequire, Name: "Require", Source: "require", Arity: 2, Callable: true, Builtin: true},
-	{ID: OpZipWith, Name: "ZipWith", Source: "zipWith", Arity: 4, Callable: true, Builtin: true},
-	{ID: OpTypeOf, Name: "TypeOf", Source: "typeOf", Arity: 1, Callable: true, Builtin: true},
-	{ID: OpDescribe, Name: "Describe", Source: "describe", Arity: 1, Callable: true, Builtin: true},
-	{ID: OpSignature, Name: "Signature", Source: "signature", Arity: 1, Callable: true, Builtin: true},
-}
-
-var byID = make(map[Op]Operation)
-var byName = make(map[string]Operation)
-var bySource = make(map[string]Operation)
-var operatorTypes = func() map[Op]*types.OperatorType {
-	out := make(map[Op]*types.OperatorType, len(definitions))
+func init() {
 	for _, definition := range definitions {
-		byID[definition.ID], byName[definition.Name], bySource[definition.Source] = definition, definition, definition
-		out[definition.ID] = types.OperatorNamed(definition.ID, definition.Name)
+		byName[definition.Name()] = definition
+		bySource[definition.Source()] = definition
+		if definition.Builtin() {
+			byBuiltin[definition.Source()] = definition
+		}
 	}
-	return out
-}()
+}
 
-// Operations returns an independent list in declaration order.
-func Operations() []Operation { return slices.Clone(definitions) }
+// Operations returns a copy of the declaration list. Descriptors are immutable
+// and shared with every language index.
+func Operations() []Op { return slices.Clone(definitions) }
 
-// LookupOperation returns the definition for an operation identity.
-func LookupOperation(id Op) (Operation, bool) { op, ok := byID[id]; return op, ok }
+// LookupSource resolves the spelling used by the source parser.
+func LookupSource(source string) (Op, bool) { op, ok := bySource[source]; return op, ok }
 
 // Precedence returns infix precedence for a source spelling, or zero.
-func Precedence(source string) int { return bySource[source].Precedence }
-
-// StrictOperator reports whether an identity can be a parenthesized operator.
-func StrictOperator(id Op) bool { op, ok := byID[id]; return ok && op.Callable && !op.Builtin }
-
-// OperatorType supplies a language display name while retaining opaque type
-// identity. Undeclared host operations use the supplied identity as their name.
-func OperatorType(id Op) *types.OperatorType {
-	if typ, ok := operatorTypes[id]; ok {
-		return typ
+func Precedence(source string) int {
+	if op := bySource[source]; op != nil {
+		return op.Precedence()
 	}
-	return types.OperatorOf(id)
+	return 0
 }
 
-// NamedOperator resolves the language identity used in an Operator type.
+// StrictOperator reports whether an operator uses strict operator-value syntax.
+func StrictOperator(op Op) bool {
+	return op != nil && op.Callable() && !op.Builtin() && op.Source() != ""
+}
+
+// NamedOperator resolves a callable operator by its name in type syntax.
 func NamedOperator(name string) (types.Type, error) {
-	if op, ok := byName[name]; ok && op.Callable {
-		return OperatorType(op.ID), nil
+	if op := byName[name]; op != nil && op.Callable() {
+		return op, nil
 	}
 	return types.InvalidType, fmt.Errorf("unknown operator identity %q", name)
 }
 
-// BuiltinArity describes a named built-in function such as map or reduce.
-func BuiltinArity(id Op) (int, bool) {
-	op, ok := byID[id]
-	if !ok || !op.Builtin {
-		return 0, false
-	}
-	return op.Arity, true
-}
-
-// Builtin supplies a predefined function value for lexical name lookup.
+// Builtin supplies a predefined function value by its lexical source name.
 func Builtin(name string) (OperatorValue, bool) {
-	_, ok := BuiltinArity(name)
-	return OperatorValue{ID: name}, ok
+	op, ok := byBuiltin[name]
+	if !ok {
+		return OperatorValue{}, false
+	}
+	return OperatorValue{Op: op}, true
 }

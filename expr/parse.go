@@ -203,8 +203,6 @@ func (p *parser) expect(s string) error {
 	return nil
 }
 
-func precedence(op string) int { return lang.Precedence(op) }
-
 func (p *parser) expr(min int) (Expr, error) {
 	p.depth++
 	defer func() { p.depth-- }()
@@ -222,8 +220,12 @@ func (p *parser) expr(min int) (Expr, error) {
 	for {
 		t := p.tok()
 		prec := 0
+		var operator lang.Op
 		if t.kind == tSymbol || t.kind == tIdent {
-			prec = precedence(t.text)
+			operator = sourceOperator(t.text)
+			if operator != nil {
+				prec = operator.Precedence()
+			}
 		}
 		if prec == 0 || prec < min {
 			return left, nil
@@ -249,9 +251,9 @@ func (p *parser) expr(min int) (Expr, error) {
 			}
 			left = at(t.pos, &Pipeline{Input: left, Stages: []*Call{call}})
 		case "and", "or":
-			left = at(t.pos, &Logical{Op: "@" + t.text, Pair: Pair[Expr]{left, right}})
+			left = at(t.pos, &Logical{Op: operator, Pair: Pair[Expr]{left, right}})
 		default:
-			left = at(t.pos, &Binary{Op: t.text, Pair: Pair[Expr]{left, right}})
+			left = at(t.pos, &Binary{Op: operator, Pair: Pair[Expr]{left, right}})
 		}
 	}
 }
@@ -283,7 +285,7 @@ func (p *parser) prefix() (Expr, error) {
 			return p.function(t.pos)
 		case "not":
 			e, err := p.expr(8)
-			return at(t.pos, &Unary{Op: "@not", Operand: e}), err
+			return at(t.pos, &Unary{Op: lang.OpNot, Operand: e}), err
 		case "_":
 			return nil, syntax(t.pos, "blank requires a complete argument slot")
 		case "and", "or":
@@ -307,12 +309,12 @@ func (p *parser) prefix() (Expr, error) {
 				return numberExpr("-"+n.text, t.pos), nil
 			}
 			e, err := p.expr(8)
-			return at(t.pos, &Unary{Op: "-", Operand: e}), err
+			return at(t.pos, &Unary{Op: lang.OpSub, Operand: e}), err
 		case "(":
-			if strictOperator(p.tok().text) && p.tokens[p.i+1].text == ")" {
+			if operator := sourceOperator(p.tok().text); lang.StrictOperator(operator) && p.tokens[p.i+1].text == ")" {
 				op := p.tok()
 				p.i += 2
-				return at(op.pos, &OperatorRef{Op: op.text}), nil
+				return at(op.pos, &OperatorRef{Op: operator}), nil
 			}
 			e, err := p.block(t.pos)
 			if err != nil {

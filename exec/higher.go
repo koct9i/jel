@@ -56,7 +56,7 @@ func mapRight(k *Code) CallFunc {
 // A successful multiply returns a finite Float. Adding any Int to that Float
 // cannot overflow, even at MaxFloat64, where half an ulp exceeds 2^63.
 func (c *Checker) canScaleShift(scale, shift *Code) bool {
-	valid := func(k *Code, op string) bool {
+	valid := func(k *Code, op Op) bool {
 		if k.Form != "MapEach" || k.Op != OpMapEach || len(k.Children) != 1 {
 			return false
 		}
@@ -147,12 +147,12 @@ func reduction(child *Code, direct bool) CallFunc {
 	}
 }
 
-func (c *Checker) builtin(id Op, args []types.Type) (*Code, error) {
-	n, _ := builtinArity(id)
+func (c *Checker) builtin(operator Op, args []types.Type) (*Code, error) {
+	n := operator.Arity()
 	if len(args) != n {
 		return nil, fmt.Errorf("expected %d arguments, got %d", n, len(args))
 	}
-	switch id {
+	switch operator {
 	case OpMapEach, OpReduce:
 		return nil, fmt.Errorf("expected Array and compatible callback")
 	case OpLookup:
@@ -161,8 +161,10 @@ func (c *Checker) builtin(id Op, args []types.Type) (*Code, error) {
 		return nil, fmt.Errorf("require requires a Map and compatible key")
 	case OpZipWith:
 		return nil, fmt.Errorf("zipWith requires two Maps with compatible keys, a policy and a callback")
+	case OpTypeOf, OpDescribe, OpSignature:
+		return c.reflectCall(operator, args[0])
 	default:
-		return c.reflectCall(id, args[0])
+		return nil, fmt.Errorf("unsupported builtin %s", operator.Name())
 	}
 }
 

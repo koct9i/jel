@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 func TestBlanks(t *testing.T) {
-	for _, p := range []exec.Pattern{exec.Any(), exec.Var("T"), exec.Exact(types.BlankType), exec.OperatorPattern("+")} {
+	for _, p := range []exec.Pattern{exec.Any(), exec.Var("T"), exec.Exact(types.BlankType), exec.OperatorPattern(lang.OpAdd)} {
 		if p.Match(types.BlankType, exec.Bindings{}) {
 			t.Fatal(p)
 		}
@@ -16,9 +17,9 @@ func TestBlanks(t *testing.T) {
 	if !exec.Blank().Match(types.BlankType, nil) || exec.Blank().Match(types.AnyType, nil) || exec.Exact(types.AnyType).Match(types.IntType, nil) {
 		t.Fatal("wrong blank or Any match")
 	}
-	p := exec.Partial(exec.OperatorPattern("*"), exec.Blank(), exec.Var("T"))
+	p := exec.Partial(exec.OperatorPattern(lang.OpMul), exec.Blank(), exec.Var("T"))
 	b := exec.Bindings{}
-	v := types.PartialOf(types.OperatorOf("*"), types.BlankType, types.IntType)
+	v := types.PartialOf(lang.OpMul, types.BlankType, types.IntType)
 	if !p.Match(v, b) || b["T"] != types.IntType {
 		t.Fatal(b)
 	}

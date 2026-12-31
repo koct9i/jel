@@ -41,14 +41,14 @@ type CallRule struct {
 
 type ruleKey struct {
 	kind  types.Kind
-	id    string
+	op    Op
 	arity int
 }
 
 func keyOf(t types.Type, n int) ruleKey {
 	k := ruleKey{kind: t.Kind(), arity: n}
 	if op, ok := t.(*types.OperatorType); ok {
-		k.id = op.ID()
+		k.op = op
 	}
 	return k
 }
@@ -89,16 +89,16 @@ func (r Registry) register(rule CallRule) error {
 			return fmt.Errorf("rule %s: %w", rule.Name, err)
 		}
 	}
-	head, id := rule.Callable.Head()
-	key := ruleKey{head, id, len(rule.Args)}
+	head, op := rule.Callable.Head()
+	key := ruleKey{head, op, len(rule.Args)}
 	if rule.Tier == TierExact {
 		t, ok := rule.Callable.Substitute(nil)
 		args, complete := substitute(rule.Args, nil)
 		if !ok || !complete {
 			return fmt.Errorf("rule %s requires an exact signature", rule.Name)
 		}
-		if len(args) == 2 {
-			for _, o := range r.ops[id].Overloads {
+		if op, ok := t.(*types.OperatorType); ok && len(args) == 2 {
+			for _, o := range r.ops[op].Overloads {
 				if args[0].Equal(o.Left) && args[1].Equal(o.Right) {
 					return fmt.Errorf("duplicate exact signature for %s %v", t, args)
 				}
@@ -195,7 +195,7 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Imp
 		var binary *Code
 		if op, ok := target.(*types.OperatorType); ok && tier == TierStructural && len(args) == 2 {
 			var err error
-			binary, err = c.parameterized(op.ID(), args[0], args[1])
+			binary, err = c.parameterized(op, args[0], args[1])
 			if err != nil {
 				return nil, nil, err
 			}

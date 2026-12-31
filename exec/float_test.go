@@ -4,19 +4,21 @@ import (
 	"math"
 	"testing"
 
+	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 func TestFloatArithmetic(t *testing.T) {
 	for _, tc := range []struct {
-		op                             string
+		op                             exec.Op
 		intFloat, floatInt, floatFloat float64
 	}{
-		{"+", 7.5, 7.5, 7.5},
-		{"-", 2.5, -2.5, 2.5},
-		{"*", 12.5, 12.5, 12.5},
-		{"/", 2, 0.5, 2},
-		{"%", 0, 2.5, 0},
+		{lang.OpAdd, 7.5, 7.5, 7.5},
+		{lang.OpSub, 2.5, -2.5, 2.5},
+		{lang.OpMul, 12.5, 12.5, 12.5},
+		{lang.OpDiv, 2, 0.5, 2},
+		{lang.OpMod, 0, 2.5, 0},
 	} {
 		for _, args := range []struct {
 			left, right types.Type
@@ -55,12 +57,12 @@ func TestMixedComparison(t *testing.T) {
 		{math.MinInt64, math.Inf(-1), 1},
 	} {
 		for _, op := range []struct {
-			forward, reverse string
+			forward, reverse exec.Op
 			want             bool
 		}{
-			{"=", "=", tc.order == 0}, {"!=", "!=", tc.order != 0},
-			{"<", ">", tc.order < 0}, {"<=", ">=", tc.order <= 0},
-			{">", "<", tc.order > 0}, {">=", "<=", tc.order >= 0},
+			{lang.OpEq, lang.OpEq, tc.order == 0}, {lang.OpNe, lang.OpNe, tc.order != 0},
+			{lang.OpLt, lang.OpGt, tc.order < 0}, {lang.OpLe, lang.OpGe, tc.order <= 0},
+			{lang.OpGt, lang.OpLt, tc.order > 0}, {lang.OpGe, lang.OpLe, tc.order >= 0},
 		} {
 			forward := lookup(t, op.forward, types.IntType, types.FloatType)
 			reverse := lookup(t, op.reverse, types.FloatType, types.IntType)
@@ -71,13 +73,13 @@ func TestMixedComparison(t *testing.T) {
 			}
 		}
 	}
-	for _, op := range []string{"=", "!=", "<", "<=", ">", ">="} {
+	for _, op := range []exec.Op{lang.OpEq, lang.OpNe, lang.OpLt, lang.OpLe, lang.OpGt, lang.OpGe} {
 		rev := lookup(t, op, types.IntType, types.FloatType)
-		if got, err := rev.Eval(t.Context(), int64(0), math.NaN()); err != nil || got != (op == "!=") {
+		if got, err := rev.Eval(t.Context(), int64(0), math.NaN()); err != nil || got != (op == lang.OpNe) {
 			t.Errorf("0 %s NaN got %v, %v", op, got, err)
 		}
 		e := lookup(t, op, types.FloatType, types.IntType)
-		if got, err := e.Eval(t.Context(), math.NaN(), int64(0)); err != nil || got != (op == "!=") {
+		if got, err := e.Eval(t.Context(), math.NaN(), int64(0)); err != nil || got != (op == lang.OpNe) {
 			t.Errorf("NaN %s 0 got %v, %v", op, got, err)
 		}
 	}

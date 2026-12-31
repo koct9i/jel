@@ -78,11 +78,11 @@ func (c *Checker) checkSlots(target types.Type, slots []types.Type) error {
 	case *types.MapType:
 		return checkParams([]types.Type{t.Key()}, slots, true)
 	case *types.OperatorType:
-		if n, ok := builtinArity(t.ID()); ok && n == 1 && len(slots) == 1 {
+		if t.Builtin() && t.Arity() == 1 && len(slots) == 1 {
 			return nil
 		}
 		if len(slots) == 2 {
-			op := c.registry.ops[t.ID()]
+			op := c.registry.ops[t]
 			if len(op.Rules) != 0 {
 				return nil
 			}
@@ -141,8 +141,8 @@ func (c *Checker) possibleCallbacks(reqs []CallConstraint, b Bindings) bool {
 				return false
 			}
 		case *types.OperatorType:
-			arity, builtin := builtinArity(f.ID())
-			if !builtin {
+			arity := f.Arity()
+			if !f.Builtin() {
 				arity = 2
 			}
 			if arity != n && len(c.registry.candidates(f, n)) == 0 {

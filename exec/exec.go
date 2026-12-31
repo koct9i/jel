@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -34,7 +35,7 @@ func (e *Executor) EvalRun(run *Run, args ...any) (any, error) {
 		return nil, fmt.Errorf("expected %d operands, got %d", e.arity, len(args))
 	}
 	if e.code != nil {
-		return e.code.Invoke(run, OperatorValue{ID: e.code.Op}, args...)
+		return e.code.Invoke(run, OperatorValue{Op: e.code.Op}, args...)
 	}
 	if err := run.Context.Err(); err != nil {
 		return nil, err
@@ -74,13 +75,16 @@ func binary(result types.Type, fn func(context.Context, any, any) (any, error)) 
 // Use @not, @and and @or for logical expressions. For [] and .() use
 // the collection type and the type of the per-item expression. Resolve
 // field selection separately with LookupField.
-func Lookup(op string, args ...types.Type) (*Executor, error) {
+func Lookup(op Op, args ...types.Type) (*Executor, error) {
 	return Registry{}.Lookup(op, args...)
 }
 
 // Lookup uses the registry for eager binary operations. Contextual, unary
 // and short-circuit expressions keep their own evaluation contracts.
-func (r Registry) Lookup(op string, args ...types.Type) (*Executor, error) {
+func (r Registry) Lookup(op Op, args ...types.Type) (*Executor, error) {
+	if r.ops == nil {
+		r = defaults
+	}
 	for _, t := range args {
 		if err := t.Check(); err != nil {
 			return nil, err
@@ -91,36 +95,36 @@ func (r Registry) Lookup(op string, args ...types.Type) (*Executor, error) {
 		return lookupUnary(op, args[0])
 	case 2:
 		switch op {
-		case "@and", "@or":
+		case lang.OpAnd, lang.OpOr:
 			return lookupLogical(op, args[0], args[1])
-		case "[]", ".()":
+		case lang.OpFilter, lang.OpProject:
 			return lookupTransform(op, args[0], args[1])
 		default:
-			k, err := r.Bind(op, args[0], args[1])
+			k, err := r.Resolve(op, args...)
 			if err != nil {
 				return nil, err
 			}
 			return &Executor{code: k, result: k.Result, arity: 2}, nil
 		}
 	default:
-		return nil, fmt.Errorf("unsupported %s with %d operands", op, len(args))
+		return nil, fmt.Errorf("unsupported %s with %d operands", operatorLabel(op), len(args))
 	}
 }
 
-func lookupUnary(op string, operand types.Type) (*Executor, error) {
+func lookupUnary(op Op, operand types.Type) (*Executor, error) {
 	item, array := arrayOperand(operand)
 	// Preserve the default element types for -[] and not [].
 	if array && item.Equal(types.NeverType) {
 		switch op {
-		case "-":
+		case OpSub:
 			item = types.IntType
-		case "@not":
+		case lang.OpNot:
 			item = types.BoolType
 		}
 	}
 	apply, ok := unaryOps[unarySignature{op, item.Kind()}]
 	if !ok {
-		return nil, fmt.Errorf("unsupported %s %s", op, operand)
+		return nil, fmt.Errorf("unsupported %s %s", operatorLabel(op), operand)
 	}
 	if array {
 		result := types.ArrayOf(item)

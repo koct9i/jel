@@ -4,23 +4,39 @@
 shared by expressions, planners and execution engines. It depends on
 [types](../types/README.md) and the Go standard library.
 
-`Operation` describes a stable identity, display name, source spelling,
-arity, precedence and evaluation convention. `Operations` returns a copy
-of the built-in definitions. Parsing and formatting use these definitions
-for precedence and operator-value recognition. `Builtin` resolves named
-functions such as `map`, while lexical scope can shadow those names.
+`lang.Op` aliases `*types.OperatorType`. Built-in variables such as `lang.OpAdd`
+point directly to their immutable definitions. Treat these variables as read-only.
+Each descriptor owns its name, source spelling, arity, precedence, evaluation
+convention and callable/builtin flags. `Operations()` returns a copy of the
+list of shared pointers. Parsing, checking and runtime values use these same
+descriptors.
 
 ```go
-op, ok := lang.LookupOperation(lang.OpAdd)
-fmt.Println(op.Name, op.Arity, ok) // Add 2 true
-fmt.Println(lang.OperatorType(lang.OpAdd)) // Operator<Add>
+op := lang.OpAdd
+fmt.Println(op.Name(), op.Arity()) // Add 2
+fmt.Println(op) // Operator<Add>
 ```
 
-`lang.OperatorType` supplies the language display name for a runtime operator
-descriptor. `lang.NamedOperator("Add")` resolves the name used in type syntax.
-`types.OperatorOf` retains an opaque identity. `types.OperatorNamed` lets a
-caller provide a display name without changing identity or assignability.
-The types package has no operation-name table or dependency on `lang`.
+`lang` maintains separate indexes for names in type syntax, source spellings
+and lexical builtin names. Name resolution belongs at text and JSON boundaries:
+`lang.NamedOperator("Add")`, `LookupSource("+")` and `Builtin("map")` recover
+the declared instances. Code that already has an operator reads its properties
+directly. Dispatch and pattern indexes use descriptor pointers.
+
+`types.NewOperator(types.OperatorDefinition{...})` creates a new declaration
+with syntax metadata. `types.OperatorOf(name)` declares a callable operator
+with unspecified arity. Aliases reuse the same descriptor. Two separately
+constructed operators remain distinct even when their names match. Custom
+operators appearing in serialized signatures resolve through the supplied type
+environment, preserving their declaration identity.
+
+Native intrinsic entries use `op.Name()`, for example `$intr("Add")(1, 2)`.
+Argument and result types distinguish overloads. JSON operator tags describe
+syntax; the codec owns special tags such as `@and`, `@or` and `@not`.
+
+Evaluation conventions are `types.Eager`, `types.ShortCircuit`,
+`types.Contextual` and `types.Annotation`. The types package has no built-in
+operator table or dependency on `lang`.
 
 | Contract | Responsibility |
 | --- | --- |

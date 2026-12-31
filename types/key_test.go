@@ -8,6 +8,7 @@ import (
 
 func TestTypeKeyEquality(t *testing.T) {
 	nominal := types.Nominal("Host", types.StringType)
+	operator := types.OperatorOf("Add")
 	all := []types.Type{
 		types.AnyType, types.NeverType, types.NullType, types.UnitType,
 		types.BoolType, types.IntType, types.FloatType, types.DecimalType,
@@ -30,9 +31,11 @@ func TestTypeKeyEquality(t *testing.T) {
 		types.Signature([]types.Type{types.UnitType}, types.IntType),
 		types.Signature([]types.Type{types.TupleOf(types.IntType, types.IntType)}, types.IntType),
 		types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
-		types.OperatorOf("+"), types.OperatorNamed("+", "Add"), types.OperatorNamed("-", "Add"),
-		types.PartialOf(types.OperatorOf("+"), types.BlankType, types.IntType),
-		types.PartialOf(types.OperatorOf("+"), types.IntType, types.BlankType),
+		operator, operator, types.OperatorOf("Add"),
+		types.NewOperator(types.OperatorDefinition{Name: "OtherAdd", Source: "plus", Arity: 3, Precedence: 9, Evaluation: types.Contextual}),
+		types.PartialOf(operator, types.BlankType, types.IntType),
+		types.PartialOf(operator, types.IntType, types.BlankType),
+		types.ArrayOf(operator), types.ArrayOf(types.OperatorOf("Add")),
 		types.UnionOf(types.IntType, types.StringType),
 		types.UnionOf(types.StringType, types.IntType),
 		types.IntersectionOf(types.IntType, types.StringType),

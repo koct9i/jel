@@ -82,7 +82,7 @@ func match[E Expression](p Pattern, tree Tree[E], e E, m *Match[E], root bool) b
 	if p.Form != "" && (k == nil || k.Form != p.Form) {
 		return false
 	}
-	if p.Op != "" && (k == nil || !lang.OperatorType(p.Op).Equal(k.Callable)) {
+	if p.Op != nil && (k == nil || !p.Op.Equal(k.Callable)) {
 		return false
 	}
 	if p.Callable.Defined() && (k == nil || !p.Callable.Match(k.Callable, m.Bindings)) {

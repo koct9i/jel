@@ -62,9 +62,9 @@ func (tree) Simplify(e *expression, children []*expression) *expression {
 func leaf(n int64) *expression {
 	return &expression{typ: types.IntType, value: n, node: plan.Node[*expression]{Metrics: exec.Metrics{Work: 1}}}
 }
-func binary(t *testing.T, c lang.Resolver, op string, left, right *expression) *expression {
+func binary(t *testing.T, c lang.Resolver, op lang.Op, left, right *expression) *expression {
 	t.Helper()
-	k, err := c.Bind(op, left.Type(), right.Type())
+	k, err := c.Resolve(op, left.Type(), right.Type())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func evaluate(t *testing.T, e *expression) any {
 	for i, child := range e.node.Children {
 		args[i] = evaluate(t, child)
 	}
-	got, err := e.node.Code.Invoke(&exec.Run{Context: context.Background()}, exec.OperatorValue{ID: e.node.Code.Op}, args...)
+	got, err := e.node.Code.Invoke(&exec.Run{Context: context.Background()}, exec.OperatorValue{Op: e.node.Code.Op}, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +90,11 @@ func evaluate(t *testing.T, e *expression) any {
 func TestOverlappingRulesAndIndependentAdapter(t *testing.T) {
 	checker := exec.Registry{}.Checker()
 	a, b, c := leaf(4), leaf(2), leaf(3)
-	product := binary(t, checker, "*", a, b)
-	root := binary(t, checker, "+", product, c)
+	product := binary(t, checker, lang.OpMul, a, b)
+	root := binary(t, checker, lang.OpAdd, product, c)
 	emitted := 0
-	times := plan.Pattern{Op: "*", Args: []plan.Pattern{{}, {}}}
-	fused := plan.Rule[*expression]{Name: "multiply-add", Pattern: plan.Pattern{Op: "+", Args: []plan.Pattern{times, {}}},
+	times := plan.Pattern{Op: lang.OpMul, Args: []plan.Pattern{{}, {}}}
+	fused := plan.Rule[*expression]{Name: "multiply-add", Pattern: plan.Pattern{Op: lang.OpAdd, Args: []plan.Pattern{times, {}}},
 		Kernel: func(m plan.Match[*expression]) (lang.Kernel, error) {
 			emitted++
 			return lang.Kernel{Name: "test.muladd"}, nil
@@ -131,7 +131,7 @@ func TestSimplificationKeepsBorrowedChildren(t *testing.T) {
 	checker := exec.Registry{}.Checker()
 	value := leaf(2)
 	group := &expression{typ: types.IntType, node: plan.Node[*expression]{Children: []*expression{value}}}
-	root := binary(t, checker, "+", group, leaf(3))
+	root := binary(t, checker, lang.OpAdd, group, leaf(3))
 	out, _, err := (plan.Planner[*expression]{Tree: tree{}, CodeSource: checker}).Rewrite(root)
 	if err != nil || evaluate(t, out) != int64(5) {
 		t.Fatal(out, err)
@@ -165,9 +165,9 @@ func TestPlanningBindingsStayLocal(t *testing.T) {
 
 func TestSelectedBuilderErrorsAndCustomEmission(t *testing.T) {
 	checker := exec.Registry{}.Checker()
-	root := binary(t, checker, "+", leaf(1), leaf(2))
+	root := binary(t, checker, lang.OpAdd, leaf(1), leaf(2))
 	failure := errors.New("cannot prepare")
-	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: "+"}, Kernel: func(plan.Match[*expression]) (lang.Kernel, error) { return lang.Kernel{}, failure }}
+	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[*expression]) (lang.Kernel, error) { return lang.Kernel{}, failure }}
 	adapter := tree{kernels: map[string]exec.CallFunc{"test.three": func(*exec.Run, any, []any) (any, error) { return int64(3), nil }}}
 	planner := plan.Planner[*expression]{Tree: adapter, CodeSource: checker, Rules: []plan.Rule[*expression]{rule}}
 	if _, _, err := planner.Rewrite(root); !errors.Is(err, failure) {
@@ -194,7 +194,7 @@ func (localCodeSource) Fusion(string, ...*lang.Code) *lang.Fusion { return nil }
 
 func TestPlannerAcceptsCodeSourceWithoutResolver(t *testing.T) {
 	checker := exec.Registry{}.Checker()
-	root := binary(t, checker, "+", leaf(1), leaf(2))
+	root := binary(t, checker, lang.OpAdd, leaf(1), leaf(2))
 	out, _, err := (plan.Planner[*expression]{Tree: tree{}, CodeSource: localCodeSource{}}).Rewrite(root)
 	if err != nil || evaluate(t, out) != int64(3) {
 		t.Fatal(out, err)

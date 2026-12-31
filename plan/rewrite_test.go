@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/types"
@@ -38,7 +37,7 @@ func TestRewriteFusion(t *testing.T) {
 		t.Fatalf("expected fused call, got %T", p.Root())
 	}
 	k := plan.Code()
-	if k.Form != "array.compare" || len(k.Children) != 2 || k.Children[0].Op != ">" || k.Children[1].Op != "*" || len(k.Args) != 3 {
+	if k.Form != "array.compare" || len(k.Children) != 2 || k.Children[0].Op != lang.OpGt || k.Children[1].Op != lang.OpMul || len(k.Args) != 3 {
 		t.Fatal(k)
 	}
 	if !plan.Type().Equal(types.ArrayOf(types.BoolType)) || plan.Origin() != source.Origin() ||
@@ -177,15 +176,15 @@ func TestRewriteTreeCover(t *testing.T) {
 	// larger cover still matches the checked tree and pays only for leaves.
 	x := exec.Var("X")
 	leaf := plan.Pattern{Type: x}
-	mul := plan.Pattern{Op: "*", Form: "native", Type: x, Args: []plan.Pattern{leaf, leaf}}
-	fused := plan.Pattern{Op: "+", Type: x, Args: []plan.Pattern{mul, leaf}}
+	mul := plan.Pattern{Op: lang.OpMul, Form: "native", Type: x, Args: []plan.Pattern{leaf, leaf}}
+	fused := plan.Pattern{Op: lang.OpAdd, Type: x, Args: []plan.Pattern{mul, leaf}}
 	calls := 0
 	checker := (exec.Registry{}).Checker()
-	add, err := checker.Bind(exec.OpAdd, types.IntType, types.IntType)
+	add, err := checker.Resolve(exec.OpAdd, types.IntType, types.IntType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	multiply, err := checker.Bind(exec.OpMul, types.IntType, types.IntType)
+	multiply, err := checker.Resolve(exec.OpMul, types.IntType, types.IntType)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +205,7 @@ func TestRewriteTreeCover(t *testing.T) {
 			}
 			return add.Eval(run, v, args[2])
 		}}},
-		exec.Intrinsic{Name: "test.times.v1", Function: multiply.View(lang.OperatorValue{ID: exec.OpMul}, types.Signature(multiply.Args, multiply.Result))},
+		exec.Intrinsic{Name: "test.times.v1", Function: multiply.View(lang.OperatorValue{Op: exec.OpMul}, types.Signature(multiply.Args, multiply.Result))},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +246,7 @@ func TestRewriteTreeCover(t *testing.T) {
 
 func TestRewriteErrorsAndBoundaries(t *testing.T) {
 	fail := errors.New("build failed")
-	rule := plan.Rule[expr.Expr]{Name: "custom", Pattern: plan.Pattern{Op: "+"}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) { return lang.Kernel{}, fail }}
+	rule := plan.Rule[expr.Expr]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) { return lang.Kernel{}, fail }}
 	for _, rules := range [][]plan.Rule[expr.Expr]{{rule, rule}, {{Name: "invalid", Kernel: rule.Kernel, Pattern: plan.Pattern{Type: exec.Var("")}}}} {
 		if _, err := (plan.Compiler{Rewrites: rules, Operations: exec.Registry{}}).Compile(parse(t, "1"), types.NeverType, nil); err == nil {
 			t.Fatal(rules)
@@ -271,7 +270,7 @@ func TestRewriteErrorsAndBoundaries(t *testing.T) {
 func TestRewritePartialIdentity(t *testing.T) {
 	x := exec.Var("X")
 	matched := 0
-	code, err := (exec.Registry{}).Checker().Resolve(types.PartialOf(lang.OperatorType(exec.OpAdd), types.BlankType, types.IntType), types.IntType)
+	code, err := (exec.Registry{}).Checker().Resolve(types.PartialOf(exec.OpAdd, types.BlankType, types.IntType), types.IntType)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,12 +279,12 @@ func TestRewritePartialIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{
-		{Name: "add", Pattern: plan.Pattern{Op: "+"}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
+		{Name: "add", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
 			t.Fatal("a partial is a distinct callable")
 			return lang.Kernel{}, nil
 		}},
 		{Name: "addPartial", Pattern: plan.Pattern{
-			Callable: exec.Partial(exec.OperatorPattern("+"), exec.Blank(), x),
+			Callable: exec.Partial(exec.OperatorPattern(lang.OpAdd), exec.Blank(), x),
 			Type:     x, Args: []plan.Pattern{{Type: x}},
 		}, Kernel: func(m plan.Match[expr.Expr]) (lang.Kernel, error) {
 			matched++

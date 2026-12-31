@@ -30,7 +30,7 @@ The implementation uses Go 1.27 and separates syntax, runtime types, storage and
 | [`expr`](expr/README.md) | Source and JSON syntax, node structure, annotations, traversal and copying |
 | [`jel.go`](jel.go) | Command-line evaluation of a program supplied as arguments |
 
-`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. Operation names, arities, precedence and evaluation conventions belong to `lang`. Runtime operator descriptors in `types` retain opaque identities and optional display names. `exec` implements the execution contracts using types and storage. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete engine. The CLI supplies `exec.Registry{}` for built-in execution.
+`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. `types.OperatorType` owns immutable operator declaration and syntax metadata: name, source spelling, arity, precedence, evaluation convention and callable/builtin flags. `lang` declares built-in descriptor instances and holds separate indexes by name, source spelling and lexical builtin name. `lang.Op` aliases `*types.OperatorType`; built-in variables, AST operations, checked code and execution APIs carry these pointers directly. Every index references the same declared pointer; type checking, syntax and reflection share it. Text and JSON codecs resolve names, source spellings and syntax tags at their boundaries. Operator equality follows descriptor identity; aliases reuse pointers. Type keys preserve that declaration identity. `exec` implements the execution contracts using types and storage. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete engine. The CLI supplies `exec.Registry{}` for built-in execution.
 
 | Stage | Input | Result |
 | --- | --- | --- |
@@ -177,8 +177,9 @@ checking a literal signature key refines a lookup to its exact function type.
 
 `lang.IntrinsicSource` exposes the Map without coupling the compiler to an
 engine or storage implementation. `exec.Registry.Intrinsics` supplies the
-native overloads. Their names are `jel.<Operation>.native.v1` for declared
-language operations and `host.<operation-id>.native.v1` for host operations.
+native overloads. Their names are the operator names, directly from `op.Name()`, for both language
+and host operations. For example, the native addition overloads are keyed by
+`Add` and their full function signatures.
 `WithIntrinsics` snapshots additional concrete entries, including bound
 parameterized kernels. Entries retain implementations in memory; serialized
 code retains only their names and type expressions.
@@ -526,13 +527,13 @@ The excerpts below show the resolution mechanisms. Physical specializations such
 
 ### 6.1 Go representation and rule declarations
 
-Keep the runtime operator value small. The operation table owns the overloads and rules. The value carries just the stable identity used to recover its singleton type in the current environment.
+Keep the runtime operator value small. The operation table owns the overloads and rules. The value carries an `Op` pointer directly to its immutable operator descriptor. Registry and pattern indexes use descriptor pointers directly. Aliases reuse the same declaration; matching names do not merge separate declarations.
 
 ```go
-type OperatorValue struct{ ID Op }
+type OperatorValue struct{ Op Op }
 
-func (v OperatorValue) Type() *Type {
-    return OperatorType(v.ID) // canonical Operator<Op> descriptor
+func (v OperatorValue) Type() types.Type {
+    return v.Op // shared Operator<Op> descriptor
 }
 ```
 
@@ -586,7 +587,7 @@ A wildcard accepts a type. A blank marks a position waiting for a value. Jel's t
 
 ### 6.2 Structural matching
 
-A type exposes its constructor, identity and ordered children through a small internal view. For an operator, the identity includes the operation ID. For nominal types it includes the declared identity. A partial exposes its target first, then its slots in source order.
+A type exposes its constructor, identity and ordered children through a small internal view. An operator uses its declaration identity, independently of its name and source spelling. For nominal types it includes the declared identity. A partial exposes its target first, then its slots in source order.
 
 ```go
 type Bindings map[VarID]*Type

@@ -32,7 +32,7 @@ type Pattern struct {
 }
 
 func Exact(t types.Type) Pattern     { return Pattern{kind: exact, typ: t} }
-func OperatorPattern(id Op) Pattern  { return Exact(OperatorType(id)) }
+func OperatorPattern(op Op) Pattern  { return Exact(op) }
 func Var(name string) Pattern        { return Pattern{kind: variable, name: name} }
 func Any() Pattern                   { return Pattern{kind: wildcard} }
 func Blank() Pattern                 { return Pattern{kind: blank} }
@@ -92,16 +92,16 @@ func (p Pattern) Check() error {
 	return nil
 }
 
-// Head returns the constructor and, for an operator, its identity.
+// Head returns the constructor and, for an operator, its descriptor.
 // An empty kind means the pattern has no fixed constructor.
-func (p Pattern) Head() (types.Kind, string) {
+func (p Pattern) Head() (types.Kind, Op) {
 	if p.kind == exact {
 		if op, ok := p.typ.(*types.OperatorType); ok {
-			return types.KindOperator, op.ID()
+			return types.KindOperator, op
 		}
-		return p.typ.Kind(), ""
+		return p.typ.Kind(), nil
 	}
-	return p.head, ""
+	return p.head, nil
 }
 
 // Match extends a candidate's bindings. Discard the bindings on failure.

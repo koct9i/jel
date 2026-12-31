@@ -30,7 +30,7 @@ type (
 	Intrinsic     = lang.Intrinsic
 )
 
-const (
+var (
 	OpAdd       = lang.OpAdd
 	OpSub       = lang.OpSub
 	OpMul       = lang.OpMul
@@ -50,9 +50,12 @@ const (
 	OpTypeOf    = lang.OpTypeOf
 	OpDescribe  = lang.OpDescribe
 	OpSignature = lang.OpSignature
-	Unknown     = lang.Unknown
-	Proven      = lang.Proven
-	Disproven   = lang.Disproven
+)
+
+const (
+	Unknown   = lang.Unknown
+	Proven    = lang.Proven
+	Disproven = lang.Disproven
 )
 
 // BinaryE adapts a fallible native function. Go checks that the function
@@ -110,7 +113,7 @@ func Scale[T, S any](t types.Native[T], s types.Native[S], fn func(T, S) T) []Ov
 }
 
 func Exact(t types.Type) Pattern                       { return lang.Exact(t) }
-func OperatorPattern(id Op) Pattern                    { return lang.OperatorPattern(id) }
+func OperatorPattern(op Op) Pattern                    { return lang.OperatorPattern(op) }
 func Var(name string) Pattern                          { return lang.Var(name) }
 func Any() Pattern                                     { return lang.Any() }
 func Blank() Pattern                                   { return lang.Blank() }
@@ -124,4 +127,11 @@ func Partial(target Pattern, slots ...Pattern) Pattern { return lang.Partial(tar
 func Read(ctx context.Context, v Value) (Value, error) { return lang.Read(ctx, v) }
 func ItemType(t types.Type) (types.Type, bool)         { return lang.ItemType(t) }
 func Builtin(name string) (OperatorValue, bool)        { return lang.Builtin(name) }
-func builtinArity(id Op) (int, bool)                   { return lang.BuiltinArity(id) }
+
+// Diagnostics prefer a source spelling when the operator has one.
+func operatorLabel(op Op) string {
+	if op.Source() != "" {
+		return op.Source()
+	}
+	return op.Name()
+}

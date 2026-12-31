@@ -108,9 +108,8 @@ function descriptors can be keys even though Array and function values cannot.
 `types.KeyID(t)` returns an opaque process-local identity key for a checked
 descriptor. Two keys are equal exactly when the descriptors are `Equal`.
 Ordered arguments retain order, Record fields are compared by label, and union
-and intersection member order is insignificant. Operator display names do not
-affect identity. Nominal declarations remain distinct even when their names and
-representations match. Key IDs are internal indexes, not a serialization format;
+and intersection member order is insignificant. Operator and nominal declarations remain distinct even when their names
+and representations match. Aliases reuse the same descriptor. Key IDs are internal indexes, not a serialization format;
 serialized type expressions resolve declarations through the supplied resolver.
 
 ## Callable descriptors
@@ -119,11 +118,23 @@ Use `Function<K, Option<V>>` for a function that can return no value
 for a key. A `Map<K, V>` has the same lookup result and also supports
 enumerating its entries.
 
-`OperatorOf(id)` stores an opaque operation identity and uses it as the
-display name. `OperatorNamed(id, name)` accepts a separate display name.
-Equality and assignment compare identities. Language names are resolved by
-[`lang.OperatorType`](../lang/README.md) and `lang.NamedOperator`, which retain
-the `Operator<Add>` spelling for the addition identity.
+`OperatorType` owns immutable declaration identity and syntax metadata.
+`NewOperator(OperatorDefinition{...})` copies the definition into a fresh
+declaration. Methods expose `Name()`, `Source()`, `Arity()`, `Precedence()`,
+`Evaluation()`, `Callable()` and `Builtin()`. `OperatorOf(name)` declares a
+callable operator with unspecified arity (`-1`) and no source spelling.
+
+Operator equality follows descriptor identity. Aliases must reuse a descriptor;
+constructing another descriptor with the same name creates a different operator.
+Type keys preserve this distinction, including inside function signatures and
+partial types. Names identify intrinsic entries and resolve type references;
+source spellings belong to syntax. There is no separate string operator ID.
+
+The evaluation conventions are `Eager`, `ShortCircuit`, `Contextual` and
+`Annotation`. Builtin definitions require eager callable semantics and a
+source name. [The lang package](../lang/README.md) declares the built-in
+instances and indexes their names, source spellings and lexical builtin names.
+
 `PartialOf(target, slots...)` preserves the target descriptor and the
 location and type of each capture. Use `BlankType` for a missing argument.
 A blank is invalid as a standalone schema.

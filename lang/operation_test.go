@@ -7,56 +7,81 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-func TestOperatorNamesAndOpaqueIdentity(t *testing.T) {
+func TestOperatorNamesAndDeclarationIdentity(t *testing.T) {
 	named, err := lang.NamedOperator("Add")
-	raw := types.OperatorOf("+")
-	if err != nil || named != lang.OperatorType(lang.OpAdd) || named.String() != "Operator<Add>" || raw.Name() != "+" || !named.Equal(raw) || !raw.AssignableTo(named) {
-		t.Fatal(named, raw, err)
+	if err != nil || named != lang.OpAdd || named.String() != "Operator<Add>" {
+		t.Fatal(named, err)
+	}
+	other := types.OperatorOf(lang.OpAdd.Name())
+	if named.Equal(other) || other.AssignableTo(named) {
+		t.Fatal("the same name created an alias of a declaration")
 	}
 	if _, err := lang.NamedOperator("And"); err == nil {
-		t.Fatal("a short-circuit form became a callable value")
+		t.Fatal("a short-circuit form became callable")
 	}
 	if typ, err := lang.NamedOperator("Custom"); err == nil || typ != types.InvalidType {
 		t.Fatal(typ, err)
-	}
-	custom := lang.OperatorType("application.Custom")
-	if custom.ID() != "application.Custom" || custom.Name() != "application.Custom" {
-		t.Fatal(custom)
 	}
 }
 
 func TestOperationMetadataAndOwnership(t *testing.T) {
 	operations := lang.Operations()
-	identities, names, sources := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	seen := map[lang.Op]bool{}
+	names, sources := map[string]bool{}, map[string]bool{}
 	for _, op := range operations {
-		if identities[op.ID] || names[op.Name] || sources[op.Source] {
+		if err := op.Check(); err != nil {
+			t.Fatal(op, err)
+		}
+		if seen[op] || names[op.Name()] || sources[op.Source()] {
 			t.Fatal("duplicate definition", op)
 		}
-		identities[op.ID], names[op.Name], sources[op.Source] = true, true, true
-		if op.Builtin && (!op.Callable || op.Evaluation != lang.Eager) {
+		seen[op], names[op.Name()], sources[op.Source()] = true, true, true
+		if found, ok := lang.LookupSource(op.Source()); !ok || found != op {
+			t.Fatal("source index lost the declaration", op)
+		}
+		if op.Callable() {
+			if named, err := lang.NamedOperator(op.Name()); err != nil || named != op {
+				t.Fatal(named, err)
+			}
+		}
+		if op.Builtin() {
+			if !op.Callable() || op.Evaluation() != types.Eager {
+				t.Fatal(op)
+			}
+			if value, ok := lang.Builtin(op.Source()); !ok || value.Type() != op || value.Op != op {
+				t.Fatal("builtin index lost the declaration", op)
+			}
+		}
+		if lang.Precedence(op.Source()) != op.Precedence() {
 			t.Fatal(op)
 		}
 	}
-	operations[0].Name = "changed"
-	if op, ok := lang.LookupOperation(lang.OpAdd); !ok || op.Name != "Add" {
-		t.Fatal(op, ok)
+	operations[0] = types.OperatorOf("Changed")
+	if lang.OpAdd.Name() != "Add" {
+		t.Fatal("the declaration list shares its backing slice")
 	}
-	if op, ok := lang.LookupOperation(lang.OpAnd); !ok || op.Evaluation != lang.ShortCircuit || op.Callable || lang.Precedence(op.Source) != 4 {
-		t.Fatal(op)
+	if lang.OpAnd.Evaluation() != types.ShortCircuit || lang.OpAnd.Callable() || lang.OpFilter.Evaluation() != types.Contextual {
+		t.Fatal("incorrect evaluation metadata")
 	}
-	if op, ok := lang.LookupOperation(lang.OpFilter); !ok || op.Evaluation != lang.Contextual {
-		t.Fatal(op)
+	if !lang.StrictOperator(lang.OpSub) || lang.StrictOperator(lang.OpMapEach) || lang.StrictOperator(lang.OpAnd) || lang.StrictOperator(nil) {
+		t.Fatal("incorrect operator-value classification")
 	}
-	if !lang.StrictOperator(lang.OpSub) || lang.StrictOperator(lang.OpMapEach) || lang.StrictOperator(lang.OpAnd) || lang.StrictOperator("custom") {
-		t.Fatal("invalid operator value classification")
-	}
-	if n, ok := lang.BuiltinArity(lang.OpZipWith); !ok || n != 4 {
-		t.Fatal(n, ok)
+	if !lang.OpZipWith.Builtin() || lang.OpZipWith.Arity() != 4 {
+		t.Fatal(lang.OpZipWith)
 	}
 	if _, ok := lang.Builtin("Add"); ok {
-		t.Fatal("an operation identity became a lexical builtin")
+		t.Fatal("a type name became a lexical builtin")
 	}
-	if value, ok := lang.Builtin("map"); !ok || value.Type() != lang.OperatorType(lang.OpMapEach) {
-		t.Fatal(value, ok)
+}
+
+func TestUnknownOperatorLookups(t *testing.T) {
+	if op, ok := lang.LookupSource("missing"); ok || op != nil {
+		t.Fatal(op, ok)
+	}
+	if n := lang.Precedence("missing"); n != 0 {
+		t.Fatal(n)
+	}
+	if _, ok := lang.Builtin("missing"); ok {
+		t.Fatal("unknown lexical builtin")
 	}
 }

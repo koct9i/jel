@@ -1,6 +1,6 @@
 # Jel operation execution
 
-`github.com/koct9i/jel/exec` selects an operation from its name and
+`github.com/koct9i/jel/exec` selects an operation from its descriptor and
 [operand types](../types/README.md). The same executor can run concurrently
 on different values. Shared descriptors and interfaces live in
 [lang](../lang/README.md). Expressions and the [planner](../plan/README.md)
@@ -9,7 +9,7 @@ nodes or evaluation frames. Supply `exec.Registry{}` explicitly when creating
 an expression compiler.
 
 ```go
-scale, err := exec.Lookup("*", types.ArrayOf(types.IntType), types.IntType)
+scale, err := exec.Lookup(exec.OpMul, types.ArrayOf(types.IntType), types.IntType)
 if err != nil {
     return err
 }
@@ -20,6 +20,12 @@ if err != nil {
 }
 fmt.Println(result) // [20 30]
 ```
+
+`exec.Op` aliases `lang.Op`, a pointer to `types.OperatorType`. Operation tables
+use `map[exec.Op]exec.Operation`; `Resolve`, `Lookup` and operator patterns take
+descriptors. Registry and rule indexes use descriptor pointers directly. Aliases reuse the
+same descriptor; a different declaration with the same name is a different
+operator. Duplicate intrinsic name/signature keys are rejected.
 
 `Lookup` checks the schemas and binds an implementation. For example,
 unary and binary `-` differ by arity. The two operand types distinguish
@@ -38,8 +44,8 @@ input with `Type.Validate` at the application boundary. `Eval` accepts
 | Arithmetic, comparison, `@not` | `Lookup(op, operandTypes...)` | Operand values in source order |
 | `@and`, `@or` | `Lookup(op, types.BoolType, types.BoolType)` | Left value and either a right value or a deferred `func() (any, error)` |
 | Field | `LookupField(baseType, name)` | Record or collection of Records |
-| Filter | `Lookup("[]", baseType, types.BoolType)` | Collection and a predicate of type `func(any) (any, error)` returning a Bool |
-| Projection | `Lookup(".()", baseType, bodyType)` | Collection and a `func(any) (any, error)` returning a value of `bodyType` |
+| Filter | `Lookup(lang.OpFilter, baseType, types.BoolType)` | Collection and a predicate of type `func(any) (any, error)` returning a Bool |
+| Projection | `Lookup(lang.OpProject, baseType, bodyType)` | Collection and a `func(any) (any, error)` returning a value of `bodyType` |
 
 `ItemType` gives the schema of the callback argument. A filter retains the
 original items that pass its predicate. A projection replaces each item
@@ -64,7 +70,9 @@ k := e.Code()
 fmt.Println(k.Form, k.Child.Form, e.Type()) // map.left native Map<Host, Duration>
 ```
 
-`Registry.Bind` first looks for an exact pair of Jel types, then tries
+`Registry.Resolve` resolves any callable type and argument list in a fresh
+checker. Reuse `Registry.Checker()` for several resolutions that should share
+cached code. Binary resolution first looks for an exact pair of Jel types, then tries
 the operation's rules on the complete operands. Each rule can decline
 with `nil, nil`, return a code object or report a diagnostic. An error stops
 resolution. Multiple matches are an error.
@@ -119,7 +127,7 @@ use the same resolver.
 
 ```go
 checker := exec.Registry{}.Checker()
-mul := exec.OperatorValue{ID: exec.OpMul}
+mul := exec.OperatorValue{Op: exec.OpMul}
 double, err := checker.Partial(mul.Type(), types.BlankType, types.IntType)
 if err != nil {
     return err
@@ -192,8 +200,8 @@ the checked operation and its laws while session facts remain in the engine.
 
 `Registry.Intrinsics()` returns an immutable Map of concrete callable entries,
 keyed by `{name: String, signature: Type}`. Every native binary overload is
-included. `NativeIntrinsicName(op)` returns its implementation name, such as
-`jel.Add.native.v1`; the function descriptor distinguishes overloads. The
+included under `op.Name()`, such as `Add`; the function descriptor
+distinguishes overloads. The
 Map's value schema is `Any`, and each entry carries its exact function type.
 
 `registry.WithIntrinsics(entries...)` returns an independent registry extended
@@ -205,7 +213,7 @@ keys. A parameterized operation can be bound first and registered through
 Jel exposes this Map as `$intr`. `$require($intr, key)` performs strict lookup;
 `$intr(key)` and `$lookup($intr, key)` retain optional lookup. The checker
 refines literal signature keys to exact callable types. Source
-`$intr("jel.Add.native.v1")(1, 2)` selects the Int overload and expands into a
+`$intr("Add")(1, 2)` selects the Int overload and expands into a
 full lookup-and-call expression. A signature ascription resolves otherwise
 ambiguous result overloads. Argument values are evaluated only when the
 selected function is called.

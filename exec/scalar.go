@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -45,7 +46,7 @@ func builtinOperations() map[Op]Operation {
 		}
 		ops[op] = Operation{Overloads: overloads, Lift: LiftExact}
 	}
-	for id, op := range ops {
+	for operator, op := range ops {
 		for i := range op.Overloads {
 			o := &op.Overloads[i]
 			o.Laws.Pure = Proven
@@ -54,12 +55,12 @@ func builtinOperations() map[Op]Operation {
 			} else {
 				o.Laws.MayFail = Proven
 			}
-			switch id {
+			switch operator {
 			case OpAdd, OpMul, OpEq, OpNe:
 				o.Laws.Commutative = Proven
 			}
 			if o.Left == types.IntType && o.Right == types.IntType {
-				switch id {
+				switch operator {
 				case OpAdd:
 					o.Laws.Identity = int64(0)
 				case OpMul:
@@ -86,7 +87,7 @@ func comparison[T cmp.Ordered](op Op) func(T, T) bool {
 	case OpGe:
 		return func(a, b T) bool { return a >= b }
 	default:
-		panic("unknown comparison " + op)
+		panic("unknown comparison " + operatorLabel(op))
 	}
 }
 
@@ -161,12 +162,12 @@ func modInt(a, b int64) (int64, error) {
 }
 
 type unarySignature struct {
-	op   string
+	op   Op
 	kind types.Kind
 }
 
 var unaryOps = map[unarySignature]func(any) (any, error){
-	{"-", types.KindInt}: func(x any) (any, error) {
+	{OpSub, types.KindInt}: func(x any) (any, error) {
 		v, ok := x.(int64)
 		if !ok {
 			return nil, fmt.Errorf("expected Int, got %T", x)
@@ -176,14 +177,14 @@ var unaryOps = map[unarySignature]func(any) (any, error){
 		}
 		return -v, nil
 	},
-	{"-", types.KindFloat}: func(x any) (any, error) {
+	{OpSub, types.KindFloat}: func(x any) (any, error) {
 		v, ok := x.(float64)
 		if !ok {
 			return nil, fmt.Errorf("expected Float, got %T", x)
 		}
 		return checkedFloat(-v)
 	},
-	{"@not", types.KindBool}: func(x any) (any, error) {
+	{lang.OpNot, types.KindBool}: func(x any) (any, error) {
 		b, ok := x.(bool)
 		if !ok {
 			return nil, fmt.Errorf("expected Bool, got %T", x)

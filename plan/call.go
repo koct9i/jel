@@ -130,11 +130,11 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 			var hint []types.Type
 			if op, ok := target.(*types.OperatorType); ok {
 				switch {
-				case i == 1 && args[0].Kind() == types.KindArray && op.ID() == lang.OpMapEach:
+				case i == 1 && args[0].Kind() == types.KindArray && op == lang.OpMapEach:
 					hint = []types.Type{args[0].Element()}
-				case i == 1 && args[0].Kind() == types.KindArray && op.ID() == lang.OpReduce:
+				case i == 1 && args[0].Kind() == types.KindArray && op == lang.OpReduce:
 					hint = []types.Type{args[0].Element(), args[0].Element()}
-				case i == 3 && op.ID() == lang.OpZipWith && args[0].Kind() == types.KindMap && args[1].Kind() == types.KindMap:
+				case i == 3 && op == lang.OpZipWith && args[0].Kind() == types.KindMap && args[1].Kind() == types.KindMap:
 					hint = []types.Type{args[0].Value(), args[1].Value()}
 				}
 			}

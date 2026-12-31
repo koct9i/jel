@@ -16,7 +16,7 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-const intAddKey = `{"name":"jel.Add.native.v1","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}`
+const intAddKey = `{"name":"Add","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}`
 
 func intrinsicRootJSON(t *testing.T, p *plan.Program) []byte {
 	t.Helper()
@@ -36,16 +36,16 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 		source string
 		want   any
 	}{
-		{`$intr("jel.Add.native.v1")(1, 2)`, int64(3)},
-		{`$intr("jel.Add.native.v1")(1, 2.5)`, float64(3.5)},
-		{`$intr("jel.Eq.native.v1")("a", "a")`, true},
-		{`($intr("jel.Add.native.v1") : Function<(Int, Int), Int>)(1, 2)`, int64(3)},
-		{`$f := $intr("jel.Add.native.v1"); $f(1, 2)`, int64(3)},
-		{`$registry := $intr; $registry("jel.Add.native.v1")(1, 2)`, int64(3)},
-		{`$f := ($intr("jel.Add.native.v1") : Function<(Int, Int), Int>)(_, 2); $f(5)`, int64(7)},
-		{`$map([1, 2], ($intr("jel.Add.native.v1") : Function<(Int, Int), Int>)(_, 2))`, types.Array{int64(3), int64(4)}},
-		{`$map([1, 2], $intr("jel.Add.native.v1")(_, 2))`, types.Array{int64(3), int64(4)}},
-		{`$require := function($a: Any, $b: Any) { 999 }; $intr("jel.Add.native.v1")(1, 2)`, int64(3)},
+		{`$intr("Add")(1, 2)`, int64(3)},
+		{`$intr("Add")(1, 2.5)`, float64(3.5)},
+		{`$intr("Eq")("a", "a")`, true},
+		{`($intr("Add") : Function<(Int, Int), Int>)(1, 2)`, int64(3)},
+		{`$f := $intr("Add"); $f(1, 2)`, int64(3)},
+		{`$registry := $intr; $registry("Add")(1, 2)`, int64(3)},
+		{`$f := ($intr("Add") : Function<(Int, Int), Int>)(_, 2); $f(5)`, int64(7)},
+		{`$map([1, 2], ($intr("Add") : Function<(Int, Int), Int>)(_, 2))`, types.Array{int64(3), int64(4)}},
+		{`$map([1, 2], $intr("Add")(_, 2))`, types.Array{int64(3), int64(4)}},
+		{`$require := function($a: Any, $b: Any) { 999 }; $intr("Add")(1, 2)`, int64(3)},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
@@ -104,7 +104,7 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 		if !present || !value.(lang.FunctionValue).Type().Equal(signature) {
 			t.Fatal(value, present)
 		}
-		missing := strings.Replace(wire, "jel.Add.native.v1", "missing", 1)
+		missing := strings.Replace(wire, "Add", "missing", 1)
 		p, err = plan.Compile(decode(t, missing), types.NeverType, nil, exec.Registry{})
 		if err != nil {
 			t.Fatal(err)
@@ -118,7 +118,7 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 		}
 	}
 	for _, wire := range []string{
-		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, "jel.Add.native.v1", "missing", 1) + `]}`,
+		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, "Add", "missing", 1) + `]}`,
 		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, `},"Int"]`, `},"String"]`, 1) + `]}`,
 	} {
 		if _, err := plan.Compile(decode(t, wire), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
@@ -141,7 +141,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{`$intr("test.result.v1")(1)`, `$intr("jel.Add.native.v1")`} {
+	for _, source := range []string{`$intr("test.result.v1")(1)`, `$intr("Add")`} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, registry); err == nil || !strings.Contains(err.Error(), "ambiguous intrinsic") {
 			t.Fatal(source, err)
 		}
@@ -184,7 +184,7 @@ func TestIntrinsicArgumentsReadOnceInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, `$intr("jel.Add.native.v1")($left, $right)`), types.NeverType,
+	p, err := plan.Compile(parse(t, `$intr("Add")($left, $right)`), types.NeverType,
 		map[string]types.Type{"left": types.IntType, "right": types.IntType}, exec.Registry{})
 	if err != nil || len(reads) != 0 {
 		t.Fatal(err, reads)
@@ -237,12 +237,12 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 	if got, err := p.Eval(nil, types.Record{"value": int64(13)}); err != nil || got != int64(13) || !p.Type().Equal(id) {
 		t.Fatal(got, err, p.Type())
 	}
-	code, err := registry.Bind(exec.OpAdd, types.ArrayOf(types.FloatType), types.FloatType)
+	code, err := registry.Resolve(exec.OpAdd, types.ArrayOf(types.FloatType), types.FloatType)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry, err = registry.WithIntrinsics(exec.Intrinsic{Name: "test.broadcast.v1", Function: code.View(
-		exec.OperatorValue{ID: exec.OpAdd}, types.Signature(code.Args, code.Result))})
+		exec.OperatorValue{Op: exec.OpAdd}, types.Signature(code.Args, code.Result))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 }
 
 func TestIntrinsicShadowingAndErrors(t *testing.T) {
-	source := `$intr := function($name: String) { function($a: Int, $b: Int) { 77 } }; $intr("jel.Add.native.v1")(1, 2)`
+	source := `$intr := function($name: String) { function($a: Int, $b: Int) { 77 } }; $intr("Add")(1, 2)`
 	p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestIntrinsicShadowingAndErrors(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	for _, source := range []string{
-		`$intr("missing")(1, 2)`, `$intr("jel.Add.native.v1")(true, false)`,
+		`$intr("missing")(1, 2)`, `$intr("Add")(true, false)`,
 	} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
 			t.Fatal(source, err)
@@ -303,7 +303,7 @@ func TestIntrinsicFunctionSignatures(t *testing.T) {
 			},
 		}},
 		exec.Intrinsic{Name: "test.operator", Function: lang.FunctionValue{
-			Signature: types.Signature([]types.Type{lang.OperatorType(lang.OpAdd)}, types.IntType),
+			Signature: types.Signature([]types.Type{lang.OpAdd}, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return int64(7), nil },
 		}},
 		exec.Intrinsic{Name: "test.callback", Function: lang.FunctionValue{
@@ -389,5 +389,28 @@ func TestIntrinsicResolverValidatesFactory(t *testing.T) {
 	tree := decode(t, `{"$require":[{"$":"intr"},{"name":"test.invalidFactory.v1","signature":{"@type":{"->":["Int","Int"]}}}]}`)
 	if _, err := plan.Compile(tree, types.NeverType, nil, invalidFactoryRegistry{}); err == nil || !strings.Contains(err.Error(), "must return a Function") {
 		t.Fatal("accepted an invalid constructor from a resolver", err)
+	}
+}
+
+func TestNativeIntrinsicUsesOperatorName(t *testing.T) {
+	operator := types.NewOperator(types.OperatorDefinition{Name: "HostAdd", Source: "hostAdd", Arity: 2, Callable: true})
+	registry, err := exec.NewRegistry(map[exec.Op]exec.Operation{operator: {Overloads: []exec.Overload{
+		exec.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b }),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := plan.Compile(parse(t, `$intr("HostAdd")(2,3)`), types.NeverType, nil, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got, err := p.Eval(nil, nil); err != nil || got != int64(5) {
+			t.Fatal(got, err)
+		}
+		p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), types.NeverType, nil, registry)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

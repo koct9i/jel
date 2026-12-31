@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/koct9i/jel/lang"
 )
 
 // Format returns text whose parsed canonical tree equals t. Type values and a
@@ -61,7 +63,7 @@ func formatExpr(e Expr) (string, error) {
 	case *Blank:
 		return "_", nil
 	case *OperatorRef:
-		return "(" + n.Op + ")", nil
+		return "(" + n.Op.Source() + ")", nil
 	case *Ref:
 		if n.Builtin {
 			return "", fmt.Errorf("explicit builtin reference has no text spelling")
@@ -89,14 +91,14 @@ func formatExpr(e Expr) (string, error) {
 		return base + ".(" + body + ")", err
 	case *Unary:
 		x, err := formatExpr(n.Operand)
-		if n.Op == "@not" {
+		if n.Op == lang.OpNot {
 			return "(not (" + x + "))", err
 		}
 		return "(-(" + x + "))", err
 	case *Binary:
-		return formatInfix(n.Left, n.Op, n.Right)
+		return formatInfix(n.Left, n.Op.Source(), n.Right)
 	case *Logical:
-		return formatInfix(n.Left, strings.TrimPrefix(n.Op, "@"), n.Right)
+		return formatInfix(n.Left, n.Op.Source(), n.Right)
 	case *ArrayExpr:
 		items, err := formatList(n.Items)
 		return "[" + strings.Join(items, ", ") + "]", err

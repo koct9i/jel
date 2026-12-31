@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/store/memory"
@@ -28,13 +29,13 @@ func TestDuplicateSignatures(t *testing.T) {
 	a := exec.Binary(i, f, f, func(x int64, y float64) float64 { return float64(x) + y })
 	b := exec.Binary(i, f, i, func(int64, float64) int64 { return 0 })
 	for _, pair := range [][]exec.Overload{{a, b}, {a, a}} {
-		if _, err := exec.NewRegistry(map[string]exec.Operation{"+": {Overloads: pair}}); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		if _, err := exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: {Overloads: pair}}); err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatal(err)
 		}
 	}
 	a.Left = types.ArrayOf(types.IntType)
 	b.Left = types.ArrayOf(types.IntType)
-	if _, err := exec.NewRegistry(map[string]exec.Operation{"+": {Overloads: []exec.Overload{a, b}}}); err == nil {
+	if _, err := exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: {Overloads: []exec.Overload{a, b}}}); err == nil {
 		t.Fatal("accepted structurally identical input types")
 	}
 }
@@ -43,24 +44,24 @@ func TestNativeAndRegistrySnapshot(t *testing.T) {
 	id := types.IntNative.Nominal("ID")
 	offset := exec.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y })
 	ops := exec.Builtins()
-	add := ops["+"]
+	add := ops[lang.OpAdd]
 	add.Overloads = append(add.Overloads, offset)
-	add.Rules = []exec.Rule{func(*exec.Checker, string, types.Type, types.Type) (*exec.Code, error) {
+	add.Rules = []exec.Rule{func(*exec.Checker, exec.Op, types.Type, types.Type) (*exec.Code, error) {
 		return nil, errors.New("rule reached")
 	}}
-	ops["+"] = add
+	ops[lang.OpAdd] = add
 	reg := must(exec.NewRegistry(ops))
 	add.Overloads[len(add.Overloads)-1].Eval = nil
 	add.Rules[0] = nil
-	delete(ops, "+")
-	k := must(reg.Bind("+", id.Type(), types.IntType))
+	delete(ops, lang.OpAdd)
+	k := must(reg.Resolve(lang.OpAdd, id.Type(), types.IntType))
 	if k.Form != "native" || k.Result != id.Type() || must(k.Eval(&exec.Run{Context: t.Context()}, int64(2), int64(3))) != int64(5) {
 		t.Fatal(k)
 	}
-	if _, err := reg.Bind("+", types.Nominal("ID", types.IntType), types.IntType); err == nil || !strings.Contains(err.Error(), "rule reached") {
+	if _, err := reg.Resolve(lang.OpAdd, types.Nominal("ID", types.IntType), types.IntType); err == nil || !strings.Contains(err.Error(), "rule reached") {
 		t.Fatal(err)
 	}
-	if _, err := exec.Lookup("+", id.Type(), types.IntType); err == nil {
+	if _, err := exec.Lookup(lang.OpAdd, id.Type(), types.IntType); err == nil {
 		t.Fatal("host overload leaked to built-ins")
 	}
 }
@@ -77,7 +78,7 @@ func matrix(rows, cols int) types.Type {
 	return repeat(rows, repeat(cols, types.FloatType))
 }
 
-func matrixRule(_ *exec.Checker, op string, a, b types.Type) (*exec.Code, error) {
+func matrixRule(_ *exec.Checker, op exec.Op, a, b types.Type) (*exec.Code, error) {
 	if a.Kind() != types.KindTuple || b.Kind() != types.KindTuple {
 		return nil, nil
 	}
@@ -93,21 +94,21 @@ func matrixRule(_ *exec.Checker, op string, a, b types.Type) (*exec.Code, error)
 
 func TestRuleResolution(t *testing.T) {
 	registry := func(rules ...exec.Rule) exec.Registry {
-		return must(exec.NewRegistry(map[string]exec.Operation{"*": {Rules: rules, Lift: exec.LiftExact}}))
+		return must(exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpMul: {Rules: rules, Lift: exec.LiftExact}}))
 	}
 	reg := registry(matrixRule)
 	a, b, bad := matrix(3, 4), matrix(4, 5), matrix(6, 5)
 	host := types.Nominal("Host", types.StringType)
 	m := types.MapOf(host, a)
 	for _, left := range []types.Type{a, m} {
-		if _, err := reg.Bind("*", left, bad); err == nil || !strings.Contains(err.Error(), "inner dimensions 4 and 6") {
+		if _, err := reg.Resolve(lang.OpMul, left, bad); err == nil || !strings.Contains(err.Error(), "inner dimensions 4 and 6") {
 			t.Fatal(err)
 		}
 	}
-	if _, err := registry(matrixRule, matrixRule).Bind("*", a, b); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+	if _, err := registry(matrixRule, matrixRule).Resolve(lang.OpMul, a, b); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatal(err)
 	}
-	e := must(reg.Lookup("*", m, b))
+	e := must(reg.Lookup(lang.OpMul, m, b))
 	k := e.Code()
 	if k.Form != "map.left" || k.Child.Form != "matrix.mul" || !k.Result.Equal(types.MapOf(host, matrix(3, 5))) {
 		t.Fatal(k)
@@ -135,9 +136,9 @@ func TestMapScale(t *testing.T) {
 				x, y = y, x
 				form = "map.right"
 			}
-			e := lookup(t, "*", x.Type(), y.Type())
+			e := lookup(t, lang.OpMul, x.Type(), y.Type())
 			k := e.Code()
-			if k.Op != "*" || k.Form != form || k.Child.Form != "native" || !k.Result.Equal(m) || k.Result.Key() != host {
+			if k.Op != lang.OpMul || k.Form != form || k.Child.Form != "native" || !k.Result.Equal(m) || k.Result.Key() != host {
 				t.Fatal(k)
 			}
 			out := must(e.Eval(ctx, x, y)).(store.SizedMap[any, any])
@@ -152,14 +153,14 @@ func TestMapScale(t *testing.T) {
 			}
 		}
 	}
-	if _, err := exec.Lookup("/", types.IntType, types.DurationType); err == nil {
+	if _, err := exec.Lookup(lang.OpDiv, types.IntType, types.DurationType); err == nil {
 		t.Fatal("accepted reverse division")
 	}
-	e := lookup(t, "/", types.DurationType, types.IntType)
+	e := lookup(t, lang.OpDiv, types.DurationType, types.IntType)
 	if got := must(e.Eval(ctx, 5*time.Second, int64(2))); got != 2500*time.Millisecond {
 		t.Fatal(got)
 	}
-	if _, err := lookup(t, "*", types.DurationType, types.IntType).Eval(ctx, time.Duration(math.MaxInt64), int64(2)); err == nil {
+	if _, err := lookup(t, lang.OpMul, types.DurationType, types.IntType).Eval(ctx, time.Duration(math.MaxInt64), int64(2)); err == nil {
 		t.Fatal("duration overflow")
 	}
 }
@@ -169,7 +170,7 @@ func TestExactSupport(t *testing.T) {
 	host := types.Nominal("Host", types.StringType)
 	left := types.MapOf(host, types.IntType)
 	right := types.MapOf(host, types.FloatType)
-	e := lookup(t, "-", left, right)
+	e := lookup(t, lang.OpSub, left, right)
 	if k := e.Code(); k.Form != "map.zipExact" || k.Child.Left != types.IntType || k.Child.Right != types.FloatType || !e.Type().Equal(right) {
 		t.Fatal(k)
 	}
@@ -212,14 +213,14 @@ func TestExactSupport(t *testing.T) {
 		}
 	}
 	other := types.MapOf(types.Nominal("Host", types.StringType), types.FloatType)
-	if _, err := exec.Lookup("+", left, other); err == nil {
+	if _, err := exec.Lookup(lang.OpAdd, left, other); err == nil {
 		t.Fatal("aligned distinct nominal domains")
 	}
 	foreign := must(memory.NewMap[string, float64](other, nil))
-	if _, err := lookup(t, "+", right, types.IntType).Eval(ctx, foreign, int64(1)); err == nil {
+	if _, err := lookup(t, lang.OpAdd, right, types.IntType).Eval(ctx, foreign, int64(1)); err == nil {
 		t.Fatal("relabeled keys from a different nominal domain")
 	}
-	if _, err := exec.Lookup("+", types.MapOf(host, left), types.IntType); err == nil {
+	if _, err := exec.Lookup(lang.OpAdd, types.MapOf(host, left), types.IntType); err == nil {
 		t.Fatal("lifted two Map layers")
 	}
 }
@@ -234,7 +235,7 @@ func TestExactCompositeKeysAndTraversalOnly(t *testing.T) {
 		store.Collection[map[string]any, int64]
 	}{b}
 	for _, right := range []any{b, store.Wrap(stream)} {
-		e := lookup(t, "+", schema, schema)
+		e := lookup(t, lang.OpAdd, schema, schema)
 		got := must(e.Eval(t.Context(), a, right)).(store.Map[any, any])
 		v, ok := must(got.Lookup(t.Context(), types.Record{"t": now})).Get()
 		if !ok || v != int64(11) {
@@ -272,12 +273,12 @@ func TestLiftPolicyAndRulePrecedence(t *testing.T) {
 	i := types.IntNative
 	m := types.MapOf(types.StringType, i.Type())
 	op := exec.Operation{Overloads: []exec.Overload{exec.Binary(i, i, i, func(a, b int64) int64 { return a + b })}}
-	reg := must(exec.NewRegistry(map[string]exec.Operation{"+": op}))
-	if _, err := reg.Bind("+", m, i.Type()); err == nil {
+	reg := must(exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: op}))
+	if _, err := reg.Resolve(lang.OpAdd, m, i.Type()); err == nil {
 		t.Fatal("lifted without permission")
 	}
 	op.Lift = exec.LiftExact
-	op.Rules = []exec.Rule{func(_ *exec.Checker, op string, a, b types.Type) (*exec.Code, error) {
+	op.Rules = []exec.Rule{func(_ *exec.Checker, op exec.Op, a, b types.Type) (*exec.Code, error) {
 		if !a.Equal(m) {
 			return nil, nil
 		}
@@ -285,8 +286,8 @@ func TestLiftPolicyAndRulePrecedence(t *testing.T) {
 			Left: a, Right: b, Result: i.Type(), Eval: func(*exec.Run, any, any) (any, error) { return int64(12), nil },
 		}}, nil
 	}}
-	reg = must(exec.NewRegistry(map[string]exec.Operation{"+": op}))
-	k := must(reg.Bind("+", m, i.Type()))
+	reg = must(exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: op}))
+	k := must(reg.Resolve(lang.OpAdd, m, i.Type()))
 	if k.Form != "custom" || k.Child != nil || k.Result != i.Type() {
 		t.Fatal(k)
 	}
@@ -294,13 +295,52 @@ func TestLiftPolicyAndRulePrecedence(t *testing.T) {
 
 func TestFusionUsesPrivateEngineFacts(t *testing.T) {
 	c := exec.Registry{}.Checker()
-	inner := must(c.Bind("*", types.ArrayOf(types.IntType), types.IntType))
-	outer := must(c.Bind(">", inner.Result, types.IntType))
+	inner := must(c.Resolve(lang.OpMul, types.ArrayOf(types.IntType), types.IntType))
+	outer := must(c.Resolve(lang.OpGt, inner.Result, types.IntType))
 	if c.Fusion("array.compare", outer, inner) == nil {
 		t.Fatal("lost the generated traversal facts")
 	}
 	other := exec.Registry{}.Checker()
 	if other.Fusion("array.compare", outer, inner) != nil || c.Fusion("array.compare", outer.Clone(), inner.Clone()) != nil {
 		t.Fatal("accepted code without facts in this engine session")
+	}
+}
+
+func TestOperatorPointerDispatch(t *testing.T) {
+	declared := types.OperatorOf("DeclaredOffset")
+	alias := declared
+	overload := exec.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b })
+	reg := must(exec.NewRegistry(map[exec.Op]exec.Operation{declared: {Overloads: []exec.Overload{overload}, Lift: exec.LiftExact}}))
+	checker := reg.Checker()
+	code := must(checker.Resolve(alias, types.IntType, types.IntType))
+	if code.Op != declared || code.Callable != declared || code != must(checker.Resolve(declared, types.IntType, types.IntType)) {
+		t.Fatal("aliases did not reuse the registered pointer", code)
+	}
+	if got := must(code.Invoke(&exec.Run{Context: t.Context()}, exec.OperatorValue{Op: alias}, int64(2), int64(3))); got != int64(5) {
+		t.Fatal(got)
+	}
+	lifted := must(checker.Resolve(alias, types.ArrayOf(types.IntType), types.IntType))
+	if lifted.Op != declared || lifted.Child.Op != declared {
+		t.Fatal("lifted operation lost the declared pointer")
+	}
+	p := must(checker.Partial(alias, types.BlankType, types.IntType))
+	partial := must(checker.Resolve(p, types.IntType))
+	if partial.Op != declared || partial.Child.Op != declared {
+		t.Fatal("partial operation lost the declared pointer")
+	}
+	e := must(reg.Lookup(alias, types.IntType, types.IntType))
+	if got := must(e.Eval(t.Context(), int64(3), int64(4))); got != int64(7) {
+		t.Fatal(got)
+	}
+
+	other := types.OperatorOf(declared.Name())
+	if _, err := checker.Resolve(other, types.IntType, types.IntType); err == nil {
+		t.Fatal("same name resolved to another declaration")
+	}
+	if _, err := exec.NewRegistry(map[exec.Op]exec.Operation{declared: {Overloads: []exec.Overload{overload}}, other: {Overloads: []exec.Overload{overload}}}); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatal("accepted ambiguous intrinsic names", err)
+	}
+	if _, err := exec.NewRegistry(map[exec.Op]exec.Operation{nil: {}}); err == nil {
+		t.Fatal("accepted a nil operator")
 	}
 }

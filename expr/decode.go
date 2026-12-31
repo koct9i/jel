@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/koct9i/jel/lang"
 	"io"
 	"strconv"
 	"strings"
@@ -229,10 +230,11 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		return at(pos, &Unit{}), nil
 	case "@operator":
 		token, ok := payload.(string)
-		if !ok || !strictOperator(token) {
+		operator := sourceOperator(token)
+		if !ok || !lang.StrictOperator(operator) {
 			return nil, syntax(pos, "invalid operator reference")
 		}
-		return at(pos, &OperatorRef{Op: token}), nil
+		return at(pos, &OperatorRef{Op: operator}), nil
 	case "@blank":
 		if payload != nil {
 			return nil, syntax(pos, "expected null blank payload")
@@ -403,7 +405,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, err
 		}
 		if len(es) == 1 {
-			return at(pos, &Unary{Op: op, Operand: es[0]}), nil
+			return at(pos, &Unary{Op: jsonOperators[op], Operand: es[0]}), nil
 		}
 		pair := Pair[Expr]{es[0], es[1]}
 		switch op {
@@ -412,9 +414,9 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		case ".()":
 			return at(pos, &Projection{Base: es[0], Body: es[1]}), nil
 		case "@and", "@or":
-			return at(pos, &Logical{Op: op, Pair: pair}), nil
+			return at(pos, &Logical{Op: jsonOperators[op], Pair: pair}), nil
 		default:
-			return at(pos, &Binary{Op: op, Pair: pair}), nil
+			return at(pos, &Binary{Op: jsonOperators[op], Pair: pair}), nil
 		}
 	default:
 		if strings.HasPrefix(op, "$") && ValidIdentifier(op[1:]) {

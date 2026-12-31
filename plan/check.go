@@ -49,7 +49,7 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		}
 		return yes, nil
 	case *expr.OperatorRef:
-		return lang.OperatorType(n.Op), nil
+		return n.Op, nil
 	case expr.TypeExpr:
 		return types.TypeType, nil
 	case *expr.Ref:
@@ -104,7 +104,7 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, err
 		}
-		code, err := c.checker.Bind(n.Op, args.Left, args.Right)
+		code, err := c.checker.Resolve(n.Op, args.Left, args.Right)
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
@@ -135,15 +135,15 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		c.state(n).code.Parameters = []any{n.Name}
 		return result, nil
 	case *expr.Filter:
-		return c.checkBody(n, "[]", "filter", n.Base, n.Predicate)
+		return c.checkBody(n, lang.OpFilter, "filter", n.Base, n.Predicate)
 	case *expr.Projection:
-		return c.checkBody(n, ".()", "projection", n.Base, n.Body)
+		return c.checkBody(n, lang.OpProject, "projection", n.Base, n.Body)
 	}
 	return types.InvalidType, fmt.Errorf("%s: checking is not implemented for %T", e.Origin(), e)
 }
 
 // Deferred operands remain under the expression's evaluation convention.
-func (c *compilation) bindExecutor(e expr.Expr, impl lang.Executor, op, form string, args ...types.Type) types.Type {
+func (c *compilation) bindExecutor(e expr.Expr, impl lang.Executor, op lang.Op, form string, args ...types.Type) types.Type {
 	metrics := lang.Metrics{Work: 1}
 	if _, many := lang.ItemType(args[0]); many {
 		metrics.Allocations, metrics.Traversals = 1, 1
@@ -156,15 +156,15 @@ func (c *compilation) bindExecutor(e expr.Expr, impl lang.Executor, op, form str
 	return impl.Type()
 }
 
-func (c *compilation) bind(e expr.Expr, pos, op string, args ...types.Type) (types.Type, error) {
+func (c *compilation) bind(e expr.Expr, pos string, op lang.Op, args ...types.Type) (types.Type, error) {
 	impl, err := c.checker.Lookup(op, args...)
 	if err != nil {
 		return types.InvalidType, fmt.Errorf("%s: %w", pos, err)
 	}
-	return c.bindExecutor(e, impl, op, op, args...), nil
+	return c.bindExecutor(e, impl, op, op.Source(), args...), nil
 }
 
-func (c *compilation) checkBody(e expr.Expr, op, name string, base, body expr.Expr) (types.Type, error) {
+func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body expr.Expr) (types.Type, error) {
 	src, err := c.check(base)
 	if err != nil {
 		return types.InvalidType, err

@@ -33,16 +33,16 @@ func TestCodeCandidates(t *testing.T) {
 	rule.Implementations[0].Args[1] = exec.Any()
 	rule.Implementations[0].Build = nil
 	i := types.IntType
-	k := must(checker.Bind("test", i, i))
+	k := must(checker.Resolve(testOp, i, i))
 	all := checker.Candidates(k)
 	if len(all) != 2 || all[0] != k || k.Form != "base" || all[1].Form != "same" || all[0].Result != k.Result || checker.Baseline(k) != all[0] {
 		t.Fatal(all)
 	}
 	all[1] = nil
-	if checker.Candidates(all[0])[0] != k || must(checker.Bind("test", i, i)) != k {
+	if checker.Candidates(all[0])[0] != k || must(checker.Resolve(testOp, i, i)) != k {
 		t.Fatal("candidate cache was modified")
 	}
-	if other := must(checker.Bind("test", i, types.FloatType)); other.Form != "base" || len(checker.Candidates(other)) != 1 {
+	if other := must(checker.Resolve(testOp, i, types.FloatType)); other.Form != "base" || len(checker.Candidates(other)) != 1 {
 		t.Fatal(other)
 	}
 }

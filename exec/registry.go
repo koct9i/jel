@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -40,24 +41,25 @@ type Registry struct {
 // built-in higher-order rules with the supplied call rules.
 func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, error) {
 	table := make(map[Op]Operation, len(operations))
-	for _, op := range slices.Sorted(maps.Keys(operations)) {
+	for _, op := range sortedOperations(operations) {
 		operation := operations[op]
-		if op == "" || operation.Lift > LiftExact {
-			return Registry{}, fmt.Errorf("invalid operation %q or lift policy", op)
+		if op == nil || !op.Valid() || operation.Lift > LiftExact {
+			return Registry{}, fmt.Errorf("invalid operation %v or lift policy", op)
 		}
+
 		for i, o := range operation.Overloads {
 			if err := o.Check(); err != nil {
-				return Registry{}, fmt.Errorf("%s overload %d: %w", op, i, err)
+				return Registry{}, fmt.Errorf("%s overload %d: %w", operatorLabel(op), i, err)
 			}
 			for _, other := range operation.Overloads[:i] {
 				if o.Left.Equal(other.Left) && o.Right.Equal(other.Right) {
-					return Registry{}, fmt.Errorf("duplicate overload for %s %s %s", o.Left, op, o.Right)
+					return Registry{}, fmt.Errorf("duplicate overload for %s %s %s", o.Left, operatorLabel(op), o.Right)
 				}
 			}
 		}
 		for i, rule := range operation.Rules {
 			if rule == nil {
-				return Registry{}, fmt.Errorf("%s rule %d is nil", op, i)
+				return Registry{}, fmt.Errorf("%s rule %d is nil", operatorLabel(op), i)
 			}
 		}
 		operation.Overloads = slices.Clone(operation.Overloads)
@@ -126,12 +128,10 @@ func (r Registry) Checker() *Checker {
 	}
 }
 
-func (r Registry) Bind(op Op, left, right types.Type) (*Code, error) {
-	return r.Checker().Bind(op, left, right)
-}
-
-func (c *Checker) Bind(op Op, left, right types.Type) (*Code, error) {
-	return c.Resolve(lang.OperatorType(op), left, right)
+// Resolve checks an application in a fresh session. Reuse a Checker when
+// resolving several signatures that should share cached code.
+func (r Registry) Resolve(target types.Type, args ...types.Type) (*Code, error) {
+	return r.Checker().Resolve(target, args...)
 }
 
 // ResolveAs checks the required output even when the input signature was cached.
@@ -177,7 +177,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	}
 	if k == nil {
 		if op, ok := target.(*types.OperatorType); ok && len(args) == 2 {
-			return nil, fmt.Errorf("unsupported %s %s %s", args[0], op.ID(), args[1])
+			return nil, fmt.Errorf("unsupported %s %s %s", args[0], operatorLabel(op), args[1])
 		}
 		return nil, fmt.Errorf("unsupported call %s %v", target, args)
 	}
@@ -193,7 +193,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	k.Callable = target
 	k.Args = slices.Clone(args)
 	if op, ok := target.(*types.OperatorType); ok {
-		k.Op = op.ID()
+		k.Op = op
 	}
 	if k.Metrics == (Metrics{}) {
 		k.Metrics = Metrics{Work: 1}
@@ -216,9 +216,9 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 	}
 	op, isOp := target.(*types.OperatorType)
 	if isOp && len(args) == 2 {
-		for _, o := range c.registry.ops[op.ID()].Overloads {
+		for _, o := range c.registry.ops[op].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				k := &Code{Op: op.ID(), Overload: o, Kernel: lang.Kernel{Name: NativeIntrinsicName(op.ID())}, Form: "native"}
+				k := &Code{Op: op, Overload: o, Kernel: lang.Kernel{Name: op.Name()}, Form: "native"}
 				c.facts[k] = codeFacts{standard: c.registry.standard}
 				return k, nil, nil
 			}
@@ -234,14 +234,14 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 func (c *Checker) fallback(target types.Type, args []types.Type) (*Code, error) {
 	switch t := target.(type) {
 	case *types.OperatorType:
-		if _, builtin := builtinArity(t.ID()); builtin {
-			return c.builtin(t.ID(), args)
+		if t.Builtin() {
+			return c.builtin(t, args)
 		}
 		if len(args) != 2 {
 			return nil, fmt.Errorf("expected 2 arguments, got %d", len(args))
 		}
-		if c.lift && c.registry.ops[t.ID()].Lift == LiftExact {
-			return c.liftCode(t.ID(), args[0], args[1])
+		if c.lift && c.registry.ops[t].Lift == LiftExact {
+			return c.liftCode(t, args[0], args[1])
 		}
 		return nil, nil
 	case *types.FunctionType:
@@ -310,3 +310,20 @@ func (r Registry) NewChecker() lang.Checker { return r.Checker() }
 // These facts belong to the concrete engine and never enter shared code
 // descriptors or inspection copies. They establish fusion provenance.
 type codeFacts struct{ standard, lifted bool }
+
+func sortedOperations(operations map[Op]Operation) []Op {
+	ordered := slices.Collect(maps.Keys(operations))
+	slices.SortFunc(ordered, func(a, b Op) int {
+		if a == b {
+			return 0
+		}
+		if a == nil {
+			return -1
+		}
+		if b == nil {
+			return 1
+		}
+		return cmp.Compare(a.Name(), b.Name())
+	})
+	return ordered
+}

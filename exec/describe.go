@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -16,10 +15,10 @@ func lawValue(law Truth) Value {
 	return law == Proven
 }
 
-func (c *Checker) reflectCall(id Op, t types.Type) (*Code, error) {
+func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 	result := types.TypeType
 	var value Value
-	switch id {
+	switch operator {
 	case OpTypeOf:
 		value = t
 	case OpSignature:
@@ -27,7 +26,7 @@ func (c *Checker) reflectCall(id Op, t types.Type) (*Code, error) {
 		case *types.FunctionType:
 			value = f
 		case *types.OperatorType:
-			op := c.registry.ops[f.ID()]
+			op := c.registry.ops[f]
 			if len(op.Overloads) != 1 || len(op.Rules) != 0 || op.Lift != LiftNone || len(c.registry.candidates(t, 2)) != 0 {
 				return nil, fmt.Errorf("%s requires specialization", t)
 			}
@@ -39,11 +38,11 @@ func (c *Checker) reflectCall(id Op, t types.Type) (*Code, error) {
 	case OpDescribe:
 		result = descriptionType
 		registry := c.registry
-		return &Code{Form: id, Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
+		return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
 			return registry.describe(t, args[0]), nil
 		}}, nil
 	}
-	return &Code{Form: id, Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
+	return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
 }
 
 var descriptionType = types.RecordOf(map[string]types.Type{
@@ -61,17 +60,17 @@ func (r Registry) Describe(v interface{ Type() types.Type }) types.Record {
 }
 func (r Registry) describe(t types.Type, v Value) types.Record {
 	var sig, target Value
-	var id Op
+	var operator Op
 	var laws Laws
 	slots, overloads, rules := types.Array{}, types.Array{}, types.Array{}
 	switch f := t.(type) {
 	case *types.OperatorType:
-		id = f.ID()
+		operator = f
 	case *types.FunctionType:
 		sig = f
 		if fn, ok := v.(FunctionValue); ok {
 			if selected := fn.Code(); selected != nil {
-				id, laws = selected.Op, selected.Laws
+				operator, laws = selected.Op, selected.Laws
 			}
 		}
 	case *types.PartialType:
@@ -85,9 +84,9 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 		}
 	}
 	name := ""
-	if id != "" {
-		name = lang.OperatorType(id).Name()
-		op := r.ops[id]
+	if operator != nil {
+		name = operator.Name()
+		op := r.ops[operator]
 		for _, o := range op.Overloads {
 			overloads = append(overloads, types.Signature([]types.Type{o.Left, o.Right}, o.Result))
 		}
@@ -98,7 +97,7 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 			rules = append(rules, "array.exact", "map.exact")
 		}
 		for key, list := range r.rules {
-			if key.id == id {
+			if key.op == operator {
 				for _, rule := range list {
 					rules = append(rules, rule.Name)
 					for _, impl := range rule.Implementations {

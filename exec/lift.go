@@ -39,7 +39,7 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 	}
 	inner := *c
 	inner.lift = false
-	child, err := inner.Bind(op, a, b)
+	child, err := inner.Resolve(op, a, b)
 	if err != nil || child == nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 }
 
 func bindArray(k *Code, left, right bool) {
-	child, opID := k.Child, k.Op
+	child, operator := k.Child, k.Op
 	result := types.ArrayOf(child.Result)
 	k.Result = result
 	switch {
@@ -77,24 +77,24 @@ func bindArray(k *Code, left, right bool) {
 		k.Form = "array.zipExact"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
 			return zipArrays(run.Context, x, y, result, func(a, b any) (any, error) {
-				return child.Invoke(run, OperatorValue{ID: opID}, a, b)
+				return child.Invoke(run, OperatorValue{Op: operator}, a, b)
 			})
 		}
 	case left:
 		k.Form = "array.left"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, x, result, func(a any) (any, error) { return child.Invoke(run, OperatorValue{ID: opID}, a, y) })
+			return mapArray(run.Context, x, result, func(a any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, a, y) })
 		}
 	default:
 		k.Form = "array.right"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, y, result, func(b any) (any, error) { return child.Invoke(run, OperatorValue{ID: opID}, x, b) })
+			return mapArray(run.Context, y, result, func(b any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, x, b) })
 		}
 	}
 }
 
 func bindMap(k *Code, left, right bool) {
-	child, opID := k.Child, k.Op
+	child, operator := k.Child, k.Op
 	l, r := k.Left, k.Right
 	base := l
 	if !left {
@@ -115,7 +115,7 @@ func bindMap(k *Code, left, right bool) {
 				return nil, err
 			}
 			return memory.ZipExact(run.Context, a, b, result, func(v, w any) (any, error) {
-				return child.Invoke(run, OperatorValue{ID: opID}, v, w)
+				return child.Invoke(run, OperatorValue{Op: operator}, v, w)
 			})
 		}
 	case left:
@@ -126,7 +126,7 @@ func bindMap(k *Code, left, right bool) {
 				return nil, err
 			}
 			return transform(run.Context, src, result, func(item any) (any, bool, error) {
-				v, err := child.Invoke(run, OperatorValue{ID: opID}, item, y)
+				v, err := child.Invoke(run, OperatorValue{Op: operator}, item, y)
 				return v, true, err
 			})
 		}
@@ -138,7 +138,7 @@ func bindMap(k *Code, left, right bool) {
 				return nil, err
 			}
 			return transform(run.Context, src, result, func(item any) (any, bool, error) {
-				v, err := child.Invoke(run, OperatorValue{ID: opID}, x, item)
+				v, err := child.Invoke(run, OperatorValue{Op: operator}, x, item)
 				return v, true, err
 			})
 		}
@@ -183,11 +183,11 @@ func FuseArrayComparison(inner, outer *Code) CallFunc {
 			return nil, err
 		}
 		return mapArray(run.Context, args[0], outer.Result, func(x any) (any, error) {
-			v, err := a.Invoke(run, OperatorValue{ID: a.Op}, x, right)
+			v, err := a.Invoke(run, OperatorValue{Op: a.Op}, x, right)
 			if err != nil {
 				return nil, err
 			}
-			return b.Invoke(run, OperatorValue{ID: b.Op}, v, args[2])
+			return b.Invoke(run, OperatorValue{Op: b.Op}, v, args[2])
 		})
 	}
 }

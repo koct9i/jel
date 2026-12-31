@@ -91,7 +91,7 @@ func TestCompileErrors(t *testing.T) {
 		{`users[true].age.name`, nil, `Int has no field "name"`},
 		{`users[1 >= "x"]`, nil, "unsupported Int >= String"},
 		{`users[true and 1]`, nil, "requires Bool operands"},
-		{`users[not age]`, nil, "unsupported @not Int"},
+		{`users[not age]`, nil, "unsupported not Int"},
 		{`1[true]`, nil, "filter requires an Array"},
 		{`1.(name)`, nil, "projection requires an Array"},
 		{`map {}`, nil, "compilation is not implemented"},
@@ -261,7 +261,7 @@ func TestShortCircuit(t *testing.T) {
 }
 
 func TestConcurrentCompilationAndEvaluation(t *testing.T) {
-	trees := []*expr.Tree{parse(t, `$x >= $y`), parse(t, `$intr("jel.Ge.native.v1")($x, $y)`)}
+	trees := []*expr.Tree{parse(t, `$x >= $y`), parse(t, `$intr("Ge")($x, $y)`)}
 	var wg sync.WaitGroup
 	errors := make(chan error, 20)
 	for i := 0; i < 20; i++ {

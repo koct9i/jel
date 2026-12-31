@@ -4,16 +4,17 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 // A logical executor accepts a value or a func() (any, error) as its right
 // operand. Only read that operand when the left side is inconclusive.
-func lookupLogical(op string, left, right types.Type) (*Executor, error) {
+func lookupLogical(op Op, left, right types.Type) (*Executor, error) {
 	if !left.Equal(types.BoolType) || !right.Equal(types.BoolType) {
-		return nil, fmt.Errorf("%s requires Bool operands, got %s and %s", op, left, right)
+		return nil, fmt.Errorf("%s requires Bool operands, got %s and %s", operatorLabel(op), left, right)
 	}
-	stop := op == "@or"
+	stop := op == lang.OpOr
 	return &Executor{result: types.BoolType, arity: 2, run: func(ctx context.Context, args []any) (any, error) {
 		b, err := readBool(ctx, args[0])
 		if err != nil || b == stop {

@@ -1,5 +1,7 @@
 package expr
 
+import "github.com/koct9i/jel/lang"
+
 type Integer struct {
 	Info
 	N int64
@@ -54,7 +56,7 @@ type Ref struct {
 
 type Unary struct {
 	Info
-	Op      string
+	Op      lang.Op
 	Operand Expr
 }
 
@@ -62,13 +64,13 @@ type Unary struct {
 type Binary struct {
 	Info
 	Pair[Expr]
-	Op string
+	Op lang.Op
 }
 
 type Logical struct {
 	Info
 	Pair[Expr]
-	Op string // @and or @or
+	Op lang.Op // @and or @or
 }
 
 type Field struct {
@@ -122,7 +124,7 @@ type Block struct {
 // OperatorRef names a strict binary operation independently of its operands.
 type OperatorRef struct {
 	Info
-	Op string
+	Op lang.Op
 }
 
 // Blank is only legal as a complete Call argument.

@@ -5,34 +5,6 @@ import (
 	"slices"
 )
 
-// OperatorType identifies a family independently of its selected signature.
-// Its identity is opaque to this package. The caller supplies any display name.
-type OperatorType struct {
-	assignment[*OperatorType]
-	id, name string
-}
-
-// OperatorOf constructs a descriptor using the opaque identity as its name.
-func OperatorOf(id string) *OperatorType { return OperatorNamed(id, id) }
-
-// OperatorNamed constructs a descriptor with a display name. Names do not
-// participate in equality or assignment, which compare operation identities.
-func OperatorNamed(id, name string) *OperatorType {
-	return construct(&OperatorType{id: id, name: name}, KindOperator)
-}
-func (t *OperatorType) ID() string     { return t.id }
-func (t *OperatorType) Name() string   { return t.name }
-func (t *OperatorType) String() string { return "Operator<" + t.Name() + ">" }
-func (t *OperatorType) check(int) error {
-	if t.id == "" {
-		return fmt.Errorf("missing operator identity")
-	}
-	return nil
-}
-func (t *OperatorType) Equal(other Type) bool {
-	return t.descriptor.Equal(other) && t.id == other.(*OperatorType).id
-}
-
 // BlankType denotes an unfilled partial slot. It is invalid as a schema.
 type Blank struct{ assignment[*Blank] }
 

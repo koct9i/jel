@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
 )
 
 func decode(t *testing.T, data string) *expr.Tree {
@@ -296,9 +297,9 @@ func TestGeneratedTrees(t *testing.T) {
 	for _, e := range []expr.Expr{
 		nil, (*expr.Ref)(nil), cycle, &expr.Field{Name: "x"}, &expr.Number{Text: " 1"},
 		&expr.Number{Text: "1 "}, &expr.Number{Text: "null"}, &expr.Number{Text: "01"},
-		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: "+", Operand: &expr.Integer{}},
-		&expr.Binary{Op: "[]", Pair: expr.Pair[expr.Expr]{Left: &expr.Integer{}, Right: &expr.Integer{}}},
-		&expr.Logical{Op: "+"}, &expr.Pipeline{Input: &expr.Integer{}},
+		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: lang.OpAdd, Operand: &expr.Integer{}},
+		&expr.Binary{Op: lang.OpFilter, Pair: expr.Pair[expr.Expr]{Left: &expr.Integer{}, Right: &expr.Integer{}}},
+		&expr.Logical{Op: lang.OpAdd}, &expr.Pipeline{Input: &expr.Integer{}},
 		&expr.Pipeline{Input: &expr.Integer{}, Stages: []*expr.Call{nil}},
 		&expr.Function{Params: []expr.Parameter{{Name: "$x"}}, Body: &expr.Integer{}},
 		&expr.TypeApply{Name: "Array", Args: []expr.TypeExpr{}},
@@ -334,7 +335,7 @@ func TestDepthLimit(t *testing.T) {
 	// and an operand array. A valid generated tree must still round-trip.
 	var root expr.Expr = &expr.Integer{N: 1}
 	for range 300 {
-		root = &expr.Binary{Op: "+", Pair: expr.Pair[expr.Expr]{Left: root, Right: &expr.Integer{N: 1}}}
+		root = &expr.Binary{Op: lang.OpAdd, Pair: expr.Pair[expr.Expr]{Left: root, Right: &expr.Integer{N: 1}}}
 	}
 	tree, err := expr.NewTree(root)
 	if err != nil {

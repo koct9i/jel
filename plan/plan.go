@@ -106,7 +106,10 @@ func (p Planner[E]) Rewrite(root E) (E, Cost, error) {
 		if err := rule.Pattern.check(0); err != nil {
 			return root, Cost{}, fmt.Errorf("rewrite %s: %w", rule.Name, err)
 		}
-		key := ruleKey{rule.Pattern.Op, -1}
+		key := ruleKey{arity: -1}
+		if rule.Pattern.Op != nil {
+			key.op = rule.Pattern.Op
+		}
 		if rule.Pattern.Args != nil {
 			key.arity = len(rule.Pattern.Args)
 		}
@@ -128,9 +131,9 @@ func (s *session[E]) simplify(e E) E {
 func (s *session[E]) rulesFor(k *lang.Code) []int {
 	var indices []int
 	for _, n := range []int{-1, len(k.Args)} {
-		indices = append(indices, s.index[ruleKey{"", n}]...)
+		indices = append(indices, s.index[ruleKey{nil, n}]...)
 		if op, ok := k.Callable.(*types.OperatorType); ok {
-			indices = append(indices, s.index[ruleKey{op.ID(), n}]...)
+			indices = append(indices, s.index[ruleKey{op, n}]...)
 		}
 	}
 	slices.Sort(indices)

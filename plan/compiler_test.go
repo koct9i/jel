@@ -1,15 +1,15 @@
 package plan_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
 )
 
@@ -39,7 +39,7 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 		{"$.x", "field", types.RecordOf(map[string]types.Type{"x": types.IntType}), types.Record{"x": int64(2)}, int64(2)},
 		{"$[true]", "[]", types.ArrayOf(types.IntType), types.Array{int64(1), int64(2)}, types.Array{int64(1), int64(2)}},
 		{"$.($ + 1)", ".()", types.ArrayOf(types.IntType), types.Array{int64(1), int64(2)}, types.Array{int64(2), int64(3)}},
-		{"$ and true", "@and", types.BoolType, true, true},
+		{"$ and true", "and", types.BoolType, true, true},
 	} {
 		t.Run(tc.form, func(t *testing.T) {
 			provider := codeObserver{offered: make(map[string]int), called: make(map[string]int)}
@@ -66,9 +66,14 @@ func (contractRegistry) NewChecker() lang.Checker { return contractChecker{} }
 // Resolving and evaluating this program needs only the methods below.
 type contractChecker struct{ lang.Checker }
 
-func (contractChecker) Bind(op lang.Op, left, right types.Type) (*lang.Code, error) {
-	return &lang.Code{Op: op, Callable: types.OperatorOf(op), Args: []types.Type{left, right}, Form: "contract.add",
-		Kernel:   lang.Kernel{Name: "jel.Add.native.v1"},
+func (contractChecker) Resolve(target types.Type, args ...types.Type) (*lang.Code, error) {
+	if target != lang.OpAdd || len(args) != 2 {
+		return nil, fmt.Errorf("unsupported test signature %s %v", target, args)
+	}
+	op := lang.OpAdd
+	left, right := args[0], args[1]
+	return &lang.Code{Op: op, Callable: op, Args: []types.Type{left, right}, Form: "contract.add",
+		Kernel:   lang.Kernel{Name: "Add"},
 		Overload: lang.Overload{Left: left, Right: right, Result: types.IntType, Eval: func(_ *lang.Run, x, y any) (any, error) { return x.(int64) + y.(int64), nil }},
 		Metrics:  lang.Metrics{Work: 1},
 	}, nil

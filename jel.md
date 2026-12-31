@@ -932,7 +932,7 @@ This draft covers strict binary arithmetic and comparison operators. `(-)` denot
 
 ### 11.2 Identity, signatures and specialization
 
-`Operator<Op>` is a **singleton type**. The parameter is a resolved operation identity, such as `Add`, `Mul` or `Gt`. Each such type has exactly one value. A single operator can support many signatures, including signatures constructed from parameterized types. The operation ID is stable across aliases and independent of overload order.
+`Operator<Op>` is a **singleton type**. The parameter is a resolved operation identity, such as `Add`, `Mul` or `Gt`. Each such type has exactly one value. A single operator can support many signatures, including signatures constructed from parameterized types. Aliases preserve the resolved declaration, independently of overload order. Matching names do not make separately declared operators equal.
 
 | Question | Answer for integer addition |
 |---|---|
@@ -1764,7 +1764,7 @@ Preserve the distinction between an operator reference, a direct infix expressio
 | `$f(_, 7, _)` | `{"$f":[{"@blank":null},7,{"@blank":null}]}` |
 | `Operator<Add>` in a type position | `{"Operator":"Add"}` |
 
-The parser accepts an operator token such as `+` as the payload of `@operator` when Jel allows it as a value. The resolver maps it to the operation ID. The type form uses the identity name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `@literal` remains data.
+The parser accepts an operator token such as `+` as the payload of `@operator` when Jel allows it as a value. It resolves the token to the declared operator descriptor. The type form uses the declaration name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `@literal` remains data.
 
 AST serialization records expression structure, including explicit intrinsic applications in compiled expressions. Runtime code annotations, captures and host function bodies are not encoded. The implementation resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
 
@@ -1776,7 +1776,7 @@ An application uses an ordinary strict Map lookup followed by a function call:
 {"()":[
   {"$require":[
     {"$":"intr"},
-    {"name":"jel.Add.native.v1","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}
+    {"name":"Add","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}
   ]},
   1, 2
 ]}
@@ -1785,7 +1785,7 @@ An application uses an ordinary strict Map lookup followed by a function call:
 `$require(m, key)` returns a present value or reports a missing-key error;
 ordinary Map application and `$lookup` continue to return Options. Literal
 intrinsic signature keys determine the selected function's static type.
-`$intr("jel.Add.native.v1")(1, 2)` is convenience syntax that uses static call
+`$intr("Add")(1, 2)` is convenience syntax that uses static call
 argument types to complete the key. A function ascription can supply an exact
 signature when the result type is needed to disambiguate an overload.
 Checked output records the complete key and never evaluates arguments to

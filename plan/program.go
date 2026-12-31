@@ -120,7 +120,7 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 	case expr.TypeExpr:
 		return n.Resolved(), nil
 	case *expr.OperatorRef:
-		return lang.OperatorValue{ID: n.Op}, nil
+		return lang.OperatorValue{Op: n.Op}, nil
 	case *expr.Ref:
 		value, ok := raw(f, state.symbol)
 		if !ok {

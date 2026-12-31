@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/koct9i/jel/plan"
-
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/memory"
 	"github.com/koct9i/jel/types"
@@ -45,7 +45,7 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 	plans := 0
 	compiler := plan.Compiler{Provider: planner(func(k *exec.Code) (exec.BinaryFunc, bool) {
 		plans++
-		if k.Op != "*" || k.Form != "map.left" || k.Child.Result != types.DurationType || !k.Result.Equal(latency) {
+		if k.Op != lang.OpMul || k.Form != "map.left" || k.Child.Result != types.DurationType || !k.Result.Equal(latency) {
 			t.Fatal(k)
 		}
 		// A provider inspecting a code object cannot mutate the local plan.
@@ -88,7 +88,7 @@ func TestCodeProvider(t *testing.T) {
 	ctx := t.Context()
 	calls := 0
 	compiler := plan.Compiler{Provider: planner(func(k *exec.Code) (exec.BinaryFunc, bool) {
-		if k.Op != ">" {
+		if k.Op != lang.OpGt {
 			return nil, false
 		}
 		return func(run *exec.Run, x, y any) (any, error) {
@@ -122,7 +122,7 @@ func TestCodeProvider(t *testing.T) {
 
 func TestCompilerOperationRegistry(t *testing.T) {
 	id := types.IntNative.Nominal("ID")
-	reg, err := exec.NewRegistry(map[string]exec.Operation{"+": {Overloads: []exec.Overload{
+	reg, err := exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: {Overloads: []exec.Overload{
 		exec.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y }),
 	}}})
 	if err != nil {

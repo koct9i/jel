@@ -62,4 +62,4 @@ func Reserved(key string) bool {
 	return true
 }
 
-func strictOperator(op string) bool { return lang.StrictOperator(op) }
+func sourceOperator(source string) lang.Op { op, _ := lang.LookupSource(source); return op }

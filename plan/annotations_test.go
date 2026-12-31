@@ -44,7 +44,7 @@ func TestCheckedExecutors(t *testing.T) {
 	logical := p.root.(*expr.Call)
 	unary := logical.Args[1].(*expr.Call)
 	binary := unary.Args[1].(*expr.Call)
-	if binary.Code() == nil || binary.Code().Result != types.BoolType || binary.Code().Op != ">=" {
+	if binary.Code() == nil || binary.Code().Result != types.BoolType || binary.Code().Op != lang.OpGe {
 		t.Fatal("missing checked Bool code")
 	}
 	var shared lang.Expr = binary

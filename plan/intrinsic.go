@@ -159,8 +159,8 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, cod
 	if c.intrinsicMap(n.Callee) && len(n.Args) == 1 {
 		key = n.Args[0]
 	} else if op, ok := target.(*types.OperatorType); ok && len(n.Args) == 2 &&
-		(op.ID() == lang.OpLookup || op.ID() == lang.OpRequire) && c.intrinsicMap(n.Args[0]) {
-		key, strict = n.Args[1], op.ID() == lang.OpRequire
+		(op == lang.OpLookup || op == lang.OpRequire) && c.intrinsicMap(n.Args[0]) {
+		key, strict = n.Args[1], op == lang.OpRequire
 	} else {
 		return code, nil
 	}
@@ -276,8 +276,8 @@ func (c *compilation) typeSyntax(t types.Type, origin string) (expr.TypeExpr, er
 		return finish(&expr.TypeName{Name: name})
 	}
 	if op, ok := t.(*types.OperatorType); ok {
-		if definition, found := lang.LookupOperation(op.ID()); found && definition.Callable {
-			identity := &expr.TypeName{Name: definition.Name}
+		if named, err := lang.NamedOperator(op.Name()); err == nil && named == op {
+			identity := &expr.TypeName{Name: op.Name()}
 			identity.SetOrigin(origin)
 			identity.SetType(types.TypeType)
 			identity.SetResolved(t)

@@ -148,10 +148,10 @@ func (w *writer) expr(e Expr) (any, error) {
 	case *Unit:
 		return op("@unit", nil), nil
 	case *OperatorRef:
-		if !strictOperator(n.Op) {
+		if _, known := jsonOperatorNames[n.Op]; !known || !lang.StrictOperator(n.Op) {
 			return nil, syntax(pos, "invalid operator reference %q", n.Op)
 		}
-		return op("@operator", n.Op), nil
+		return op("@operator", jsonOperatorNames[n.Op]), nil
 	case *Blank:
 		return nil, syntax(pos, "blank outside call argument")
 	case *Ref:
@@ -188,20 +188,20 @@ func (w *writer) expr(e Expr) (any, error) {
 	case *Projection:
 		return w.operation(".()", []Expr{n.Base, n.Body})
 	case *Unary:
-		if n.Op != "-" && n.Op != "@not" {
+		if n.Op != lang.OpSub && n.Op != lang.OpNot {
 			return nil, syntax(pos, "invalid unary operator %q", n.Op)
 		}
-		return w.operation(n.Op, []Expr{n.Operand})
+		return w.operation(jsonOperatorNames[n.Op], []Expr{n.Operand})
 	case *Binary:
-		if !lang.StrictOperator(n.Op) {
+		if _, known := jsonOperatorNames[n.Op]; !known || !lang.StrictOperator(n.Op) {
 			return nil, syntax(pos, "invalid binary operator %q", n.Op)
 		}
-		return w.operation(n.Op, []Expr{n.Left, n.Right})
+		return w.operation(jsonOperatorNames[n.Op], []Expr{n.Left, n.Right})
 	case *Logical:
-		if n.Op != "@and" && n.Op != "@or" {
+		if n.Op != lang.OpAnd && n.Op != lang.OpOr {
 			return nil, syntax(pos, "invalid logical operator %q", n.Op)
 		}
-		return w.operation(n.Op, []Expr{n.Left, n.Right})
+		return w.operation(jsonOperatorNames[n.Op], []Expr{n.Left, n.Right})
 	case *ArrayExpr:
 		return w.list(n.Items)
 	case *RecordExpr:
@@ -417,3 +417,24 @@ func validNumber(s string) bool {
 	return s != "" && (s[0] == '-' || s[0] >= '0' && s[0] <= '9') &&
 		bytes.Equal(bytes.TrimSpace([]byte(s)), []byte(s)) && json.Valid([]byte(s))
 }
+
+// JSON reserves explicit tags for logical forms; source spellings stay on the
+// descriptors. The codec maps contain only the declared syntax operators.
+var jsonOperatorNames = func() map[lang.Op]string {
+	names := make(map[lang.Op]string)
+	for _, op := range lang.Operations() {
+		names[op] = op.Source()
+	}
+	names[lang.OpNot] = "@not"
+	names[lang.OpAnd] = "@and"
+	names[lang.OpOr] = "@or"
+	return names
+}()
+
+var jsonOperators = func() map[string]lang.Op {
+	operators := make(map[string]lang.Op, len(jsonOperatorNames))
+	for op, name := range jsonOperatorNames {
+		operators[name] = op
+	}
+	return operators
+}()

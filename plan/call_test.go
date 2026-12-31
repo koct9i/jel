@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/store/memory"
@@ -97,7 +96,7 @@ func TestCalls(t *testing.T) {
 		"$a:=2; $scale:=function($x){$a*$x}; $a:=4; $map([2,3],$scale)": expr.Array{int64(4), int64(6)},
 		"$reduce:=function($a,$b){$a-$b};$reduce(10,2)":                 int64(8),
 		"$map([2,4], (function($n:Int){function($x:Int){$n*$x}})(3))":   expr.Array{int64(6), int64(12)},
-		"$typeOf((+))": lang.OperatorType("+"),
+		"$typeOf((+))": lang.OpAdd,
 		"$describe((+) : Function<(Int, Int), Int>).commutative": true,
 		"$describe((+) : Function<(Int, Int), Int>).associative": nil,
 	} {
@@ -141,7 +140,7 @@ func TestCallbackPlans(t *testing.T) {
 		forms = append(forms, k.Form)
 		if k.Form == "ScaleArray" {
 			callback := k.Children[0]
-			if callback.Child.Op != "*" || callback.Child.Left != types.FloatType || !callback.Route[1].Captured {
+			if callback.Child.Op != lang.OpMul || callback.Child.Left != types.FloatType || !callback.Route[1].Captured {
 				t.Fatal(callback)
 			}
 		}
@@ -163,7 +162,7 @@ func TestReusablePartialPlan(t *testing.T) {
 	plans := 0
 	c := plan.Compiler{CallProvider: callPlanner(func(k *exec.Code) (exec.CallFunc, bool) {
 		plans++
-		if k.Form != "partial" || k.Child.Op != "*" {
+		if k.Form != "partial" || k.Child.Op != lang.OpMul {
 			t.Fatal(k.Form)
 		}
 		return func(r *exec.Run, v any, a []any) (any, error) { return k.Invoke(r, v, a...) }, true
@@ -224,7 +223,7 @@ func TestDescribeOperator(t *testing.T) {
 	}
 	desc := evalCall(t, "$describe((* )(_,2))").(expr.Record)
 	other := evalCall(t, "$describe((* )(_,100))").(expr.Record)
-	if !reflect.DeepEqual(desc, other) || desc["target"] != lang.OperatorType("*") || !reflect.DeepEqual(desc["slots"], expr.Array{"_", types.IntType}) {
+	if !reflect.DeepEqual(desc, other) || desc["target"] != lang.OpMul || !reflect.DeepEqual(desc["slots"], expr.Array{"_", types.IntType}) {
 		t.Fatal(desc)
 	}
 }

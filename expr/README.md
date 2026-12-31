@@ -112,3 +112,10 @@ In type syntax, `Partial<Target, _, Captured, ...>` describes the target and
 ordered argument slots. `_` is valid only as a partial slot. Program JSON
 contains resolved parameter types and named kernel applications, allowing the
 same node vocabulary to represent source and executable programs.
+
+Operator-bearing nodes (`Unary`, `Binary`, `Logical` and `OperatorRef`) retain
+`lang.Op` descriptor pointers. Text readers resolve source spellings through
+the language index. The JSON codec maps syntax tags to the declared pointers,
+including its reserved logical tags. Writers preserve the public syntax
+without serializing runtime descriptors. Cloning retains these
+immutable pointers.

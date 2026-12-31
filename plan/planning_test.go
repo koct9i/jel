@@ -184,7 +184,7 @@ func TestPlanningUnknownAndEmpty(t *testing.T) {
 }
 
 func TestSimplifyAndEmit(t *testing.T) {
-	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: "/"}, Metrics: exec.Metrics{Work: 100}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
+	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: lang.OpDiv}, Metrics: exec.Metrics{Work: 100}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
 		t.Fatal("prepared a losing candidate")
 		return lang.Kernel{}, nil
 	}}

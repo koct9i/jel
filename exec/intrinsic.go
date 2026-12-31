@@ -2,7 +2,6 @@ package exec
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/koct9i/jel/lang"
@@ -11,25 +10,16 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// NativeIntrinsicName identifies the exact native implementation family.
-// Its complete argument/result signature distinguishes individual overloads.
-func NativeIntrinsicName(op Op) string {
-	if definition, ok := lang.LookupOperation(op); ok {
-		return "jel." + definition.Name + ".native.v1"
-	}
-	return "host." + op + ".native.v1"
-}
-
 func nativeIntrinsics(operations map[Op]Operation) []Intrinsic {
 	var entries []Intrinsic
-	for _, op := range slices.Sorted(maps.Keys(operations)) {
+	for _, op := range sortedOperations(operations) {
 		for _, overload := range operations[op].Overloads {
 			args := []types.Type{overload.Left, overload.Right}
 			signature := types.Signature(args, overload.Result)
-			code := &Code{Op: op, Kernel: lang.Kernel{Name: NativeIntrinsicName(op)}, Form: "native", Overload: overload,
-				Callable: lang.OperatorType(op), Args: args, Metrics: Metrics{Work: 1}}
+			code := &Code{Op: op, Kernel: lang.Kernel{Name: op.Name()}, Form: "native", Overload: overload,
+				Callable: op, Args: args, Metrics: Metrics{Work: 1}}
 			entries = append(entries, Intrinsic{Name: code.Kernel.Name,
-				Function: code.View(OperatorValue{ID: op}, signature)})
+				Function: code.View(OperatorValue{Op: op}, signature)})
 		}
 	}
 	return entries

@@ -207,7 +207,7 @@ Try an expression from the module root with
 ### Executable expressions
 
 Compilation checks and optimizes source operations, then lowers them to ordinary
-calls through `$intr`. Native overloads have names such as `jel.Add.native.v1`.
+calls through `$intr`. Native overloads have names such as `Add`.
 Constructors describe parameterized implementations with explicit child kernel
 functions and immutable parameters. The name and complete function signature
 identify each entry; constructors bind the requested implementation without
@@ -363,8 +363,8 @@ type is the selected function descriptor. Ordinary `$intr(key)` and
 `$lookup($intr, key)` return an Option of that function type.
 
 ```jel
-$intr("jel.Add.native.v1")(1, 2)
-($intr("jel.Add.native.v1") : Function<(Int, Int), Int>)(1, 2)
+$intr("Add")(1, 2)
+($intr("Add") : Function<(Int, Int), Int>)(1, 2)
 ```
 
 The first form infers the key from static argument types; the second supplies

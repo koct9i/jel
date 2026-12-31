@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/memory"
 	"github.com/koct9i/jel/types"
@@ -53,11 +54,11 @@ func LookupField(base types.Type, name string) (*Executor, error) {
 }
 
 // The second type describes the callback result in the item context.
-func lookupTransform(op string, base, body types.Type) (*Executor, error) {
+func lookupTransform(op Op, base, body types.Type) (*Executor, error) {
 	if _, ok := ItemType(base); !ok {
-		return nil, fmt.Errorf("%s requires an Array or Map, got %s", op, base)
+		return nil, fmt.Errorf("%s requires an Array or Map, got %s", operatorLabel(op), base)
 	}
-	if op == "[]" {
+	if op == lang.OpFilter {
 		if !body.Equal(types.BoolType) {
 			return nil, fmt.Errorf("predicate must be Bool, got %s", body)
 		}

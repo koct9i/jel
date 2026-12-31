@@ -7,8 +7,8 @@ import (
 )
 
 // KeyID returns an opaque process-local key for a checked type descriptor.
-// Keys are equal exactly when Type.Equal reports equality. Nominal declaration
-// identities are local to this process; keys are not a serialization format.
+// Keys are equal exactly when Type.Equal reports equality. Operator and nominal
+// declaration identities are process-local; keys are not a serialization format.
 func KeyID(t Type) (string, error) {
 	if err := t.Check(); err != nil {
 		return "", err
@@ -27,7 +27,7 @@ func appendTypeKey(dst []byte, t Type) []byte {
 	case *NominalType:
 		return bin.AppendUvarint(dst, t.identity)
 	case *OperatorType:
-		return keyText(dst, t.ID())
+		return bin.AppendUvarint(dst, t.identity)
 	case *RecordType:
 		names := slices.Sorted(maps.Keys(t.fields))
 		dst = bin.AppendUvarint(dst, uint64(len(names)))

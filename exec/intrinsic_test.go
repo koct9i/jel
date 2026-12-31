@@ -29,7 +29,7 @@ func TestNativeIntrinsicMap(t *testing.T) {
 		count++
 		key, _ := types.AsRecord(entry.Key)
 		function := entry.Value.(exec.FunctionValue)
-		if !function.Type().Equal(key["signature"].(types.Type)) || function.Code().Kernel.Name != key["name"] {
+		if !function.Type().Equal(key["signature"].(types.Type)) || function.Code().Kernel.Name != key["name"] || function.Code().Op.Name() != key["name"] {
 			t.Fatal("intrinsic key does not describe its implementation", key)
 		}
 		key["name"] = "mutated"
@@ -39,8 +39,8 @@ func TestNativeIntrinsicMap(t *testing.T) {
 	}
 	lookup := table.(store.Lookup[any, any])
 	for _, key := range []any{
-		types.Record{"name": exec.NativeIntrinsicName(exec.OpAdd), "signature": types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)},
-		map[string]any{"signature": types.FunctionOf(types.TupleOf(types.IntType, types.IntType), types.IntType), "name": "jel.Add.native.v1"},
+		types.Record{"name": exec.OpAdd.Name(), "signature": types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)},
+		map[string]any{"signature": types.FunctionOf(types.TupleOf(types.IntType, types.IntType), types.IntType), "name": "Add"},
 	} {
 		option, err := lookup.Lookup(t.Context(), key)
 		if err != nil {
@@ -103,7 +103,7 @@ func TestRequireMapEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := (exec.Registry{}).Checker().Resolve(lang.OperatorType(lang.OpRequire), schema, types.StringType)
+	code, err := (exec.Registry{}).Checker().Resolve(lang.OpRequire, schema, types.StringType)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestRequireMapEntry(t *testing.T) {
 		t.Fatal(code.Result)
 	}
 	for _, key := range []string{"present", "absent"} {
-		got, err := code.Invoke(&exec.Run{Context: t.Context()}, exec.OperatorValue{ID: lang.OpRequire}, table, key)
+		got, err := code.Invoke(&exec.Run{Context: t.Context()}, exec.OperatorValue{Op: lang.OpRequire}, table, key)
 		if key == "present" {
 			if err != nil || got != int64(7) {
 				t.Fatal(got, err)
