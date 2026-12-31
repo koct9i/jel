@@ -1,7 +1,7 @@
 package plan_test
 
 import (
-	"fmt"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,15 +18,15 @@ type codeObserver struct {
 	called  map[string]int
 }
 
-func (p codeObserver) PlanCall(k *lang.Code) (lang.CallFunc, bool) {
-	p.offered[k.Form]++
-	return func(run *lang.Run, callee any, args []any) (any, error) {
-		if err := k.Callable.Validate(callee); err != nil {
-			return nil, err
-		}
-		p.called[k.Form]++
-		return k.Invoke(run, callee, args...)
-	}, true
+func (p codeObserver) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+	form := selectedForm(e.(expr.Expr))
+	p.offered[form]++
+	fn := local
+	fn.Apply = func(run *lang.Run, _ any, args []any) (any, error) {
+		p.called[form]++
+		return local.Apply(run, local, args)
+	}
+	return fn, true, nil
 }
 
 func TestProviderPreparesEveryOperationShape(t *testing.T) {
@@ -43,7 +43,7 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 	} {
 		t.Run(tc.form, func(t *testing.T) {
 			provider := codeObserver{offered: make(map[string]int), called: make(map[string]int)}
-			p, err := (plan.Compiler{Operations: exec.Registry{}, CallProvider: provider}).Compile(parse(t, tc.source), tc.schema, nil)
+			p, err := (plan.Compiler{Operations: exec.Registry{}, Provider: provider}).Compile(parse(t, tc.source), tc.schema, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,26 +60,38 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 
 type contractRegistry struct{ exec.Registry }
 
-func (contractRegistry) NewChecker() lang.Checker { return contractChecker{} }
-
-// Embedding the interface makes unused services explicit in this test.
-// Resolving and evaluating this program needs only the methods below.
-type contractChecker struct{ lang.Checker }
-
-func (contractChecker) Resolve(target types.Type, args ...types.Type) (*lang.Code, error) {
-	if target != lang.OpAdd || len(args) != 2 {
-		return nil, fmt.Errorf("unsupported test signature %s %v", target, args)
-	}
-	op := lang.OpAdd
-	left, right := args[0], args[1]
-	return &lang.Code{Op: op, Callable: op, Args: []types.Type{left, right}, Form: "contract.add",
-		Kernel:   lang.Kernel{Name: "Add"},
-		Overload: lang.Overload{Left: left, Right: right, Result: types.IntType, Eval: func(_ *lang.Run, x, y any) (any, error) { return x.(int64) + y.(int64), nil }},
-		Metrics:  lang.Metrics{Work: 1},
-	}, nil
+func (contractRegistry) NewChecker(resolver types.Resolver) lang.Checker {
+	return contractChecker{Checker: exec.Registry{}.NewChecker(resolver), resolver: resolver}
 }
-func (contractChecker) Candidates(k *lang.Code) []*lang.Code      { return []*lang.Code{k} }
-func (contractChecker) Fusion(string, ...*lang.Code) *lang.Fusion { return nil }
+
+type contractChecker struct {
+	lang.Checker
+	resolver types.Resolver
+}
+
+func (c contractChecker) Resolve(target types.Type, args ...types.Type) (*lang.Implementation, error) {
+	if target != lang.OpAdd || len(args) != 2 {
+		return c.Checker.Resolve(target, args...)
+	}
+	sig := types.Signature(append([]types.Type{target}, args...), types.IntType)
+	typ := func(t types.Type) expr.TypeExpr {
+		v, err := expr.DescribeType(t, c.resolver, "")
+		if err != nil {
+			panic(err)
+		}
+		return v
+	}
+	body := &expr.IntrinsicCall{Name: "Add", Result: typ(types.IntType), Args: []expr.Expr{&expr.Ref{Name: "left"}, &expr.Ref{Name: "right"}}}
+	fn := &expr.Function{Params: []expr.Parameter{{Name: "op", Type: typ(target)}, {Name: "left", Type: typ(args[0])}, {Name: "right", Type: typ(args[1])}}, Body: body}
+	fn.SetType(sig)
+	return &lang.Implementation{Expr: fn, Form: "contract.add", Metrics: lang.Metrics{Work: 1}}, nil
+}
+func (contractChecker) Candidates(i *lang.Implementation) ([]*lang.Implementation, error) {
+	return []*lang.Implementation{i}, nil
+}
+func (contractChecker) Fusion(string, string, ...*lang.Implementation) *lang.Implementation {
+	return nil
+}
 
 func TestCompilerWithIndependentBackend(t *testing.T) {
 	tree, err := expr.Parse("1+2")
@@ -91,7 +103,7 @@ func TestCompilerWithIndependentBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := program.Eval(nil, nil)
-	if err != nil || got != int64(3) || program.Root().Code().Form != "contract.add" {
+	if err != nil || got != int64(3) || !hasIntrinsic(program.Root(), "Add") {
 		t.Fatal(got, err)
 	}
 }
@@ -108,17 +120,16 @@ func TestCompilerRequiresOperationRegistry(t *testing.T) {
 
 func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 	rule := plan.Rule[expr.Expr]{Name: "custom.add", Pattern: plan.Pattern{Op: lang.OpAdd},
-		Kernel: func(m plan.Match[expr.Expr]) (lang.Kernel, error) {
-			return m.Covered[0].Code().Kernel, nil
+		Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
+			return namedImplementation("Add", m)
 		},
-		Emit: func(m plan.Match[expr.Expr], code *lang.Code, children []expr.Expr) expr.Expr {
-			callee := &expr.OperatorRef{Op: code.Op}
-			callee.SetType(code.Callable)
+		Emit: func(m plan.Match[expr.Expr], code *lang.Implementation, children []expr.Expr) expr.Expr {
+			callee := &expr.OperatorRef{Op: code.Callable().(*types.OperatorType)}
+			callee.SetType(code.Callable())
 			out := &expr.Call{Callee: callee, Args: children}
 			out.SetType(m.Covered[0].Type())
 			out.SetOrigin(m.Covered[0].Origin())
 			out.SetOriginal(m.Covered[0].Original())
-			out.SetCode(code)
 			return out
 		},
 	}
@@ -127,7 +138,41 @@ func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := p.Eval(nil, nil)
-	if err != nil || got != int64(3) || p.Root().Code().Form != rule.Name {
+	if err != nil || got != int64(3) || !hasIntrinsic(p.Root(), "Add") {
 		t.Fatal(got, err)
+	}
+}
+
+type expressionProvider func(lang.Expr, lang.FunctionValue) (lang.FunctionValue, bool, error)
+
+func (p expressionProvider) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+	return p(e, local)
+}
+
+func TestExpressionProviderPreservesSignature(t *testing.T) {
+	failure := errors.New("provider failed during preparation")
+	for _, tc := range []struct {
+		name     string
+		provider expressionProvider
+		want     error
+	}{
+		{"missing implementation", func(_ lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+			local.Apply = nil
+			return local, true, nil
+		}, nil},
+		{"changed signature", func(_ lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+			local.Signature = types.Signature(nil, types.StringType)
+			return local, true, nil
+		}, nil},
+		{"provider error", func(lang.Expr, lang.FunctionValue) (lang.FunctionValue, bool, error) {
+			return lang.FunctionValue{}, false, failure
+		}, failure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := (plan.Compiler{Operations: exec.Registry{}, Provider: tc.provider}).Compile(parse(t, `Ic("Add",1,2)`), types.NeverType, nil)
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -139,18 +139,3 @@ func lookupUnary(op Op, operand types.Type) (*Executor, error) {
 
 // Code returns an inspection copy, or nil for non-binary executors.
 func (e *Executor) Code() *Code { return e.code.Clone() }
-
-// Plan returns an executor for this provider without changing the local
-// executor. A failure during evaluation is never retried locally.
-func (e *Executor) Plan(p Provider) (*Executor, error) {
-	if e.code == nil {
-		return e, nil
-	}
-	k, err := e.code.Plan(p, nil)
-	if err != nil {
-		return nil, err
-	}
-	planned := *e
-	planned.code = k
-	return &planned, nil
-}

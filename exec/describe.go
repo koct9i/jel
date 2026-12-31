@@ -69,8 +69,12 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 	case *types.FunctionType:
 		sig = f
 		if fn, ok := v.(FunctionValue); ok {
-			if selected := fn.Code(); selected != nil {
-				operator, laws = selected.Op, selected.Laws
+			for op, definition := range r.ops {
+				for _, overload := range definition.Overloads {
+					if fn.IntrinsicName() == op.Name() && types.Signature([]types.Type{overload.Left, overload.Right}, overload.Result).Equal(f) {
+						operator, laws = op, overload.Laws
+					}
+				}
 			}
 		}
 	case *types.PartialType:

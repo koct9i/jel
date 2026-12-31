@@ -7,38 +7,31 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
 )
 
-// This adapter uses a small checked tree to exercise plan independently of
-// Jel syntax, compilation and evaluation frames.
+// This adapter has no dependency on the Jel codec or native engine bindings.
 type expression struct {
 	node    plan.Node[*expression]
 	typ     types.Type
 	value   int64
 	source  *expression
-	metrics exec.Metrics
+	metrics lang.Metrics
+	apply   lang.CallFunc
 }
 
 func (e *expression) Origin() string        { return "test" }
 func (e *expression) Type() types.Type      { return e.typ }
 func (e *expression) Metrics() lang.Metrics { return e.metrics }
-func (e *expression) Code() *lang.Code      { return e.node.Code.Clone() }
 
-type tree struct{ kernels map[string]exec.CallFunc }
+type tree struct{}
 
 func (tree) Describe(e *expression) plan.Node[*expression] { return e.node }
-func (t tree) Rebuild(e *expression, children []*expression, k *exec.Code, m exec.Metrics) *expression {
-	if k != nil && k.Call == nil && k.Overload.Eval == nil && t.kernels[k.Kernel.Name] != nil {
-		copy := *k
-		copy.Call = t.kernels[k.Kernel.Name]
-		k = &copy
-	}
+func (tree) Rebuild(e *expression, children []*expression, i *lang.Implementation, m lang.Metrics) *expression {
 	out := *e
-	out.node.Children, out.node.Code = slices.Clone(children), k
+	out.node.Children, out.node.Implementation = slices.Clone(children), i
 	if e.node.Application != nil {
 		app := *e.node.Application
 		app.Args = out.node.Children
@@ -47,100 +40,99 @@ func (t tree) Rebuild(e *expression, children []*expression, k *exec.Code, m exe
 	out.source, out.metrics = e, m
 	return &out
 }
-func (t tree) Replace(m plan.Match[*expression], k *exec.Code, children []*expression) *expression {
-	return t.Rebuild(m.Covered[0], children, k, exec.Metrics{})
+func (t tree) Replace(m plan.Match[*expression], i *lang.Implementation, children []*expression) *expression {
+	return t.Rebuild(m.Covered[0], children, i, lang.Metrics{})
 }
-func (tree) Simplify(e *expression, children []*expression) *expression {
-	if e.node.Code == nil && len(children) == 1 && e.node.Reference == nil {
+func (t tree) Simplify(e *expression, children []*expression) *expression {
+	if e.node.Implementation == nil && len(children) == 1 && e.node.Reference == nil {
 		return children[0]
 	}
 	if !slices.Equal(children, e.node.Children) {
-		return tree{}.Rebuild(e, children, e.node.Code, e.metrics)
+		return t.Rebuild(e, children, e.node.Implementation, e.metrics)
 	}
 	return e
 }
 func leaf(n int64) *expression {
-	return &expression{typ: types.IntType, value: n, node: plan.Node[*expression]{Metrics: exec.Metrics{Work: 1}}}
+	return &expression{typ: types.IntType, value: n, node: plan.Node[*expression]{Metrics: lang.Metrics{Work: 1}}}
 }
-func binary(t *testing.T, c lang.Resolver, op lang.Op, left, right *expression) *expression {
-	t.Helper()
-	k, err := c.Resolve(op, left.Type(), right.Type())
-	if err != nil {
-		t.Fatal(err)
-	}
+func testImplementation(form string, op lang.Op, args []types.Type, apply lang.CallFunc) *lang.Implementation {
+	fn := &expression{typ: types.Signature(append([]types.Type{op}, args...), types.IntType), apply: apply}
+	return &lang.Implementation{Expr: fn, Form: form, Metrics: lang.Metrics{Work: 1}}
+}
+func binaryNode(op lang.Op, left, right *expression) *expression {
 	args := []*expression{left, right}
-	return &expression{typ: k.Result, node: plan.Node[*expression]{Code: k, Children: args, Application: &plan.Application[*expression]{Args: args, Static: true, Fused: true}}}
+	i := testImplementation("native", op, []types.Type{left.Type(), right.Type()}, func(_ *lang.Run, _ any, a []any) (any, error) {
+		if op == lang.OpMul {
+			return a[1].(int64) * a[2].(int64), nil
+		}
+		return a[1].(int64) + a[2].(int64), nil
+	})
+	return &expression{typ: types.IntType, node: plan.Node[*expression]{Implementation: i, Children: args, Application: &plan.Application[*expression]{Args: args, Static: true, Fused: true}}}
 }
 func evaluate(t *testing.T, e *expression) any {
 	t.Helper()
-	if e.node.Code == nil {
+	if e.node.Implementation == nil {
 		return e.value
 	}
-	args := make([]any, len(e.node.Children))
-	for i, child := range e.node.Children {
-		args[i] = evaluate(t, child)
+	i := e.node.Implementation
+	args := []any{lang.OperatorValue{Op: i.Callable().(*types.OperatorType)}}
+	for _, child := range e.node.Children {
+		args = append(args, evaluate(t, child))
 	}
-	got, err := e.node.Code.Invoke(&exec.Run{Context: context.Background()}, exec.OperatorValue{Op: e.node.Code.Op}, args...)
+	v, err := i.Expr.(*expression).apply(&lang.Run{Context: context.Background()}, nil, args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return v
 }
 
+type localImplementationSource struct{}
+
+func (localImplementationSource) Candidates(i *lang.Implementation) ([]*lang.Implementation, error) {
+	return []*lang.Implementation{i}, nil
+}
+func (localImplementationSource) Fusion(string, string, ...*lang.Implementation) *lang.Implementation {
+	return nil
+}
 func TestOverlappingRulesAndIndependentAdapter(t *testing.T) {
-	checker := exec.Registry{}.Checker()
 	a, b, c := leaf(4), leaf(2), leaf(3)
-	product := binary(t, checker, lang.OpMul, a, b)
-	root := binary(t, checker, lang.OpAdd, product, c)
+	product := binaryNode(lang.OpMul, a, b)
+	root := binaryNode(lang.OpAdd, product, c)
 	emitted := 0
-	times := plan.Pattern{Op: lang.OpMul, Args: []plan.Pattern{{}, {}}}
-	fused := plan.Rule[*expression]{Name: "multiply-add", Pattern: plan.Pattern{Op: lang.OpAdd, Args: []plan.Pattern{times, {}}},
-		Kernel: func(m plan.Match[*expression]) (lang.Kernel, error) {
-			emitted++
-			return lang.Kernel{Name: "test.muladd"}, nil
-		},
-	}
+	fused := plan.Rule[*expression]{Name: "multiply-add", Pattern: plan.Pattern{Op: lang.OpAdd, Args: []plan.Pattern{{Op: lang.OpMul, Args: []plan.Pattern{{}, {}}}, {}}}, Select: func(m plan.Match[*expression]) (*lang.Implementation, error) {
+		emitted++
+		return testImplementation("multiply-add", lang.OpAdd, []types.Type{types.IntType, types.IntType, types.IntType}, func(_ *lang.Run, _ any, a []any) (any, error) { return a[1].(int64)*a[2].(int64) + a[3].(int64), nil }), nil
+	}}
 	losing := fused
 	losing.Name = "expensive"
 	losing.Metrics.Work = 100
-	losing.Kernel = func(plan.Match[*expression]) (lang.Kernel, error) {
-		t.Fatal("bound a losing rule")
-		return lang.Kernel{}, nil
+	losing.Select = func(plan.Match[*expression]) (*lang.Implementation, error) {
+		t.Fatal("selected a losing rule")
+		return nil, nil
 	}
-	adapter := tree{kernels: map[string]exec.CallFunc{"test.muladd": func(run *exec.Run, _ any, args []any) (any, error) {
-		v, err := product.node.Code.Eval(run, args[0], args[1])
-		if err != nil {
-			return nil, err
-		}
-		return root.node.Code.Eval(run, v, args[2])
-	}}}
-	planner := plan.Planner[*expression]{Tree: adapter, CodeSource: checker, Rules: []plan.Rule[*expression]{losing, fused}}
-	out, cost, err := planner.Rewrite(root)
+	out, cost, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}, Rules: []plan.Rule[*expression]{losing, fused}}).Rewrite(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out == root || out.node.Code.Form != "multiply-add" || len(out.node.Code.Children) != 2 || cost.Work != 3 || emitted != 1 || evaluate(t, out) != int64(11) {
+	if out == root || out.node.Implementation.Form != "multiply-add" || len(out.node.Children) != 3 || cost.Work != 3 || emitted != 1 || evaluate(t, out) != int64(11) {
 		t.Fatal(out, cost, emitted)
 	}
-	if root.node.Code.Form != "native" || !reflect.DeepEqual(root.node.Children, []*expression{product, c}) {
+	if root.node.Implementation.Form != "native" || !reflect.DeepEqual(root.node.Children, []*expression{product, c}) {
 		t.Fatal("changed checked source")
 	}
 }
-
 func TestSimplificationKeepsBorrowedChildren(t *testing.T) {
-	checker := exec.Registry{}.Checker()
 	value := leaf(2)
 	group := &expression{typ: types.IntType, node: plan.Node[*expression]{Children: []*expression{value}}}
-	root := binary(t, checker, lang.OpAdd, group, leaf(3))
-	out, _, err := (plan.Planner[*expression]{Tree: tree{}, CodeSource: checker}).Rewrite(root)
+	root := binaryNode(lang.OpAdd, group, leaf(3))
+	out, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}}).Rewrite(root)
 	if err != nil || evaluate(t, out) != int64(5) {
 		t.Fatal(out, err)
 	}
 	if root.node.Children[0] != group || group.node.Children[0] != value {
-		t.Fatal("mutated borrowed children during simplification")
+		t.Fatal("mutated borrowed children")
 	}
 }
-
 func TestPlanningBindingsStayLocal(t *testing.T) {
 	producer := &expression{typ: types.ArrayOf(types.IntType), node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 8, Source: plan.Exact}}}}
 	ref := &expression{typ: producer.Type(), node: plan.Node[*expression]{Reference: "local"}}
@@ -162,55 +154,61 @@ func TestPlanningBindingsStayLocal(t *testing.T) {
 		t.Fatal(sizes, bindings)
 	}
 }
-
 func TestSelectedBuilderErrorsAndCustomEmission(t *testing.T) {
-	checker := exec.Registry{}.Checker()
-	root := binary(t, checker, lang.OpAdd, leaf(1), leaf(2))
+	root := binaryNode(lang.OpAdd, leaf(1), leaf(2))
 	failure := errors.New("cannot prepare")
-	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[*expression]) (lang.Kernel, error) { return lang.Kernel{}, failure }}
-	adapter := tree{kernels: map[string]exec.CallFunc{"test.three": func(*exec.Run, any, []any) (any, error) { return int64(3), nil }}}
-	planner := plan.Planner[*expression]{Tree: adapter, CodeSource: checker, Rules: []plan.Rule[*expression]{rule}}
+	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(plan.Match[*expression]) (*lang.Implementation, error) { return nil, failure }}
+	planner := plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}, Rules: []plan.Rule[*expression]{rule}}
 	if _, _, err := planner.Rewrite(root); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
 	emitted := 0
-	planner.Rules[0].Kernel = func(plan.Match[*expression]) (lang.Kernel, error) {
-		return lang.Kernel{Name: "test.three"}, nil
+	planner.Rules[0].Select = func(plan.Match[*expression]) (*lang.Implementation, error) {
+		return testImplementation("three", lang.OpAdd, []types.Type{types.IntType, types.IntType}, func(*lang.Run, any, []any) (any, error) { return int64(3), nil }), nil
 	}
-	planner.Rules[0].Emit = func(m plan.Match[*expression], k *exec.Code, args []*expression) *expression {
+	planner.Rules[0].Emit = func(m plan.Match[*expression], i *lang.Implementation, args []*expression) *expression {
 		emitted++
-		return adapter.Replace(m, k, args)
+		return tree{}.Replace(m, i, args)
 	}
 	out, _, err := planner.Rewrite(root)
 	if err != nil || emitted != 1 || evaluate(t, out) != int64(3) {
 		t.Fatal(out, err, emitted)
 	}
 }
-
-type localCodeSource struct{}
-
-func (localCodeSource) Candidates(k *lang.Code) []*lang.Code      { return []*lang.Code{k} }
-func (localCodeSource) Fusion(string, ...*lang.Code) *lang.Fusion { return nil }
-
-func TestPlannerAcceptsCodeSourceWithoutResolver(t *testing.T) {
-	checker := exec.Registry{}.Checker()
-	root := binary(t, checker, lang.OpAdd, leaf(1), leaf(2))
-	out, _, err := (plan.Planner[*expression]{Tree: tree{}, CodeSource: localCodeSource{}}).Rewrite(root)
+func TestPlannerAcceptsImplementationsWithoutResolver(t *testing.T) {
+	root := binaryNode(lang.OpAdd, leaf(1), leaf(2))
+	out, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}}).Rewrite(root)
 	if err != nil || evaluate(t, out) != int64(3) {
 		t.Fatal(out, err)
 	}
 }
-
 func TestElementCostUsesMetadataInsteadOfForm(t *testing.T) {
 	for _, form := range []string{"custom", "ScaleShift", "array.compare"} {
 		array := types.ArrayOf(types.FloatType)
 		input := &expression{typ: array, node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 10, Source: plan.Exact}}}}
-		code := &lang.Code{Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
-		root := &expression{typ: array, node: plan.Node[*expression]{Code: code, Children: []*expression{input}}}
+		i := &lang.Implementation{Expr: &expression{typ: types.Signature([]types.Type{types.UnitType}, array)}, Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
+		root := &expression{typ: array, node: plan.Node[*expression]{Implementation: i, Children: []*expression{input}}}
 		var operations plan.Estimate
-		_, _, err := (plan.Planner[*expression]{Tree: tree{}, CodeSource: localCodeSource{}, Trace: func(d plan.Decision) { operations = d.Local.ElementOps }}).Rewrite(root)
+		_, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}, Trace: func(d plan.Decision) { operations = d.Local.ElementOps }}).Rewrite(root)
 		if err != nil || !operations.Known() || operations.Value != 30 {
 			t.Fatal(form, operations, err)
 		}
+	}
+}
+
+type failingImplementationSource struct {
+	localImplementationSource
+	err error
+}
+
+func (s failingImplementationSource) Candidates(*lang.Implementation) ([]*lang.Implementation, error) {
+	return nil, s.err
+}
+func TestImplementationSourceErrors(t *testing.T) {
+	failure := errors.New("candidate could not be represented")
+	root := binaryNode(lang.OpAdd, leaf(1), leaf(2))
+	_, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: failingImplementationSource{err: failure}}).Rewrite(root)
+	if !errors.Is(err, failure) {
+		t.Fatal(err)
 	}
 }

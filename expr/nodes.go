@@ -33,6 +33,12 @@ type ArrayExpr struct {
 	Items []Expr
 }
 
+// TupleExpr is a nonempty ordered product, distinct from an Array.
+type TupleExpr struct {
+	Info
+	Items []Expr
+}
+
 // RecordExpr member order is not semantically significant.
 type RecordExpr struct {
 	Info
@@ -136,8 +142,18 @@ type Call struct {
 	Args   []Expr
 }
 
+// IntrinsicCall invokes a named builtin kernel. Name is the literal first Ic
+// operand. An optional second type value selects the result; only Args are
+// passed to the kernel, matched by their static types.
+type IntrinsicCall struct {
+	Info
+	Name   string
+	Result TypeExpr
+	Args   []Expr
+}
+
 type Pipeline struct {
 	Info
 	Input  Expr
-	Stages []*Call
+	Stages []Expr // calls, intrinsic names, or type values
 }

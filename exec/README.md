@@ -4,8 +4,8 @@
 [operand types](../types/README.md). The same executor can run concurrently
 on different values. Shared descriptors and interfaces live in
 [lang](../lang/README.md). Expressions and the [planner](../plan/README.md)
-depend on those contracts. The concrete engine has no dependency on AST
-nodes or evaluation frames. Supply `exec.Registry{}` explicitly when creating
+depend on those contracts. The engine emits executable `expr` nodes through
+its compiler adapter and has no dependency on program evaluation frames. Supply `exec.Registry{}` explicitly when creating
 an expression compiler.
 
 ```go
@@ -54,8 +54,10 @@ right operand only when its value is needed.
 
 ## Binary code
 
-An eager binary executor retains a [Code descriptor](../impl.md#5-operation-code)
-with the operation, input and result types, form and implementation.
+The native registration API uses an engine-local `exec.Code` binding
+with the operation, input and result types, form and implementation. This is
+a native extension-builder input and cache record; it is not part of `lang`,
+expression annotations, runtime function metadata or serialized programs.
 `Executor.Code()` returns an inspection copy. Code for a collection
 binds its `Child` once, even for empty input.
 
@@ -110,12 +112,10 @@ Use `ArithmeticE` or `ScaleE` for functions that can fail. `slices.Concat`
 concatenates overload lists. Hosts can also supply `Rule` functions to
 derive a result schema from both operand types during checking.
 
-`Executor.Plan` offers an inspection copy to a provider. Accept only when
-the provider preserves all semantics, including numeric precision and
-complete Map alignment. A declined operation runs locally. An accepted
-operation propagates provider errors directly. Implementations must be
-safe for concurrent use. `EvalRun` lets related calls share the current
-evaluation's `Run` and context.
+The compiler uses the single `lang.Provider.Prepare` contract. Providers receive
+executable expressions and ordinary functions; native binding records never
+cross that boundary. `EvalRun` lets related calls share the current evaluation's
+`Run` and context.
 
 ## First-class calls
 
@@ -143,9 +143,9 @@ result, err := k.Invoke(&exec.Run{Context: ctx}, v, 3.5) // 7.0
 `ResolveAs` additionally checks the required result, including on a
 cache hit. `Code.Route` supplies an argument or capture index for
 each slot. Nested partials compose routes with captures numbered from
-the outermost partial inward. A `CallProvider` can implement `PlanCall`
-to inspect this route, the bound child and the constraint code in
-`Children`. Its returned function receives the actual callee every time.
+the outermost partial inward. The compiler emits that composition as explicit
+function expressions. Providers inspect the expression and its signature;
+the selected function receives the actual callee on every invocation.
 `Registry.Describe` exposes types and declarations without captures.
 
 ### Declaring rules
@@ -191,10 +191,12 @@ The [expression planner](../plan/README.md)
 compares these choices with larger matches and can use different costs for
 different occurrences of the same signature.
 
-`exec.Checker` implements both `lang.Resolver` and `lang.CodeSource`.
-`Registry.NewChecker` returns their combined session interface for a compiler.
-Fusion provenance is held privately by that session. Inspection copies expose
-the checked operation and its laws while session facts remain in the engine.
+`Registry.NewChecker(resolver)` returns an adapter implementing `lang.Resolver`
+and `lang.Implementations`. Its results are `lang.Implementation` values with
+complete executable expressions and local cost facts. Signatures are derived
+from those expressions. Native binding caches and fusion provenance remain
+private to the engine session. The direct `Registry.Checker()` API remains
+available for native extension builders.
 
 ## Intrinsics
 
@@ -214,37 +216,52 @@ Jel exposes this Map as `$intr`. `$require($intr, key)` performs strict lookup;
 `$intr(key)` and `$lookup($intr, key)` retain optional lookup. The checker
 refines literal signature keys to exact callable types. Source
 `$intr("Add")(1, 2)` selects the Int overload and expands into a
-full lookup-and-call expression. A signature ascription resolves otherwise
+named `Ic` application after checking. A result type operand or signature ascription resolves otherwise
 ambiguous result overloads. Argument values are evaluated only when the
 selected function is called.
 
-`Registry.BindIntrinsic(name, signature)` binds concrete constructor entries for
-parameterized families. `Checker` implements the same `lang.IntrinsicResolver`
+`Registry.BindIntrinsic(name, signature)` binds concrete entries for
+parameterized kernel and constructor families. `Checker` implements the same `lang.IntrinsicResolver`
 contract and reuses its resolution session. Binding chooses the requested name
-and full signature; it performs no cost ranking. Constructors rebuild code with
-the child implementations supplied in the expression.
+and full signature; it performs no cost ranking. Constructors compose ordinary child functions supplied in the expression,
+without inspecting function backlinks or reselecting their implementations.
 
 | Constructor | Arguments before invocation |
 | --- | --- |
-| `jel.code.operator.v1` | Native function and implementation form |
+| `jel.code.operator.v1` | Native function |
 | `jel.code.array.left.v1`, `jel.code.map.zipExact.v1` | Selected element kernel |
 | `jel.code.partial.v1` | Selected target kernel |
 | `jel.code.MapEach.v1`, `jel.code.ScaleArray.v1` | Selected callback kernel |
 | `jel.code.Reduce.v1`, `jel.code.SumInt.v1` | Selected reduction kernel |
-| `jel.code.ScaleShift.v1`, `jel.code.array.compare.v1` | Outer kernel, inner kernel and inner origin |
+| `jel.code.ScaleShift.v1`, `jel.code.array.compare.v1` | First scalar function, second scalar function and inner origin |
 | `jel.code.field.v1` | Field label |
 | `jel.bind.v1` | Unbound kernel and callable value |
 | `jel.at.v1` | Source origin and kernel function |
 | `jel.code.checked.v1` | Kernel whose result must satisfy the output descriptor |
 
 Other resolved forms follow `jel.code.<Form>.v1`. Every concrete signature is
-an independent Map key. `Code.Kernel` and `Code.Parameters` describe the binding
-recipe; `Children` or `Child` retain its ordered child contracts. The compiler
-serializes this recipe as ordinary lookup and call expressions. A custom
-`CallRule` may assign its own kernel identity. Custom planner rewrites return a
-`lang.Kernel` and register that implementation with `WithIntrinsics`.
+an independent Map key. The selected expression contains all child functions
+and immutable parameters. The compiler serializes named `Ic` constructor applications, strict registry
+lookups for function values and ordinary calls of constructor results. Optional
+result type operands preserve complete signatures when loading JSON. A custom
+native rule is emitted with its selected name. Custom planner rewrites return
+an expression candidate from `Select`; register its named implementations
+with `WithIntrinsics`.
 
 Set `Intrinsic.Factory: true` for a pure constructor that returns a Function.
-It may inspect child code and immutable specialization data, but must not invoke
+It may compose child functions and immutable specialization data, but must not invoke
 children or read runtime inputs. Preparation can evaluate such constructors
 once. Ordinary kernels execute only during evaluation.
+
+
+`Cast` and `TupleAt` are ordinary parameterized intrinsic families, not
+constructors. `Cast` takes one value and uses the signature's result as its
+checked target type. The default engine supports representation-preserving
+widening and compatible narrowing, including narrowing from Any and unions.
+Disjoint types are rejected at binding; runtime narrowing validates the value.
+A concrete registered `Cast` signature can supply an additional conversion.
+
+`TupleAt` takes a Tuple and an Int index. Its result signature must name one
+of the Tuple's element types, and invocation validates the index and selected
+element type. It reads a stored scalar only when that element is requested.
+The compiler uses it to spread a Tuple without reevaluating its producer.

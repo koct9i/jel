@@ -175,6 +175,36 @@ func operands(v any, pos string, min, max int) ([]any, error) {
 
 func decodeOp(op string, payload any, pos string) (Expr, error) {
 	switch op {
+	case "@tuple":
+		args, err := operands(payload, pos, 1, -1)
+		if err != nil {
+			return nil, err
+		}
+		items, err := decodeList(args, pos, false)
+		return at(pos, &TupleExpr{Items: items}), err
+	case "Ic":
+		args, err := operands(payload, pos, 1, -1)
+		if err != nil {
+			return nil, err
+		}
+		name, ok := args[0].(string)
+		if !ok || name == "" {
+			return nil, syntax(pointer(pos, "0"), "Ic requires a nonempty literal intrinsic name")
+		}
+		items := make([]Expr, len(args)-1)
+		for i, arg := range args[1:] {
+			items[i], err = decodeExpr(arg, pointer(pos, strconv.Itoa(i+1)), false)
+			if err != nil {
+				return nil, err
+			}
+		}
+		call := at(pos, &IntrinsicCall{Name: name, Args: items})
+		if len(items) > 0 {
+			if result, typed := items[0].(TypeExpr); typed {
+				call.Result, call.Args = result, items[1:]
+			}
+		}
+		return call, nil
 	case "@guard":
 		obj, ok := payload.(map[string]any)
 		_, thenPresent := obj["then"]
@@ -369,13 +399,11 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		out := at(pos, &Pipeline{Input: es[0], Stages: make([]*Call, len(es)-1)})
+		out := at(pos, &Pipeline{Input: es[0], Stages: es[1:]})
 		for i, stage := range es[1:] {
-			call, ok := stage.(*Call)
-			if !ok {
-				return nil, syntax(pointer(pos, strconv.Itoa(i+1)), "pipeline stage must be a call")
+			if !pipelineStage(stage) {
+				return nil, syntax(pointer(pos, strconv.Itoa(i+1)), "pipeline stage must be a call, intrinsic name, or type value")
 			}
-			out.Stages[i] = call
 		}
 		return out, nil
 	case "()":

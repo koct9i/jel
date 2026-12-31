@@ -7,7 +7,7 @@ import (
 )
 
 // Pattern matches a checked application. Op tests operator identity, Form
-// tests the baseline code, and Callable and Type match the callee and result
+// tests the baseline form, and Callable and Type match the callee and result
 // types using shared bindings. Omitted fields impose no constraint.
 // A nested pattern with nil Args retains the whole subtree as an input.
 // Non-nil Args cover an eager operation and its operands.
@@ -28,7 +28,7 @@ type Match[E Expression] struct {
 }
 
 // Rule supplies an equivalent implementation for a typed fragment.
-// When can decline a match. Kernel runs only during emission. The rule must
+// When can decline a match. Select runs only during emission. The rule must
 // preserve evaluation order, values, errors and the checked result type.
 type Rule[E Expression] struct {
 	Name    string
@@ -37,9 +37,9 @@ type Rule[E Expression] struct {
 	// ElementOps estimates operations per visited element, defaulting to one.
 	ElementOps uint64
 	When       func(Match[E]) bool
-	Kernel     func(Match[E]) (lang.Kernel, error)
+	Select     func(Match[E]) (*lang.Implementation, error)
 	// Emit optionally constructs a custom replacement using the planned inputs.
-	Emit func(Match[E], *lang.Code, []E) E
+	Emit func(Match[E], *lang.Implementation, []E) E
 }
 
 // Application describes eager operands. Prefix expressions, such as a
@@ -78,14 +78,14 @@ func match[E Expression](p Pattern, tree Tree[E], e E, m *Match[E], root bool) b
 		return false
 	}
 	node := tree.Describe(e)
-	k := node.Code
+	k := node.Implementation
 	if p.Form != "" && (k == nil || k.Form != p.Form) {
 		return false
 	}
-	if p.Op != nil && (k == nil || !p.Op.Equal(k.Callable)) {
+	if p.Op != nil && (k == nil || !p.Op.Equal(k.Callable())) {
 		return false
 	}
-	if p.Callable.Defined() && (k == nil || !p.Callable.Match(k.Callable, m.Bindings)) {
+	if p.Callable.Defined() && (k == nil || !p.Callable.Match(k.Callable(), m.Bindings)) {
 		return false
 	}
 	if !root && p.Args == nil {

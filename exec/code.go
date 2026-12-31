@@ -12,21 +12,13 @@ type (
 	Op            = lang.Op
 	Value         = lang.Value
 	Run           = lang.Run
-	BinaryFunc    = lang.BinaryFunc
 	CallFunc      = lang.CallFunc
-	Overload      = lang.Overload
-	Code          = lang.Code
 	OperatorValue = lang.OperatorValue
 	FunctionValue = lang.FunctionValue
 	PartialValue  = lang.PartialValue
-	Input         = lang.Input
-	Laws          = lang.Laws
-	Truth         = lang.Truth
 	Metrics       = lang.Metrics
 	Pattern       = lang.Pattern
 	Bindings      = lang.Bindings
-	Provider      = lang.Provider
-	CallProvider  = lang.CallProvider
 	Intrinsic     = lang.Intrinsic
 )
 
@@ -50,12 +42,6 @@ var (
 	OpTypeOf    = lang.OpTypeOf
 	OpDescribe  = lang.OpDescribe
 	OpSignature = lang.OpSignature
-)
-
-const (
-	Unknown   = lang.Unknown
-	Proven    = lang.Proven
-	Disproven = lang.Disproven
 )
 
 // BinaryE adapts a fallible native function. Go checks that the function

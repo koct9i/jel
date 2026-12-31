@@ -130,19 +130,13 @@ func TestCallDiagnostics(t *testing.T) {
 	}
 }
 
-type callPlanner func(*exec.Code) (exec.CallFunc, bool)
-
-func (p callPlanner) PlanCall(k *exec.Code) (exec.CallFunc, bool) { return p(k) }
-
 func TestCallbackPlans(t *testing.T) {
 	var forms []string
-	c := plan.Compiler{CallProvider: callPlanner(func(k *exec.Code) (exec.CallFunc, bool) {
-		forms = append(forms, k.Form)
-		if k.Form == "ScaleArray" {
-			callback := k.Children[0]
-			if callback.Child.Op != lang.OpMul || callback.Child.Left != types.FloatType || !callback.Route[1].Captured {
-				t.Fatal(callback)
-			}
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+		form := selectedForm(e)
+		forms = append(forms, form)
+		if form == "ScaleArray" && (!hasIntrinsic(e, "Mul") || !hasIntrinsic(e, "jel.code.partial.v1")) {
+			t.Fatal("missing callback expression", e)
 		}
 		return nil, false
 	}), Operations: exec.Registry{}}
@@ -160,12 +154,13 @@ func TestCallbackPlans(t *testing.T) {
 
 func TestReusablePartialPlan(t *testing.T) {
 	plans := 0
-	c := plan.Compiler{CallProvider: callPlanner(func(k *exec.Code) (exec.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+		form := selectedForm(e)
 		plans++
-		if k.Form != "partial" || k.Child.Op != lang.OpMul {
-			t.Fatal(k.Form)
+		if form != "partial" || !hasIntrinsic(e, "Mul") {
+			t.Fatal(form)
 		}
-		return func(r *exec.Run, v any, a []any) (any, error) { return k.Invoke(r, v, a...) }, true
+		return func(r *exec.Run, v any, a []any) (any, error) { return local.Apply(r, local, a) }, true
 	}), Operations: exec.Registry{}}
 	p, err := c.Compile(parse(t, `$double:=(*)(_, $factor);$hundred:=(*)(_,100);[$double(3.5),$hundred(3.5),$double(3.5)]`), types.NeverType, map[string]expr.Type{"factor": types.IntType})
 	if err != nil || plans != 1 {

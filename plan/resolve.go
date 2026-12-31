@@ -97,7 +97,7 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 	case *expr.Block:
 		s = s.nested()
 		block := &expr.Block{}
-		a.views = make([]*lang.Code, len(n.Bindings))
+		a.views = make([]*lang.Implementation, len(n.Bindings))
 		for _, b := range n.Bindings {
 			if b.Context {
 				return nil, fmt.Errorf("a block binding cannot bind the context")
@@ -131,6 +131,27 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, err
 		}
 		out = expr.Rebuild(e, []expr.Expr{base, body})
+	case *expr.Pipeline:
+		input, stages := n.Input, append([]expr.Expr(nil), n.Stages...)
+		for {
+			previous, ok := input.(*expr.Pipeline)
+			if !ok {
+				break
+			}
+			stages = append(append([]expr.Expr(nil), previous.Stages...), stages...)
+			input = previous.Input
+		}
+		base, err := c.resolve(input, s)
+		if err != nil {
+			return nil, err
+		}
+		for i, stage := range stages {
+			stages[i], err = c.resolve(stage, s)
+			if err != nil {
+				return nil, err
+			}
+		}
+		out = &expr.Pipeline{Input: base, Stages: stages}
 	case *expr.Ascription:
 		x, err := c.resolve(n.Expr, s)
 		if err != nil {
@@ -148,7 +169,7 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		}
 		return t, nil
 	case *expr.Integer, *expr.String, *expr.Boolean, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
-		*expr.ArrayExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Field, *expr.Call:
+		*expr.ArrayExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Field, *expr.Call, *expr.IntrinsicCall:
 		children := expr.Children(e)
 		for i, child := range children {
 			x, err := c.resolve(child, s)
@@ -159,7 +180,10 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		}
 		out = expr.Rebuild(e, children)
 		if call, ok := out.(*expr.Call); ok {
-			a.views = make([]*lang.Code, len(call.Args))
+			a.views = make([]*lang.Implementation, len(call.Args))
+		}
+		if call, ok := out.(*expr.IntrinsicCall); ok {
+			a.views = make([]*lang.Implementation, len(call.Args))
 		}
 	default:
 		return nil, fmt.Errorf("%s: compilation is not implemented for %T", e.Origin(), e)
@@ -167,7 +191,6 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 	out.SetOrigin(e.Origin())
 	out.SetType(types.UnresolvedType)
 	out.SetOriginal(e)
-	out.SetCode(nil)
 	out.SetMetrics(lang.Metrics{})
 	c.nodes[out] = a
 	return out, nil

@@ -48,10 +48,10 @@ func TestScaleShift(t *testing.T) {
 	fused := planMaps(t, plan.Compiler{Operations: exec.Registry{}})
 	plain := planMaps(t, plan.Compiler{Estimate: separateMaps, Operations: exec.Registry{}})
 	root := fused.Root().(*expr.Guard).Then.(*expr.Call)
-	if root.Code().Form != "ScaleShift" || len(root.Args) != 4 || root.Args[2].Original() != root.Original().(*expr.Call).Args[0].(*expr.Call).Args[1] {
+	if selectedForm(root) != "ScaleShift" || len(root.Args) != 4 || root.Args[2].Original() != root.Original().(*expr.Call).Args[0].(*expr.Call).Args[1] {
 		t.Fatal(root)
 	}
-	if plain.Root().Code().Form != "ShiftArray" || plain.Root().(*expr.Call).Args[1].Code().Form != "ScaleArray" {
+	if selectedForm(plain.Root()) != "ShiftArray" || selectedForm(plain.Root().(*expr.Call).Args[1]) != "ScaleArray" {
 		t.Fatal(plain.Root())
 	}
 	for _, pair := range [][2]int64{{2, 1}, {-4, 7}, {3, -1}} {
@@ -111,7 +111,7 @@ func TestScaleShiftBoundaries(t *testing.T) {
 	} {
 		p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, source), types.NeverType)
 		if err := expr.Walk(p.Root(), func(e expr.Expr) error {
-			if k := e.Code(); k != nil && k.Form == "ScaleShift" {
+			if _, ok := e.(*expr.Call); ok && selectedForm(e) == "ScaleShift" {
 				t.Fatal(source)
 			}
 			return nil
@@ -124,7 +124,7 @@ func TestScaleShiftBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, "$mul:=(*)(_,2); $add:=(+)(_,1); $map($map([1.5],$mul),$add)"), types.NeverType)
-	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.Array{4.0}) || p.Root().(*expr.Block).Result.Code().Form != "ScaleShift" {
+	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.Array{4.0}) || selectedForm(p.Root().(*expr.Block).Result) != "ScaleShift" {
 		t.Fatal(v, err)
 	}
 }
@@ -161,7 +161,7 @@ func TestPlanningTimeAndTrace(t *testing.T) {
 			}
 		}, Operations: exec.Registry{}}
 		p := planMaps(t, c)
-		if trace.Selected != tc.fuse || (p.Root().Code().Form == "ScaleShift") != tc.fuse || trace.Stats.Items.Source != plan.Provider ||
+		if trace.Selected != tc.fuse || (selectedForm(p.Root()) == "ScaleShift") != tc.fuse || trace.Stats.Items.Source != plan.Provider ||
 			trace.Total.Calls.Value != 1 || trace.Previous.Calls.Value != 2 || trace.Total.ElementOps.Value != 2*tc.n || trace.Previous.ElementOps.Value != 2*tc.n ||
 			trace.Total.AllocBytes.Value != 8*tc.n || trace.Previous.AllocBytes.Value != 16*tc.n ||
 			trace.Previous.TimePerRun(tc.runs).Value != 100+4*tc.n || trace.Total.TimePerRun(tc.runs).Value != 100+2*tc.n+600/float64(tc.runs) {
@@ -184,9 +184,9 @@ func TestPlanningUnknownAndEmpty(t *testing.T) {
 }
 
 func TestSimplifyAndEmit(t *testing.T) {
-	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: lang.OpDiv}, Metrics: exec.Metrics{Work: 100}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
+	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: lang.OpDiv}, Metrics: exec.Metrics{Work: 100}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 		t.Fatal("prepared a losing candidate")
-		return lang.Kernel{}, nil
+		return nil, nil
 	}}
 	tree := parse(t, "[false and (1/0=0), true or (1/0=0), 4/2]")
 	p := compilePlan(t, plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{rule}, Operations: exec.Registry{}}, tree, types.NeverType)
@@ -210,7 +210,7 @@ func BenchmarkScaleShift(b *testing.B) {
 		args := expr.Record{"x": x, "a": int64(2), "b": int64(1)}
 		for _, c := range []plan.Compiler{{}, {Estimate: separateMaps}} {
 			p := planMaps(b, c)
-			b.Run(fmt.Sprintf("%s/%d", p.Root().Code().Form, n), func(b *testing.B) {
+			b.Run(fmt.Sprintf("%s/%d", selectedForm(p.Root()), n), func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					if _, err := p.Eval(nil, args); err != nil {
@@ -253,20 +253,21 @@ func TestPlanningIncompleteTiming(t *testing.T) {
 		return cost
 	}, Operations: exec.Registry{}}
 	p := planMaps(t, c)
-	if p.Root().Code().Form != "MapEach" || p.Cost().RunNS.Value != 2 || p.Cost().Metrics != p.Metrics() {
+	if selectedForm(p.Root()) != "MapEach" || p.Cost().RunNS.Value != 2 || p.Cost().Metrics != p.Metrics() {
 		t.Fatal(p.Cost())
 	}
 }
 
 func TestGuardPreservesPlannedInputs(t *testing.T) {
 	executions := 0
-	c := plan.Compiler{CallProvider: callPlanner(func(k *exec.Code) (exec.CallFunc, bool) {
-		if k.Form != "array.left" {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+		form := selectedForm(e)
+		if form != "array.left" {
 			return nil, false
 		}
 		return func(run *exec.Run, callee any, args []any) (any, error) {
 			executions++
-			return k.Invoke(run, callee, args...)
+			return local.Apply(run, local, args)
 		}, true
 	}), Operations: exec.Registry{}}
 	tree := parse(t, "$map($map($ + 1, (*)(_,2)), (+)(_, $b))")
@@ -302,8 +303,8 @@ func TestScaleShiftRequiresStandardArithmetic(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := planMaps(t, plan.Compiler{Operations: reg})
-	if p.Root().Code().Form != "ShiftArray" {
-		t.Fatal(p.Root().Code().Form)
+	if selectedForm(p.Root()) != "ShiftArray" {
+		t.Fatal(selectedForm(p.Root()))
 	}
 	v, err := p.Eval(nil, expr.Record{"x": expr.Array{1.5}, "a": int64(2), "b": int64(1)})
 	if err != nil || !reflect.DeepEqual(v, expr.Array{42.0}) {

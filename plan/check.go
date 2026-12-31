@@ -72,6 +72,16 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			}
 		}
 		return types.ArrayOf(element), nil
+	case *expr.TupleExpr:
+		items := make([]types.Type, len(n.Items))
+		for i, item := range n.Items {
+			t, err := c.check(item)
+			if err != nil {
+				return types.InvalidType, err
+			}
+			items[i] = t
+		}
+		return types.TupleOf(items...), nil
 	case *expr.RecordExpr:
 		fields := make(map[string]types.Type, len(n.Fields))
 		for _, name := range sortedKeys(n.Fields) {
@@ -92,6 +102,10 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
 		return t, nil
+	case *expr.IntrinsicCall:
+		return c.checkIntrinsicCall(n, nil)
+	case *expr.Pipeline:
+		return c.checkPipeline(n, nil)
 	case *expr.Ascription:
 		view, err := c.ascribe(n.Expr, n.TypeExpr.Resolved())
 		if err != nil {
@@ -104,12 +118,12 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, err
 		}
-		code, err := c.checker.Resolve(n.Op, args.Left, args.Right)
+		implementation, err := c.checker.Resolve(n.Op, args.Left, args.Right)
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
-		c.setCode(n, code)
-		return code.Result, nil
+		c.setImplementation(n, implementation)
+		return implementation.Result(), nil
 	case *expr.Logical:
 		args, err := n.Pair.Map(c.check)
 		if err != nil {
@@ -127,13 +141,12 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, err
 		}
-		impl, err := c.checker.LookupField(t, n.Name)
+		impl, err := c.checker.Field(t, n.Name)
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
-		result := c.bindExecutor(n, impl, lang.OpField, "field", t)
-		c.state(n).code.Parameters = []any{n.Name}
-		return result, nil
+		c.setImplementation(n, impl)
+		return impl.Result(), nil
 	case *expr.Filter:
 		return c.checkBody(n, lang.OpFilter, "filter", n.Base, n.Predicate)
 	case *expr.Projection:
@@ -142,26 +155,13 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 	return types.InvalidType, fmt.Errorf("%s: checking is not implemented for %T", e.Origin(), e)
 }
 
-// Deferred operands remain under the expression's evaluation convention.
-func (c *compilation) bindExecutor(e expr.Expr, impl lang.Executor, op lang.Op, form string, args ...types.Type) types.Type {
-	metrics := lang.Metrics{Work: 1}
-	if _, many := lang.ItemType(args[0]); many {
-		metrics.Allocations, metrics.Traversals = 1, 1
-	}
-	c.setCode(e, &lang.Code{Op: op, Form: form, Callable: types.UnitType, Args: args,
-		Kernel:   lang.Kernel{Name: "jel.code." + form + ".v1", Factory: true},
-		Overload: lang.Overload{Result: impl.Type()}, Metrics: metrics,
-		Call: func(run *lang.Run, _ any, args []any) (any, error) { return impl.EvalRun(run, args...) },
-	})
-	return impl.Type()
-}
-
 func (c *compilation) bind(e expr.Expr, pos string, op lang.Op, args ...types.Type) (types.Type, error) {
-	impl, err := c.checker.Lookup(op, args...)
+	implementation, err := c.checker.Syntax(op, args...)
 	if err != nil {
 		return types.InvalidType, fmt.Errorf("%s: %w", pos, err)
 	}
-	return c.bindExecutor(e, impl, op, op.Source(), args...), nil
+	c.setImplementation(e, implementation)
+	return implementation.Result(), nil
 }
 
 func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body expr.Expr) (types.Type, error) {
@@ -220,6 +220,9 @@ func (c *compilation) checkBlock(n *expr.Block) (types.Type, error) {
 			return types.InvalidType, fmt.Errorf("%s: %s: %w", n.Origin(), sym.name, err)
 		}
 		sym.intrinsicMap = c.intrinsicMap(b.Value)
+		if value, ok := c.constantValue(b.Value); ok {
+			sym.value, sym.constant = value, true
+		}
 	}
 	t, err := c.check(n.Result)
 	if err != nil {

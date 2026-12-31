@@ -24,19 +24,19 @@ The implementation uses Go 1.27 and separates syntax, runtime types, storage and
 | --- | --- |
 | [`types`](types/README.md) | Runtime descriptors, name resolution, assignability and host schema validation |
 | [`store`](store/README.md) | Generic scalar and collection interfaces, in-memory storage and generated values |
-| [`lang`](lang/README.md) | Operation definitions, execution contracts, code descriptors and callable values |
-| [`exec`](exec/README.md) | Native operations, registry resolution, collection execution and code preparation |
+| [`lang`](lang/README.md) | Operation definitions, expression candidates, execution contracts and callable values |
+| [`exec`](exec/README.md) | Native operations, registry resolution, collection execution and expression emission |
 | [`plan`](plan/README.md) | Binding, checking, expression planning, preparation and runnable programs |
 | [`expr`](expr/README.md) | Source and JSON syntax, node structure, annotations, traversal and copying |
 | [`jel.go`](jel.go) | Command-line evaluation of a program supplied as arguments |
 
-`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. `types.OperatorType` owns immutable operator declaration and syntax metadata: name, source spelling, arity, precedence, evaluation convention and callable/builtin flags. `lang` declares built-in descriptor instances and holds separate indexes by name, source spelling and lexical builtin name. `lang.Op` aliases `*types.OperatorType`; built-in variables, AST operations, checked code and execution APIs carry these pointers directly. Every index references the same declared pointer; type checking, syntax and reflection share it. Text and JSON codecs resolve names, source spellings and syntax tags at their boundaries. Operator equality follows descriptor identity; aliases reuse pointers. Type keys preserve that declaration identity. `exec` implements the execution contracts using types and storage. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete engine. The CLI supplies `exec.Registry{}` for built-in execution.
+`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. `types.OperatorType` owns immutable operator declaration and syntax metadata: name, source spelling, arity, precedence, evaluation convention and callable/builtin flags. `lang` declares built-in descriptor instances and holds separate indexes by name, source spelling and lexical builtin name. `lang.Op` aliases `*types.OperatorType`; built-in variables, AST operations, checked code and execution APIs carry these pointers directly. Every index references the same declared pointer; type checking, syntax and reflection share it. Text and JSON codecs resolve names, source spellings and syntax tags at their boundaries. Operator equality follows descriptor identity; aliases reuse pointers. Type keys preserve that declaration identity. `exec` implements execution using types and storage, and its compiler adapter emits `expr` nodes. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete engine. The CLI supplies `exec.Registry{}` for built-in execution.
 
 | Stage | Input | Result |
 | --- | --- | --- |
 | Parse or decode | Source text or JSON syntax | A syntax tree with source locations |
 | Resolve | Syntax, input schema and external names | A private copy with bound lexical symbols |
-| Check | Bound expressions and runtime descriptors | Types and valid local code contracts |
+| Check | Bound expressions and runtime descriptors | Types and valid function-expression candidates |
 | Simplify | A checked tree and proven conditions | An equivalent checked tree |
 | Plan | Checked operations, rewrite rules and estimates | A choice of implementation for each required subtree |
 | Lower | Winning choices | A serializable expression with named intrinsic calls |
@@ -87,27 +87,59 @@ These interfaces provide the storage boundary for future database and API adapte
 
 The source parser and JSON decoder construct the same concrete `Expr` types. `Children` and `Walk` follow expression positions. Type annotations have their own traversal through `TypeChildren` and `WalkType`. Syntax validation detects cycles, duplicate object keys, invalid operand shapes and illegal binding positions before resolution.
 
-A common embedded `Info` records origin, current type, original syntax, selected code and estimated subtree metrics. `Expr.Type()` exposes the current runtime descriptor. Annotation setters let the owning layer update type, origin, code, metrics and source links on private copies. `Expr.Original()` links a compiled occurrence to the caller's syntax wherever available. Runtime evaluation never follows that link.
+A common embedded `Info` records origin, current type, original syntax and estimated subtree metrics. `Expr.Type()` exposes the current runtime descriptor. Annotation setters let the owning layer update type, origin, metrics and source links on private copies. `Expr.Original()` links a compiled occurrence to the caller's syntax wherever available. Runtime evaluation never follows that link.
 
-`lang.Expr` provides the shared read-only methods `Origin()`, `Type()`, `Metrics()` and `Code()`. Metrics describe the whole executable subtree, and code inspection returns a copy. `expr.Expr` embeds that interface and adds source links and structural annotation setters. The planner's `Expression` constraint embeds `lang.Expr` with comparability for occurrence identity. Its adapter supplies local costs and the original bound code needed for candidate lookup. Tree traversal and construction remain in the adapter, allowing other expression representations to use the same planner.
+`lang.Expr` provides the shared read-only methods `Origin()`, `Type()` and `Metrics()`. Metrics describe the whole executable subtree. Selected implementations are ordinary expressions, with no separate code annotation. `expr.Expr` embeds that interface and adds source links and structural annotation setters. The planner's `Expression` constraint embeds `lang.Expr` with comparability for occurrence identity. Its adapter supplies local costs and an expression candidate for implementation lookup. Tree traversal and construction remain in the adapter, allowing other expression representations to use the same planner.
 
-Resolution copies each occurrence and binds references to lexical symbols. Functions, blocks, filters and projections retain their scope rules when rebuilt. Checking resolves type annotations, infers callable inputs where a call supplies them, and assigns valid local code. Strict infix operations and explicit calls through an operator value use the same resolver. Short-circuit operators and item callbacks retain control over evaluation.
+Resolution copies each occurrence and binds references to lexical symbols. Functions, blocks, filters and projections retain their scope rules when rebuilt. Checking resolves type annotations, infers callable inputs where a call supplies them, and produces valid expression candidates. Strict infix operations and explicit calls through an operator value use the same resolver. Short-circuit operators and item callbacks retain control over evaluation.
 
-`plan.Compiler` configures types, operations, rewrite rules, planning estimates and providers. `Compiler.Planning` supplies input statistics and expected program reuse. `Compiler.Estimate` adjusts the local cost of each candidate. `Compiler.Trace` receives comparisons between alternatives, including estimates and the reason for selection. A compilation owns its checker and planner caches. The expression checker consumes `lang.Resolver` and the planner consumes `lang.CodeSource`, with both supplied by the same session. `Compiler.Operations` is an explicit `lang.Registry` dependency. The convenience function accepts that dependency as its last argument, as in `plan.Compile(tree, input, names, exec.Registry{})`.
+`plan.Compiler` configures types, operations, rewrite rules, planning estimates and providers. `Compiler.Planning` supplies input statistics and expected program reuse. `Compiler.Estimate` adjusts the local cost of each candidate. `Compiler.Trace` receives comparisons between alternatives, including estimates and the reason for selection. A compilation owns its checker and planner caches. The expression checker consumes `lang.Resolver` and the planner consumes `lang.Implementations`, with both supplied by the same session. `Compiler.Operations` is an explicit `lang.Registry` dependency. The convenience function accepts that dependency as its last argument, as in `plan.Compile(tree, input, names, exec.Registry{})`.
 
 The generic `plan.Planner[E]` owns matching, cost propagation and selection.
 Its result is lowered to the executable expression vocabulary: values,
 references, construction, lexical functions and bindings, partial construction,
-guards, ascriptions and ordinary function calls. Every selected operation is a
-named intrinsic reference. `Program.Root()` returns an inspection copy of this
-tree, and program JSON encodes that same executable tree. Source syntax is
-available separately through `Program.SourceJSON()`. Code annotations describe
-inspection and estimates; execution never uses a source operator's annotation
-as a hidden instruction.
+guards, ascriptions, intrinsic calls and ordinary function calls. Every selected
+operation has a named intrinsic reference. `Program.Root()` returns an inspection
+copy of this tree, and program JSON encodes that same executable tree. Source syntax is
+available separately through `Program.SourceJSON()`. Programs retain no native
+binding records. Selected names, signatures, child functions and fallback
+behavior are visible in the executable expression tree.
 
-Intrinsic references use strict lookup by name and complete function signature.
-Parameterized implementations use explicit applications of named constructors,
-whose arguments are child kernel functions and immutable specialization data.
+Source pipelines accept call, String and type targets. A String target
+spreads a Tuple into an intrinsic call. A type target supplies an expected
+type to inference and checks the resulting cast. For
+`(1,2) ~> "Add" ~> Int`, the result type participates in matching before
+the intrinsic is selected. `plan/pipeline.go` expands these forms before
+optimization. Literal Tuples become argument lists; general Tuple producers
+are bound once and read with typed `TupleAt` applications. Checked narrowing
+uses a `Cast` intrinsic, while widening and callable specialization reuse
+ascription and callable views. No operand is evaluated to infer its type.
+
+Known type values are callable with one value argument. `Int(value)` and
+`$T := type(Int); $T(value)` use the same checked cast and expected-type
+inference as `value ~> Int`. `plan/call.go` expands these calls through the
+pipeline cast helper; there is no separate runtime type-call operation.
+`plan/constant.go` recognizes literal and lexical String/Type constants without
+executing applications. Runtime-dependent type callees and blank arguments
+are rejected during checking. `type(T)` is the general text spelling of a
+type value; capitalized named types can be written directly as callees.
+
+`expr.IntrinsicCall` represents the special operator `Ic`. Its first JSON operand
+is a nonempty literal name. An optional second type value selects the result;
+the remaining operands are eager call arguments.
+For example, `{"Ic":["Add",1,2]}` selects `Add` by the static types `(Int, Int)`
+and passes only `1, 2`. The checker matches exact argument types and rejects
+ambiguous results unless a result selector or ascription supplies the result type.
+For example, `{"Ic":["Add",{"@type":"Int"},1,2]}` selects the complete signature
+while still passing only `1, 2`. Names bypass
+lexical bindings. Preparation stores the selected function separately from a
+constant result; execution performs no registry lookup or overload selection.
+Arguments run once from left to right and stop at the first error.
+
+First-class intrinsic function references use strict lookup by name and complete
+function signature. Parameterized implementations use `Ic` applications of
+named constructors, whose arguments are child kernel functions and immutable
+specialization data.
 For example, an Array broadcast constructor receives its selected scalar
 kernel. Its returned function accepts the current callable followed by the
 operation's arguments. Native operator adapters preserve evaluation of dynamic
@@ -164,7 +196,9 @@ Run `go test ./...`, `go test -race ./...` and `go vet ./...` from the module ro
 
 ## 5. Operation code
 
-Jel binds each operator once, when it checks an expression. A `Code` value records the input and result types, the chosen semantics and a callable implementation. Every evaluation of the checked expression reuses this value.
+Jel checks each operator against static types. A `lang.Implementation` pairs a function expression with local planning facts: form, metrics and element work. Its signature is derived from `Expr.Type()`, rather than copied into another executable object. Checking and planning use these candidates; lowering places the selected expression in the program.
+
+Native extension adapters such as `exec.Overload` and the native resolver's `exec.Code` binding remain in the concrete engine. They are not shared language contracts, expression annotations or runtime function backlinks. The native registration sketches below use these engine-local types.
 
 ### Intrinsic registry
 
@@ -184,8 +218,10 @@ and host operations. For example, the native addition overloads are keyed by
 parameterized kernels. Entries retain implementations in memory; serialized
 code retains only their names and type expressions.
 
-An intrinsic application is a normal function call whose callee is
-`$require($intr, key)`. General Map application and `$lookup` retain their
+An intrinsic application uses `Ic(name, args...)`. It is equivalent to a strict
+lookup of `{name, signature}` in the builtin intrinsic registry followed by a
+function call. Explicit `$require($intr, key)` remains available for first-class
+function values. General Map application and `$lookup` retain their
 optional lookup semantics. `$require` returns the value or reports a missing
 key. With a literal intrinsic key, the checker validates the exact signature
 and reports a missing entry during compilation.
@@ -195,8 +231,11 @@ static argument types. A function ascription can also supply the complete
 expected signature. An ambiguous selection requires an explicit signature;
 selection never evaluates argument values or inspects runtime types. Checking
 expands the convenience into a strict lookup with a complete signature key
-before expression planning. The expanded tree uses the existing Record,
-type-value, reference and call nodes and can be encoded and compiled again.
+before expression planning. Lowering replaces direct applications of these
+references with `Ic`. Generated calls retain explicit second-operand result
+selectors so result overloads and constructor families can recover their complete keys
+when compiled again. Neither arguments nor runtime type values are read to
+select a kernel.
 
 Generated builtin references use `{"@builtin":"intr"}` or
 `{"@builtin":"require"}` to preserve binding under lexical shadowing.
@@ -213,13 +252,13 @@ Consider `$latency * 3`, where `$latency` has type `Map<Host, Duration>`. The ch
 |---|---|---|
 | Go compilation | Check generic adapters and instantiate native functions for concrete Go types. | Typed implementations |
 | Registry construction | Expand finite overload families, group them by operation and reject duplicate signatures. | Immutable operation table |
-| Jel compilation | Resolve operand types, select overloads and construct any parameterized code. | Checked expressions with bound code |
+| Jel compilation | Resolve operand types and construct baseline function expressions. | Checked expressions and expression candidates |
 | Execution planning | Choose local evaluation or delegate an equivalent fragment to a provider. | Execution plan |
 | Evaluation | Supply values, run the bound operations and check data-dependent conditions. | Value or error |
 
 The built-in table can be assembled during Go package initialization. A host that adds operations can build a separate registry before compiling programs. A compiled program keeps its registry stable.
 
-### 5.2 A common representation
+### 5.2 Native registration representation
 
 The Go snippets illustrate the interfaces and are intended to be read alongside the [expression design](#4-expressions-and-compilation). They assume the existing Jel type descriptors and a `Run` holding the evaluation context. In the code and matching sketches, `*Type` stands for a runtime descriptor. The implementation uses `types.Type` with the non-nil contract from [runtime types](#2-runtime-types). `Value` aliases `any`.
 
@@ -491,7 +530,7 @@ For the last row, the top-level operand pair matches no matrix rule. Lifting rem
 
 ### 5.8 Connect the code to the interpreter and Store
 
-The checked binary AST node retains its operation and selected code for planning. Lowering replaces it with an ordinary call through the named intrinsic Map. Its child kernel functions and immutable parameters are explicit expressions, so JSON retains the chosen implementation. Preparation binds these functions and optional providers. Evaluation reads arguments once and calls the prepared function with the current run. Deferred operands and item bodies remain lexical functions.
+The checked binary AST node retains its operation; its compilation session keeps an expression candidate for planning. Lowering constructs its selected kernel with named `Ic` applications and invokes the resulting function. Its child kernel functions and immutable parameters are explicit expressions, so JSON retains the chosen implementation. Preparation binds these functions and optional providers. Evaluation reads arguments once and calls the prepared function with the current run. Deferred operands and item bodies remain lexical functions.
 
 A Store view supplies values for one evaluation. A provider may accept a typed fragment during planning. Translate the bound operation and its children, including any numeric promotion and alignment policy. When a provider declines, the interpreter can execute that fragment locally or delegate a smaller part. A provider execution failure propagates as an error.
 
@@ -814,7 +853,7 @@ The planner takes a checked `Expr` tree and chooses implementations. Lowering tu
 
 The Go excerpts describe interfaces and algorithms. They use the preceding chapters’ types and omit routine constructors and error plumbing.
 
-The implemented `plan` package owns `Planner[E]`, `Pattern`, `Rule[E]`, `Snapshot`, `Stats`, `Cost` and decision traces. Its `Tree[E]` adapter provides node descriptions, simplification and rebuilding. The Jel adapter in `plan` retains lexical scopes and capture guards while preserving source links on `expr` nodes. Matching and pricing operate on immutable checked occurrences. Only winning choices prepare replacement code. Per-element work comes from `Code.ElementOps` or `Rule.ElementOps`, independently of form names.
+The implemented `plan` package owns `Planner[E]`, `Pattern`, `Rule[E]`, `Snapshot`, `Stats`, `Cost` and decision traces. Its `Tree[E]` adapter provides node descriptions, simplification and rebuilding. The Jel adapter in `plan` retains lexical scopes and capture guards while preserving source links on `expr` nodes. Matching and pricing operate on immutable checked occurrences. Only winning choices prepare replacement code. Per-element work comes from `Implementation.ElementOps` or `Rule.ElementOps`, independently of form names.
 
 The planning sketches develop environments, requested layouts and provider costs beyond the current native-layout planner. Their `Call(kernel, ...)` denotes ordinary application through a complete intrinsic key. The [compilation overview](#4-expressions-and-compilation) describes the implemented APIs and fusion rules.
 
@@ -867,7 +906,7 @@ Create one planner per compilation. Its snapshot fixes provider capabilities, av
 | Lower | Planned tree | Serializable expressions with intrinsic calls |
 | Prepare | Lowered tree | Provider bindings and prepared function values |
 
-All stages use the same concrete expression family. Lowering emits ordinary calls and function values, with explicit guards for fallback behavior. The JSON codec encodes source and executable forms. References, literals and lexical bindings retain their node types.
+All stages use the same concrete expression family, including Tuple construction. Lowering emits `Ic`, ordinary calls and function values, with explicit guards for fallback behavior. The JSON codec encodes source and executable forms. References, literals and lexical bindings retain their node types.
 
 The compiler calls `Plan` after checking and freezes the returned root into the program. Each simplification pass receives the root returned by the preceding pass.
 
@@ -966,7 +1005,7 @@ type Cost struct {
 }
 ```
 
-Each `Code` value supplies its **local** cost, excluding evaluation of its input expressions. `SetupNS` is paid once when preparing a plan. The remaining fields describe one program run under the requested environment, including expected invocation counts. `Calls` counts invocations and `ElementOps` counts scalar work inside them.
+Each `lang.Implementation` supplies its **local** cost, excluding evaluation of its input expressions. `SetupNS` is paid once when preparing a plan. The remaining fields describe one program run under the requested environment, including expected invocation counts. `Calls` counts invocations and `ElementOps` counts scalar work inside them.
 
 Keep the metrics separate. Fusion often saves memory traffic, predicate ordering changes invocation counts, and provider execution introduces transfers. A model can estimate time from these counters or use a measured performance curve. Avoid charging the same work through both routes. Total allocated bytes and peak live memory are different quantities.
 
@@ -1123,22 +1162,27 @@ The break-even size is `300 / R` elements. For a single run, keep the separate c
 
 ### 7.7 Assigning execution code
 
-Only winning rewrites invoke `Rule.Kernel`. The selector returns a stable
-`lang.Kernel` identity, with `Factory: true` when the entry constructs a kernel
-from explicit children and immutable parameters. `Rule.Emit` may build a custom
-replacement while preserving type, origin and total metrics. Host rewrites
-register their implementations through `Registry.WithIntrinsics`.
+Only winning rewrites invoke `Rule.Select`. It returns a `lang.Implementation`
+containing the complete selected function expression. `Rule.Emit` may construct
+a custom replacement while preserving type, origin and total metrics. The
+planner validates candidate signatures and propagates selection errors. Host
+rewrites register named functions through `Registry.WithIntrinsics`;
+`exec.NamedImplementation` constructs a native candidate when useful.
 
-`Code.Function()` exposes an unbound function with the current callable first,
-then the ordered operation arguments. Non-callable forms use Unit in the first
-position. `Code.View(target, signature)` binds a callable. Lowering emits
-`jel.bind.v1` when that binding needs a value from the current evaluation.
+Function expressions accept the current callable first, then the operation's
+ordered arguments. Non-callable forms use Unit in the first position. Lowering
+emits `jel.bind.v1` when a callable view needs a value from the current evaluation.
+The returned ordinary function carries no compiler or native binding backlink.
 
-Intrinsic lookup, constructor application and kernel invocation are ordinary
-`expr.Call` nodes. Preparation evaluates declared pure constructors with static
-inputs, then offers their resulting whole kernels to providers. Child code
-descriptions are not prepared separately from a selected composite kernel.
-Provider preparation errors prevent publication of the program.
+Named intrinsic and constructor applications are `expr.IntrinsicCall` nodes
+(`Ic`); function-value lookups and invocation of constructed functions remain
+ordinary `expr.Call` nodes. Preparation evaluates declared pure constructors with static
+inputs, then offers their resulting whole functions to the single
+`Provider.Prepare(expression, local)` contract. Providers receive copies of
+actual executable expressions and must preserve the function signature. Child
+function descriptions are not prepared separately from a selected composite.
+Preparation is shared by expression identity across source-location adapters.
+Errors and invalid accepted functions prevent publication of the program.
 
 Evaluation keeps frames and `lang.Run` local to each invocation. It evaluates
 eager arguments once, left to right, then invokes the prepared function. The

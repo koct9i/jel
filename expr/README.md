@@ -3,10 +3,12 @@
 Package `github.com/koct9i/jel/expr` implements the
 [public JSON syntax tree](../jel.md#17-public-syntax-tree-in-json), with concrete
 Go nodes shared by source, checked and lowered executable expressions.
+Selected implementations are represented by that same syntax, with no separate
+code annotation.
 Every node also implements the shared `lang.Expr` interface.
 
 `expr.Expr` embeds the shared `lang.Expr` interface, which exposes `Origin()`,
-`Type()`, subtree `Metrics()` and `Code()` inspection. Its additional
+`Type()` and subtree `Metrics()`. Its additional
 methods expose original syntax and annotation setters for other layers. Concrete
 nodes keep the same representation when viewed through either interface.
 
@@ -20,7 +22,7 @@ data, err := expr.EncodeJSON(tree)
 ```
 
 `DecodeJSON` reads the full draft JSON syntax: literals, Arrays, Records, Maps,
-references, operators, paths, projections, applications, pipelines, functions,
+references, operators, paths, projections, applications, pipelines, Tuples, functions,
 blocks and type expressions. It validates operand shapes and binding positions
 without resolving names. Duplicate keys are errors in every object, including
 quoted data. Errors contain source line/column coordinates or JSON Pointer
@@ -37,7 +39,7 @@ readable canonical bytes.
 `{"@builtin":"name"}` is an explicit builtin reference. It uses `Ref` with
 `Builtin: true` and retains its binding under lexical shadowing. Named-call
 compaction preserves this distinction. The compiler uses these references
-when expanding intrinsic selections into ordinary lookup and call nodes.
+when materializing intrinsic function values through the builtin registry.
 
 The parser preserves each number's original spelling. Compilation treats
 plain signed 64-bit integers as Int and rejects larger integer literals.
@@ -53,12 +55,22 @@ pipelines, in that order. Strings use JSON quoting; arbitrary field labels can b
 token such as `-1` is a literal; `-(1)` is a unary operation. Grouping parentheses
 disappear from the tree.
 
-`Format` preserves canonical syntax through parsing. `@type` values,
-`@builtin` references, contextual parameters, `@guard` and zero-binding
+`Format` preserves canonical syntax through parsing. `@builtin` references,
+contextual parameters, `@guard` and zero-binding
 `@block` nodes have only JSON spellings; formatting them
 returns an error. Optional fields, refinements and generic declarations remain
 outside the draft type grammar. Named generic type constructors remain
 unresolved until compilation. Built-in constructors have checked arities.
+
+`type(T)` is a first-class type value, encoded as `{"@type":...}`. A known
+type value is callable with one value argument: `Int(value)` and
+`Array<Int>(value)` are checked casts, equivalent to `value ~> Int` and
+`value ~> Array<Int>`. Named types whose final component starts with a capital
+letter may appear directly as callees; other descriptors and names beginning
+with a keyword use `type(T)(value)`.
+Lexical aliases work too: `$T := type(Int); $T(value)`. Use `$.Int(value)`
+or `$.type(value)` to call context fields with conflicting names. Type calls
+require a compile-time type value and do not accept blank arguments.
 
 `NewTree` validates generated syntax. `Normalize` creates a canonical tree;
 `Equal` compares canonical syntax while ignoring annotations. `Children` and
@@ -76,12 +88,11 @@ from `expr` to `plan` or the concrete execution engine.
 
 `Clone` copies a complete tree, including declaration and ascription type syntax.
 `Rebuild` copies one node with replacement operands in `Children` order. Both
-retain immutable code metadata and `Original` links without following those links.
+retain immutable type descriptors and `Original` links without following those links.
 
-`SetOrigin`, `SetType`, `SetOriginal`, `SetCode` and `SetMetrics` update annotations
+`SetOrigin`, `SetType`, `SetOriginal` and `SetMetrics` update annotations
 on a tree owned by the caller. `TypeExpr.SetResolved` records the runtime descriptor
-denoted by type syntax. `Code()` returns an inspection copy. Treat descriptors and
-supplied code as immutable. Hand-built nodes with zero-value `Info` have no type
+denoted by type syntax. Treat runtime descriptors as immutable. Hand-built nodes with zero-value `Info` have no type
 annotation. Parsed expressions start with `types.UnresolvedType`, while parsed
 type expressions have static type `types.TypeType`.
 
@@ -98,8 +109,24 @@ resolution, evaluation, custom providers and rewrite rules.
 
 ## Executable syntax
 
-Lowering uses ordinary `Call` nodes for intrinsic lookups, pure kernel
-construction and invocation. A `Parameter` with `Context: true` also binds `$`;
+`IntrinsicCall{Name: "Add", Args: ...}` represents the special operator `Ic`.
+Its JSON is `{"Ic":["Add",1,2]}` and its text is `Ic("Add", 1, 2)`.
+The first operand must be a nonempty literal name. An optional second type value
+selects the result, as in `{"Ic":["Add",{"@type":"Int"},1,2]}`. It is held in
+`Result TypeExpr` and is not passed. Only `Args` are evaluated and passed, once
+from left to right. Static argument types and the optional result type match
+the registry signature exactly. In text, a result selector is written as
+`Ic("Add", type(Int), 1, 2)`. To pass a type value as the first kernel argument, include
+the result selector before it.
+Names do not resolve through lexical bindings. Blanks are invalid in `Ic`.
+`Children` visits the optional result type and the arguments; the name is syntax
+metadata. A single-field Record named `Ic` is escaped with `@record`.
+
+Lowering emits `Ic` for named intrinsic applications and pure kernel
+construction. Ordinary `Call` invokes lexical functions, returned kernel
+functions and explicit registry lookups. Generated calls retain
+their result selectors, so complete signatures survive JSON loading.
+A `Parameter` with `Context: true` also binds `$`;
 its JSON declaration includes `"context": true`. At most one function parameter
 can bind the context. Block declarations cannot bind it.
 
@@ -119,3 +146,40 @@ the language index. The JSON codec maps syntax tags to the declared pointers,
 including its reserved logical tags. Writers preserve the public syntax
 without serializing runtime descriptors. Cloning retains these
 immutable pointers.
+
+`DescribeType(t, resolver, origin)` constructs portable type-value syntax for
+compiler and backend expression generation. Nominal and operator declarations
+use names from the same resolver environment used when loading the expression.
+
+
+## Tuples and typed pipelines
+
+`TupleExpr{Items: ...}` is a fixed positional product, distinct from an Array.
+`(1, "a")` encodes as `{"@tuple":[1,"a"]}`. A singleton uses `(1,)`; `()` is
+Unit and supplies an empty intrinsic argument list. Tuple construction evaluates
+items once in order.
+
+`Pipeline.Stages` contains expression operands: ordinary calls, nonempty
+intrinsic names, type values or references to compile-time values. Calls receive the preceding value as
+their first argument. A String target spreads a Tuple's elements into the
+named intrinsic's arguments. A type target performs a checked cast or supplies
+an expected type for inference:
+
+```jel
+(1, 2) ~> "Add" ~> Int
+function($x) { $x } ~> Function<Int, Int>
+```
+
+```json
+{"~>":[{"@tuple":[1,2]},"Add",{"@type":"Int"}]}
+```
+
+A type immediately following an intrinsic target participates in result
+overload matching before ambiguity is reported. When the result is already
+determined, the compiler checks whether it admits the cast instead. Pipeline
+type targets can omit the `type(...)` wrapper. Pipelines retain their source structure
+through the codec; checking expands them into the executable expression core.
+
+Pipeline targets may reference lexical constants containing a String or Type.
+Targets whose values depend on runtime inputs cannot select an intrinsic or
+supply a static cast type.

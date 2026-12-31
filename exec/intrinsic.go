@@ -16,9 +16,9 @@ func nativeIntrinsics(operations map[Op]Operation) []Intrinsic {
 		for _, overload := range operations[op].Overloads {
 			args := []types.Type{overload.Left, overload.Right}
 			signature := types.Signature(args, overload.Result)
-			code := &Code{Op: op, Kernel: lang.Kernel{Name: op.Name()}, Form: "native", Overload: overload,
+			code := &Code{Op: op, intrinsic: op.Name(), Form: "native", Overload: overload,
 				Callable: op, Args: args, Metrics: Metrics{Work: 1}}
-			entries = append(entries, Intrinsic{Name: code.Kernel.Name,
+			entries = append(entries, Intrinsic{Name: code.intrinsic,
 				Function: code.View(OperatorValue{Op: op}, signature)})
 		}
 	}

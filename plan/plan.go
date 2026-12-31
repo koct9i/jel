@@ -1,4 +1,4 @@
-// Package plan compiles Jel syntax and selects execution code. Its generic
+// Package plan compiles Jel syntax and selects executable expressions. Its generic
 // planner uses lang.Expr through a tree adapter. The Jel compiler supplies the
 // expr adapter, lexical binding, type checking and runnable program state.
 package plan
@@ -35,15 +35,15 @@ const (
 // Bindings use comparable lexical identities owned by the tree adapter.
 // ResultChild is a one-based index for forwarding a child's statistics.
 type Node[E Expression] struct {
-	Children    []E
-	Code        *lang.Code
-	Application *Application[E]
-	Flow        Flow
-	Reference   any
-	Bindings    []any
-	Stats       Stats
-	ResultChild int
-	Metrics     lang.Metrics
+	Children       []E
+	Implementation *lang.Implementation
+	Application    *Application[E]
+	Flow           Flow
+	Reference      any
+	Bindings       []any
+	Stats          Stats
+	ResultChild    int
+	Metrics        lang.Metrics
 }
 
 // Tree provides expression semantics and constructs immutable replacements.
@@ -52,21 +52,21 @@ type Node[E Expression] struct {
 // Simplify may return its input unchanged when no proven reduction applies.
 type Tree[E Expression] interface {
 	Describe(E) Node[E]
-	Rebuild(E, []E, *lang.Code, lang.Metrics) E
-	Replace(Match[E], *lang.Code, []E) E
+	Rebuild(E, []E, *lang.Implementation, lang.Metrics) E
+	Replace(Match[E], *lang.Implementation, []E) E
 	Simplify(E, []E) E
 }
 
 // Planner configures one compilation. Rewrite owns its caches and copies
 // Bindings, so the configuration can be reused for independent compilations.
 type Planner[E Expression] struct {
-	Tree       Tree[E]
-	CodeSource lang.CodeSource
-	Rules      []Rule[E]
-	Snapshot   Snapshot
-	Bindings   map[any]Stats
-	Estimate   func(Candidate[E]) Cost
-	Trace      func(Decision)
+	Tree            Tree[E]
+	Implementations lang.Implementations
+	Rules           []Rule[E]
+	Snapshot        Snapshot
+	Bindings        map[any]Stats
+	Estimate        func(Candidate[E]) Cost
+	Trace           func(Decision)
 }
 
 type ruleKey struct {
@@ -80,14 +80,14 @@ type session[E Expression] struct {
 	bindings map[any]Stats
 }
 type choice[E Expression] struct {
-	expr   E
-	code   *lang.Code
-	rule   *Rule[E]
-	match  Match[E]
-	inputs []*choice[E]
-	stats  Stats
-	total  Cost
-	form   string
+	expr           E
+	implementation *lang.Implementation
+	rule           *Rule[E]
+	match          Match[E]
+	inputs         []*choice[E]
+	stats          Stats
+	total          Cost
+	form           string
 }
 
 // Rewrite simplifies a checked tree, prices overlapping matches, then emits
@@ -99,7 +99,7 @@ func (p Planner[E]) Rewrite(root E) (E, Cost, error) {
 	}
 	names := make(map[string]bool)
 	for i, rule := range p.Rules {
-		if rule.Name == "" || rule.Kernel == nil || names[rule.Name] {
+		if rule.Name == "" || rule.Select == nil || names[rule.Name] {
 			return root, Cost{}, fmt.Errorf("invalid or duplicate rewrite %q", rule.Name)
 		}
 		names[rule.Name] = true
@@ -115,7 +115,10 @@ func (p Planner[E]) Rewrite(root E) (E, Cost, error) {
 		}
 		s.index[key] = append(s.index[key], i)
 	}
-	winner := s.visit(s.simplify(root), exact(1))
+	winner, err := s.visit(s.simplify(root), exact(1))
+	if err != nil {
+		return root, Cost{}, err
+	}
 	out, err := s.emit(winner)
 	return out, winner.total, err
 }
@@ -128,11 +131,11 @@ func (s *session[E]) simplify(e E) E {
 	return s.config.Tree.Simplify(e, children)
 }
 
-func (s *session[E]) rulesFor(k *lang.Code) []int {
+func (s *session[E]) rulesFor(k *lang.Implementation) []int {
 	var indices []int
-	for _, n := range []int{-1, len(k.Args)} {
+	for _, n := range []int{-1, len(k.Args())} {
 		indices = append(indices, s.index[ruleKey{nil, n}]...)
-		if op, ok := k.Callable.(*types.OperatorType); ok {
+		if op, ok := k.Callable().(*types.OperatorType); ok {
 			indices = append(indices, s.index[ruleKey{op, n}]...)
 		}
 	}
@@ -142,7 +145,7 @@ func (s *session[E]) rulesFor(k *lang.Code) []int {
 
 // visit compares every offer with the checked shape. A parent match can
 // bypass a smaller winning offer and pays only for its uncovered inputs.
-func (s *session[E]) visit(e E, count Estimate) *choice[E] {
+func (s *session[E]) visit(e E, count Estimate) (*choice[E], error) {
 	node := s.config.Tree.Describe(e)
 	inputs := make([]*choice[E], len(node.Children))
 	for i, child := range node.Children {
@@ -163,7 +166,11 @@ func (s *session[E]) visit(e E, count Estimate) *choice[E] {
 		case Closure:
 			calls = Estimate{}
 		}
-		inputs[i] = s.visit(child, calls)
+		input, err := s.visit(child, calls)
+		if err != nil {
+			return nil, err
+		}
+		inputs[i] = input
 		if i < len(node.Bindings) {
 			s.bindings[node.Bindings[i]] = inputs[i].stats
 		}
@@ -172,7 +179,7 @@ func (s *session[E]) visit(e E, count Estimate) *choice[E] {
 	var best *choice[E]
 	consider := func(q *choice[E], metrics lang.Metrics, elementOps uint64) {
 		q.expr, q.stats = e, stats
-		local := localCost(e.Type(), node.Code, metrics, elementOps, stats, source, count)
+		local := localCost(e.Type(), node.Implementation, metrics, elementOps, stats, source, count)
 		if s.config.Estimate != nil {
 			local = s.config.Estimate(Candidate[E]{e, q.form, stats, count, local})
 		}
@@ -192,9 +199,25 @@ func (s *session[E]) visit(e E, count Estimate) *choice[E] {
 			s.config.Trace(d)
 		}
 	}
-	if k := node.Code; k != nil {
-		for _, variant := range s.config.CodeSource.Candidates(k) {
-			consider(&choice[E]{code: variant, form: variant.Form, inputs: inputs}, variant.Metrics, variant.ElementOps)
+	if k := node.Implementation; k != nil {
+		if s.config.Implementations == nil {
+			return nil, fmt.Errorf("missing implementation source")
+		}
+		variants, err := s.config.Implementations.Candidates(k)
+		if err != nil {
+			return nil, err
+		}
+		if len(variants) == 0 {
+			return nil, fmt.Errorf("no implementation candidates")
+		}
+		for _, variant := range variants {
+			if err := variant.Check(); err != nil {
+				return nil, err
+			}
+			if !variant.Signature().Equal(k.Signature()) {
+				return nil, fmt.Errorf("implementation candidate changed the checked signature")
+			}
+			consider(&choice[E]{implementation: variant, form: variant.Form, inputs: inputs}, variant.Metrics, variant.ElementOps)
 		}
 		for _, i := range s.rulesFor(k) {
 			rule := &s.config.Rules[i]
@@ -218,7 +241,7 @@ func (s *session[E]) visit(e E, count Estimate) *choice[E] {
 		consider(&choice[E]{inputs: inputs}, node.Metrics, 0)
 	}
 	s.best[e] = best
-	return best
+	return best, nil
 }
 
 func (s *session[E]) statistics(resultType types.Type, node Node[E], children []*choice[E]) (result, source Stats) {
@@ -243,7 +266,7 @@ func (s *session[E]) statistics(resultType types.Type, node Node[E], children []
 				break
 			}
 		}
-		if k := node.Code; k != nil && k.Metrics.Traversals > 0 {
+		if k := node.Implementation; k != nil && k.Metrics.Traversals > 0 {
 			if _, collection := lang.ItemType(resultType); collection {
 				result.Items = source.Items
 			}
@@ -265,47 +288,32 @@ func (s *session[E]) emit(q *choice[E]) (E, error) {
 		children[i] = child
 	}
 	if q.rule == nil {
-		return s.config.Tree.Rebuild(q.expr, children, q.code, q.total.Metrics), nil
+		return s.config.Tree.Rebuild(q.expr, children, q.implementation, q.total.Metrics), nil
 	}
-	kernel, err := q.rule.Kernel(q.match)
-	if err == nil && kernel.Name == "" {
-		err = fmt.Errorf("missing intrinsic identity")
+	selected, err := q.rule.Select(q.match)
+	if err == nil {
+		err = selected.Check()
+	}
+	if err == nil && !selected.Result().Equal(q.expr.Type()) {
+		err = fmt.Errorf("rewrite changed the checked result type")
 	}
 	if err != nil {
 		return q.expr, fmt.Errorf("%s: rewrite %s: %w", q.expr.Origin(), q.rule.Name, err)
 	}
-	original := s.config.Tree.Describe(q.expr).Code
-	k := *original
-	k.Kernel = kernel
-	k.Form, k.Call, k.Metrics = q.rule.Name, nil, q.rule.Metrics
-	k.ElementOps = q.rule.ElementOps
-	k.Overload.Eval = nil
+	k := *selected
+	k.Form, k.Metrics, k.ElementOps = q.rule.Name, q.rule.Metrics, q.rule.ElementOps
 	var out E
 	if len(q.match.Covered) == 1 {
 		if q.rule.Emit == nil {
 			return s.config.Tree.Rebuild(q.expr, children, &k, q.total.Metrics), nil
 		}
 		out = q.rule.Emit(q.match, &k, children)
+	} else if q.rule.Emit != nil {
+		out = q.rule.Emit(q.match, &k, children)
 	} else {
-		k.Children = make([]*lang.Code, len(q.match.Covered))
-		for i, covered := range q.match.Covered {
-			k.Children[i] = s.config.Tree.Describe(covered).Code
-		}
-		k.Child, k.Route = nil, nil
-		k.Laws = lang.Laws{}
-		k.Left, k.Right = types.InvalidType, types.InvalidType
-		prefix := len(s.config.Tree.Describe(q.expr).Application.Prefix)
-		k.Args = make([]types.Type, len(children)-prefix)
-		for i, input := range children[prefix:] {
-			k.Args[i] = input.Type()
-		}
-		if q.rule.Emit != nil {
-			out = q.rule.Emit(q.match, &k, children)
-		} else {
-			out = s.config.Tree.Replace(q.match, &k, children)
-		}
+		out = s.config.Tree.Replace(q.match, &k, children)
 	}
 	// Assign the total estimate after a custom replacement as well.
 	node := s.config.Tree.Describe(out)
-	return s.config.Tree.Rebuild(out, node.Children, node.Code, q.total.Metrics), nil
+	return s.config.Tree.Rebuild(out, node.Children, &k, q.total.Metrics), nil
 }

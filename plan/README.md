@@ -11,18 +11,18 @@ embeds `lang.Expr` and requires comparability for occurrence identity. A
 `Tree[E]` adapter supplies the language-specific structure and construction
 rules.
 
-The shared `lang.Expr` methods expose total subtree metrics and an inspection
-copy of the code. `Node.Metrics` supplies local cost, and `Node.Code`
-retains the original bound code for candidate lookup in the engine session.
+The shared `lang.Expr` methods expose origin, runtime type and total subtree
+metrics. `Node.Metrics` supplies local cost. `Node.Implementation` retains the
+checked expression candidate and its local facts for the planning session.
 
 | Adapter method | Responsibility |
 | --- | --- |
-| `Describe` | Expose children, bound code, eager arguments, scope identities and known statistics |
+| `Describe` | Expose children, baseline expression candidates, eager arguments, scope identities and known statistics |
 | `Simplify` | Apply proven reductions to an occurrence with simplified children |
-| `Rebuild` | Copy an occurrence with planned children, code and cumulative metrics |
+| `Rebuild` | Copy an occurrence with planned children, an implementation candidate and cumulative metrics |
 | `Replace` | Construct a fused application from its remaining inputs |
 
-`Planner.CodeSource` accepts a `lang.CodeSource`. It supplies equivalent
+`Planner.Implementations` accepts a `lang.Implementations`. It supplies equivalent
 implementations and fusion capabilities independently of signature resolution.
 
 The planner owns traversal, type and expression matching, local choice
@@ -33,12 +33,12 @@ child invocation counts. Binding keys identify lexical declarations, and
 its initial bindings and discards its caches after emission.
 
 A `Rule[E]` describes a connected expression pattern, local structural
-metrics, an optional legality test and a named kernel selector. Repeated
+metrics, an optional legality test and an expression selector. Repeated
 type variables share one set of bindings within a match. Nested patterns
 with omitted arguments retain the whole subtree as an input. A larger
 match can cover operations that already have cheaper implementations of
-their own. Its cost includes only the uncovered inputs. `Kernel` runs for a
-winning rule. Optional `Emit` constructs a custom replacement.
+their own. Its cost includes only the uncovered inputs. `Select` runs for a
+winning rule and returns a `lang.Implementation` containing its expression. Optional `Emit` constructs a custom replacement.
 
 `Snapshot`, `Stats` and `Estimate` describe expected input sizes, provenance
 and anticipated program reuse. An unknown count differs from exact zero.
@@ -50,7 +50,7 @@ fallback policy through `plan.CompareMetrics`. Ties retain the incumbent in regi
 
 `Planner.Trace` receives each comparison and its reason. A comparison may
 later be covered by a larger match. Only the final choices are emitted.
-Provider preparation follows selection and visits every bound code slot,
+Provider preparation follows selection and visits executable expressions,
 including unary, contextual, field and logical operations.
 
 `Compiler` applies this machinery to `expr.Expr`. Configure it with
@@ -58,7 +58,7 @@ including unary, contextual, field and logical operations.
 and `plan.Decision`. `Compile(tree, input, names, registry)` is the convenience
 entry point. `CompileWithTypes` also accepts a host type resolver.
 
-`Code.ElementOps` and `Rule.ElementOps` describe operations per visited element.
+`Implementation.ElementOps` and `Rule.ElementOps` describe operations per visited element.
 Zero uses the default of one. Cost estimation uses this metadata independently
 of implementation names.
 
@@ -145,7 +145,7 @@ produce `expr.Array`.
 During checking, the compiler resolves each operator through a
 [language registry](../lang/README.md) using the checked operand types.
 `plan.Compiler` uses `expr` structures, `lang` contracts and the generic planner.
-Checking consumes `lang.Resolver`, and planning consumes `lang.CodeSource`.
+Checking consumes `lang.Resolver`, and planning consumes `lang.Implementations`.
 The caller supplies the concrete execution engine.
 The [planner](../impl.md#7-expression-planning-and-optimization) simplifies the checked tree,
 chooses code and emits a fresh executable tree using the same `Expr` types.
@@ -156,7 +156,7 @@ and capture guards become explicit expressions.
 Use `plan.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
 and planning. `Operations` is required. The other fields are optional. After emission the compiler offers selected
-calls to the configured providers once per shared code. Every evaluation
+calls to the configured providers once per shared implementation expression. Every evaluation
 shares one fresh `lang.Run` across the expression and reads its own inputs.
 
 | Operands | Operators |
@@ -206,12 +206,21 @@ Try an expression from the module root with
 
 ### Executable expressions
 
-Compilation checks and optimizes source operations, then lowers them to ordinary
-calls through `$intr`. Native overloads have names such as `Add`.
+Compilation checks and optimizes source operations, then lowers them to named
+intrinsic applications. `expr.IntrinsicCall` uses the special operator `Ic`:
+`Ic("Add", 1, 2)` serializes as `{"Ic":["Add",1,2]}`. Its tail argument types
+select a registry entry at compilation; evaluation passes only those arguments
+to the prepared function, once in order. No runtime overload search occurs.
+Native overloads have names such as `Add`.
 Constructors describe parameterized implementations with explicit child kernel
 functions and immutable parameters. The name and complete function signature
 identify each entry; constructors bind the requested implementation without
-cost selection.
+cost selection. An optional second operand supplies the result type:
+`{"Ic":["Add",{"@type":"Int"},1,2]}`. This selector completes the signature
+without becoming a kernel argument. Generated calls retain it explicitly,
+including for parameterized constructors. Ordinary function calls invoke
+constructor results and lexical functions; `$intr` still exposes function values
+through explicit name/signature lookups.
 
 A kernel function takes the current callable first, followed by the operation's
 arguments. Non-callable forms, such as field selection and unary minus, use
@@ -224,8 +233,8 @@ types are retained explicitly, so loading does not need source inference.
 an Int capture's native representation never fetches a stored scalar.
 Preparation visits both branches and binds providers once per shared selected
 kernel. Constructor inputs describe code; invocation inputs remain fresh on
-every evaluation. `Code()` annotations support inspection and are not runtime
-instructions.
+every evaluation. Selected kernels, signatures and children are visible in
+the expression tree; programs retain no native binding annotations.
 
 ```go
 wire, err := json.Marshal(program)
@@ -248,8 +257,8 @@ and loading preserves executable JSON and selected implementations.
 ### Inspecting and customizing a plan
 
 `program.Root()` returns an inspection copy. On each node, `Original()` links
-to caller-owned syntax, `Code()` returns a copy of the selected operation
-when present, and `Metrics()` estimates the whole subtree. The input tree
+to caller-owned syntax, and `Metrics()` estimates the whole subtree.
+Inspect `Ic` names, types and operands to see selected implementations. The input tree
 stays unannotated. `json.Marshal(program)` encodes the lowered executable
 expression, including selected kernels and fallback branches.
 `program.SourceJSON()` returns the original canonical syntax.
@@ -274,7 +283,8 @@ p, err := compiler.Compile(tree, types.ArrayOf(types.FloatType), nil)
 if err != nil {
     return err
 }
-fmt.Println(p.Root().Code().Form, p.Cost().AllocBytes.Value) // ScaleShift 8192
+fmt.Println(p.Cost().AllocBytes.Value) // 8192
+// Walk p.Root() to inspect the selected intrinsic applications.
 ```
 
 The planner first folds literal short circuits such as `false and ...`.
@@ -293,9 +303,10 @@ the resolved operator, baseline form, callable type, result type and nested
 arguments. Type patterns share one set of `lang` bindings per match. Nested
 patterns with omitted `Args` retain that subtree as an input. A non-nil
 argument list covers an eager operation. `When` checks additional conditions.
-Only a winning rewrite calls `Kernel`, returning `lang.Kernel{Name: name}`
-for a concrete function or `lang.Kernel{Name: name, Factory: true}` for a
-constructor. Register custom entries with `Registry.WithIntrinsics`. The
+Only a winning rewrite calls `Select`, returning a `lang.Implementation`
+whose `Expr` is the complete selected function expression.
+`exec.NamedImplementation` builds a native intrinsic candidate for custom
+rewrites; other backends can construct their own expressions. Register custom entries with `Registry.WithIntrinsics`. The
 named implementation must preserve the checked result, read order and errors. Lazy control flow, bindings and
 item scopes stay separate. The planner can optimize their children.
 
@@ -370,7 +381,7 @@ $intr("Add")(1, 2)
 The first form infers the key from static argument types; the second supplies
 the complete signature explicitly. An ambiguous choice is an error. Checking
 expands these forms into ordinary calls and strict Map lookup with a literal
-signature key. `Program.Root()` exposes the expanded tree for JSON encoding
+signature key, then lowers direct applications to `Ic`. `Program.Root()` exposes the executable tree for JSON encoding
 and recompilation. Generated `@builtin` references preserve binding even if
 local variables shadow `intr` or `require`. The source tree remains untouched.
 
@@ -378,9 +389,9 @@ local variables shadow `intr` or `require`. The source tree remains untouched.
 signature when a family is overloaded. `$describe` reports overloads,
 rules, partial slots and selected properties. Unknown properties appear
 as null. The CLI prints type descriptors as strings. The compiler's
-`CallProvider` field configures [general call planning](../exec/README.md#first-class-calls).
+`Provider` field configures expression-based function preparation.
 
-Map literals, pipelines, Decimal arithmetic and the broader algebra in
+Map literals, Decimal arithmetic and the broader algebra in
 [JEL](../jel.md) remain future implementation work.
 
 Compilation copies syntax before binding or checking. Programs are immutable
@@ -390,3 +401,62 @@ while it is being read or compiled.
 
 Run `go test -race ./...` and `go vet ./...` from the module root. The test suite
 also contains JSON and source round-trip fuzz targets.
+
+
+`Provider.Prepare(expression, local)` receives a copy of a selected executable
+expression and its local `FunctionValue`. Return an equivalent function with
+the same signature, an acceptance flag and an error. Returning false retains
+the local function. The one provider interface covers native, higher-order,
+unary, logical, field and contextual operations. Preparation shares results by
+expression identity and visits both sides of a guard, without reading runtime
+inputs. Invalid accepted functions fail compilation. Programs retain only
+lexical bindings, prepared constants and selected intrinsic functions.
+
+
+### Typed pipelines
+
+A call stage prepends the preceding value to its written arguments. The input
+runs before the stage's callee and arguments. A nonempty String target invokes
+an intrinsic using a Tuple's elements as its positional arguments:
+
+```jel
+(1, 2) ~> "Add"
+(1, 2) ~> "Add" ~> Int
+[1, 2, 3] ~> $reduce((+))
+```
+
+A type target validates a cast or supplies missing input type information.
+For example, `function($x){$x} ~> Function<Int,Int>` infers the parameter type.
+A type immediately after an intrinsic name supplies a result hint, so result
+overloads are resolved before reporting ambiguity. If no exact result overload
+exists, an independently determined result may still admit the cast; for
+example, `(1,2) ~> "Add" ~> Number` selects Int addition and widens its result.
+An impossible cast or unresolved signature remains a compilation error.
+
+Default casts preserve representations: widening follows assignability, and
+compatible narrowing validates the runtime value. `Any ~> Int` can fail at
+runtime; `Int ~> String` and `Int ~> Float` have no default cast. Existing
+callable specialization remains available. Registries can register explicit
+`Cast` signatures for additional conversions. This differs from `:`, which
+checks assignability without permitting runtime narrowing.
+
+A compile-time type value is also callable: `Int(value)` is equivalent to
+`value ~> Int`, and `Array<Int>(value)` uses the same cast and inference path.
+`type(T)` constructs a type value for binding or passing explicitly, as in
+`$T := type(Int); $T(value)`. Structural descriptors and lowercase type names
+use `type(T)(value)`. Type calls require exactly one value argument and reject
+blanks. They can infer unannotated function parameters and disambiguate
+intrinsic results, for example `String(Ic("test.result", 1))`. Checking expands
+them into the same ascriptions, callable views or `Cast` intrinsics used by
+pipeline casts. Runtime-dependent type values cannot select a static cast;
+compilation never invokes a kernel to discover a type-valued callee.
+
+Checking expands pipelines to `Ic`, ascriptions and lexical bindings. Literal
+Tuples become argument lists directly. General Tuple expressions are bound
+once, then `TupleAt` intrinsics read their elements in order. `()` supplies no
+arguments; `(unit,)` supplies one Unit argument. All checked intrinsic calls
+retain explicit result selectors in executable JSON, including inferred ones.
+
+Lexical constants holding String or Type values can also be pipeline targets.
+Runtime names or type descriptors cannot supply static matching information;
+compilation rejects them without reading values.

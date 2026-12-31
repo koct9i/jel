@@ -20,6 +20,7 @@ type binding struct {
 	parameters []*symbol
 	value      any
 	constant   bool
+	function   *lang.FunctionValue
 }
 
 // Program evaluates a lowered expression. Bindings and prepared function values
@@ -141,6 +142,16 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 			out[i] = value
 		}
 		return out, nil
+	case *expr.TupleExpr:
+		out := make(types.Tuple, len(n.Items))
+		for i, item := range n.Items {
+			value, err := p.evaluate(run, item, f)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = value
+		}
+		return out, nil
 	case *expr.RecordExpr:
 		out := make(types.Record, len(n.Fields))
 		for _, name := range sortedKeys(n.Fields) {
@@ -197,6 +208,16 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 			return p.evaluate(run, n.Then, f)
 		}
 		return p.evaluate(run, n.Else, f)
+	case *expr.IntrinsicCall:
+		args := make([]any, len(n.Args))
+		for i, arg := range n.Args {
+			value, err := p.evaluate(run, arg, f)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = value
+		}
+		return apply(run, n.Origin(), *state.function, args)
 	case *expr.Call:
 		callee, err := p.evaluate(run, n.Callee, f)
 		if err != nil {
@@ -222,15 +243,19 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 		if !ok || fn.Apply == nil {
 			return nil, fmt.Errorf("%s: expected prepared function, got %T", n.Origin(), callee)
 		}
-		value, err := fn.Apply(run, fn, args)
-		if located, ok := err.(lang.LocatedError); ok {
-			return nil, located.Err
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", n.Origin(), err)
-		}
-		return value, nil
+		return apply(run, n.Origin(), fn, args)
 	default:
 		panic(fmt.Sprintf("unlowered expression %T", e))
 	}
+}
+
+func apply(run *lang.Run, origin string, fn lang.FunctionValue, args []any) (any, error) {
+	value, err := fn.Apply(run, fn, args)
+	if located, ok := err.(lang.LocatedError); ok {
+		return nil, located.Err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", origin, err)
+	}
+	return value, nil
 }

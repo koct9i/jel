@@ -40,69 +40,74 @@ operator table or dependency on `lang`.
 
 | Contract | Responsibility |
 | --- | --- |
-| `Expr` | Expose origin, runtime type, subtree metrics and code inspection |
-| `Registry.NewChecker` | Create one compilation session |
+| `Expr` | Expose origin, runtime type and subtree metrics |
+| `Registry.NewChecker(types)` | Create a session in the supplied type environment |
 | `IntrinsicSource.Intrinsics` | Expose the immutable builtin Map of concrete functions |
-| `IntrinsicResolver.BindIntrinsic` | Bind an explicitly named constructor at a full signature |
-| `Resolver` | Check signatures and return valid baseline code |
-| `CodeSource` | Offer equivalent code and available fusions to planning |
-| `Checker` | Combine both interfaces for the session factory |
-| `Code` | Retain a checked signature, implementation, children and capture routing |
-| `Executor` | Invoke an operation under its evaluation convention |
-| `Provider`, `CallProvider` | Prepare equivalent binary or general applications |
-| `Fusion` | Identify a named constructor for a supported composition |
+| `IntrinsicResolver.BindIntrinsic` | Bind a named constructor at a complete signature |
+| `Resolver` | Check callable, syntax and field operations and return expression candidates |
+| `Implementations` | Offer equivalent expressions and available fusions |
+| `Checker` | Combine resolution and implementation selection services |
+| `Implementation` | Pair a function expression with local cost facts |
+| `Provider.Prepare` | Prepare the function denoted by an executable expression |
 
-`lang.Expr` is a read-only interface with `Origin()`, `Type()`, `Metrics()`
-and `Code()` methods. Metrics describe the whole executable subtree, and
-code inspection returns a copy or nil when no operation is bound.
-`expr.Expr` extends it with source-tree links and structural annotation methods.
-Both source and lowered executable nodes implement this interface.
-Other expression representations can implement the base interface without
-depending on concrete syntax nodes.
+`lang.Expr` has `Origin()`, `Type()` and `Metrics()` methods. Both source and
+executable expressions implement this interface. `expr.Expr` adds concrete
+structure, source links and annotation setters. There is no separate code
+annotation: inspect and serialize the selected `Ic` applications in the tree.
+Other expression representations can implement `lang.Expr` without depending
+on the Jel codec.
 
-The expression checker accepts `Resolver`. The [planner](../plan/README.md)
-accepts `CodeSource` through `Planner.CodeSource`. Both can use the same engine
-session and share its resolved signatures. A consumer implementing only
-planning can supply a code source without implementing a resolver.
+`Implementation.Expr` is an expression evaluating to a function. Its signature
+accepts the current callable first, followed by the operation arguments. Its
+`Signature`, `Callable`, `Args` and `Result` methods derive types from that
+expression. `Form`, `Metrics` and `ElementOps` are local planning facts; there
+are no implementation functions, child code objects or duplicated signatures
+in this record. `Check` validates the callable convention.
 
-The package also owns callable values, `Run`, resolved algebraic properties,
-structural metric counters and type patterns. Laws belong to resolved
-signatures. [plan.CompareMetrics](../plan/cost.go) defines the default cost
-ranking. Concrete native operations, collection loops, registry caches and
-facts used to establish fusion provenance live in [exec](../exec/README.md).
+The checker consumes `Resolver`. The generic planner consumes `Implementations`
+through `Planner.Implementations`. A planner can use an implementation source
+without a resolver. Candidates are expressions of the same checked signature;
+only winning rewrites call their `Select` function. Signature resolution never
+uses cost to resolve semantic ambiguity.
 
-An expression compiler receives a `lang.Registry` explicitly. Supply
-`exec.Registry{}` through `Compiler.Operations` or as the last argument to
-`plan.Compile` and `plan.CompileWithTypes` for the built-in engine.
+`FunctionValue` contains a signature and runtime implementation. It has no
+backlink to a compiler or native code tree. Native registration adapters,
+including `exec.Overload` and the native resolver's binding cache, belong to
+[exec](../exec/README.md). Expressions and the planner do not import that engine.
+
+An expression compiler receives its registry explicitly:
 
 ```go
 compiler := plan.Compiler{Operations: exec.Registry{}}
 program, err := compiler.Compile(tree, types.NeverType, nil)
 ```
 
-`expr` and `plan` use these contracts without importing the concrete engine.
-`exec` retains aliases for common types and pattern helpers, allowing native
-declarations to keep using `exec.Code` and `exec.Pattern`.
+`IntrinsicKeyType` describes `{name: String, signature: Type}`.
+`IntrinsicMapType` is its Map to heterogeneous functions. Every `Intrinsic`
+pairs a name with a `FunctionValue`. `Check` validates names, complete
+signatures, implementations and constructor results; `Key` creates the
+canonical Record. Concrete entries discovered through `IntrinsicResolver`
+join a finite immutable program-local Map.
 
-Treat bound code and its children as immutable. Providers receive
-inspection copies and preserve checked values, read order and errors. Each
-prepared operation receives fresh invocation values on every run.
+`Ic` selects a function by name and static argument types. Its optional second
+type-value operand supplies the result for matching and is not passed to the
+function. Constructors receive ordinary child functions and immutable
+parameters. `Intrinsic.Factory` promises a pure constructor: it must not invoke
+children or read runtime inputs. Preparation may evaluate these constructors.
+Ordinary kernels run only during program evaluation.
 
-`IntrinsicKeyType` describes `{name: String, signature: Type}` and
-`IntrinsicMapType` describes its Map to heterogeneous callable values.
-Each `Intrinsic` pairs a name with a `FunctionValue`; its signature is part of
-the key. `Intrinsic.Check()` validates names, signatures, implementations and
-constructor results. Registries and the compiler use this same check.
-`Intrinsic.Key()` constructs the canonical name/signature Record. An optional `IntrinsicSource` implemented by a registry provides the
-Map as a `types.CollectionView`. A compiler using `$intr` consumes that
-contract without importing an execution engine. Compiling executable operations requires their named intrinsic bindings.
-A registry may also implement `IntrinsicResolver` for parameterized families.
-Concrete entries discovered during compilation join a finite program-local Map.
+A known Type value can be called with one value argument. The expression
+compiler treats `T(value)` as the checked cast `value ~> T`, including expected
+types for inference, and lowers it to ordinary executable expressions. This
+requires a compile-time descriptor; kernels are never executed to discover
+type-valued callees. Type calls use the existing cast implementations rather
+than a separate runtime callable contract.
 
-`Code.Kernel` records a stable name and whether it selects a constructor.
-Constructors receive child kernel functions followed by immutable `Parameters`.
-`Code.Function()` exposes an unbound function with an explicit callable argument;
-`Code.View(target, signature)` binds a callable value. `Intrinsic.Factory` marks
-a pure constructor: it returns a Function without invoking children or reading
-runtime inputs. `Preparation` binds selected functions through providers while
-sharing immutable code and retaining fresh invocation values.
+`Provider.Prepare(expression, local)` receives an inspection copy of the actual
+executable expression and its local function. It returns an equivalent function,
+an acceptance flag and an error. Declining retains the local implementation;
+an accepted function must keep its signature. Providers inspect `Ic` names,
+types and child expressions, with no dependency on engine binding records.
+Preparation is shared by expression identity across source-location wrappers.
+Invocation values and `Run` are fresh for every evaluation, and provider errors
+are propagated without retrying a different implementation.

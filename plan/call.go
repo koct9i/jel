@@ -69,7 +69,7 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 	return t, nil
 }
 
-func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Code, error) {
+func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementation, error) {
 	var inputs []types.Type
 	sig, function := want.(*types.FunctionType)
 	if function {
@@ -79,7 +79,20 @@ func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Code, error) 
 	if function {
 		expected = []types.Type{sig.Result()}
 	}
-	actual, err := c.withInputs(e, inputs, expected...)
+	var actual types.Type
+	var err error
+	if call, ok := e.(*expr.IntrinsicCall); ok {
+		actual, err = c.checkIntrinsicCall(call, want)
+		if err != nil {
+			// A widening ascription need not name an exact result overload.
+			// Without an exact match, only an unambiguous call can be widened.
+			actual, err = c.checkIntrinsicCall(call, nil)
+		}
+	} else if pipeline, ok := e.(*expr.Pipeline); ok {
+		actual, err = c.checkPipeline(pipeline, want)
+	} else {
+		actual, err = c.withInputs(e, inputs, expected...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +122,14 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 		if err != nil {
 			return types.InvalidType, err
 		}
+	}
+	if value, known := c.constantValue(n.Callee); known {
+		if typ, ok := value.(types.Type); ok {
+			return c.bindTypeCall(n, typ)
+		}
+	}
+	if target.Equal(types.TypeType) {
+		return types.InvalidType, fmt.Errorf("type call requires a compile-time type value")
 	}
 	var params []types.Type
 	if fn, ok := target.(*types.FunctionType); ok {
@@ -163,14 +184,34 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 		}
 		return p, nil
 	}
-	c.state(n).code, err = c.checker.Resolve(target, args...)
+	c.state(n).implementation, err = c.checker.Resolve(target, args...)
 	if err != nil {
 		return types.InvalidType, err
 	}
-	c.state(n).code, err = c.refineIntrinsicLookup(n, target, c.state(n).code)
+	c.state(n).implementation, err = c.refineIntrinsicLookup(n, target, c.state(n).implementation)
 	if err != nil {
 		return types.InvalidType, err
 	}
-	n.SetCode(c.state(n).code)
-	return c.state(n).code.Result, nil
+	return c.state(n).implementation.Result(), nil
+}
+
+func (c *compilation) bindTypeCall(n *expr.Call, target types.Type) (types.Type, error) {
+	if len(n.Args) != 1 {
+		return types.InvalidType, fmt.Errorf("type call requires exactly one argument, got %d", len(n.Args))
+	}
+	if _, blank := n.Args[0].(*expr.Blank); blank {
+		return types.InvalidType, fmt.Errorf("type call requires a value argument")
+	}
+	typ, err := c.typeSyntax(target, n.Callee.Origin())
+	if err != nil {
+		return types.InvalidType, err
+	}
+	expanded, err := c.cast(n.Args[0], typ)
+	if err != nil {
+		return types.InvalidType, err
+	}
+	expanded.SetOriginal(n.Original())
+	c.state(n).expanded = expanded
+	n.SetType(expanded.Type())
+	return n.Type(), nil
 }

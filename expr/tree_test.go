@@ -54,14 +54,10 @@ func TestStructuralAnnotationMethods(t *testing.T) {
 	n.SetOrigin("generated")
 	n.SetType(types.IntType)
 	n.SetOriginal(&expr.Integer{N: 1})
-	n.SetCode(&lang.Code{Form: "checked"})
 	n.SetMetrics(lang.Metrics{Work: 3})
 	copy := expr.Rebuild(n, nil)
 	copy.SetType(types.NumberType)
-	copy.SetCode(&lang.Code{Form: "replacement"})
-	inspected := shared.Code()
-	inspected.Form = "inspection mutation"
-	if shared.Origin() != "generated" || shared.Type() != types.IntType || shared.Code().Form != "checked" || shared.Metrics().Work != 3 || copy.Original() != n.Original() {
+	if shared.Origin() != "generated" || shared.Type() != types.IntType || shared.Metrics().Work != 3 || copy.Original() != n.Original() {
 		t.Fatal("structural methods lost annotations or exposed inspection state")
 	}
 }

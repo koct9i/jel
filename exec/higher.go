@@ -39,7 +39,8 @@ func mapRule() CallRule {
 }
 
 func mapRight(k *Code) CallFunc {
-	op := k.Children[0].Child
+	callback := k.Children[0]
+	op := callback.Child
 	return func(run *Run, _ Value, args []Value) (Value, error) {
 		partial, ok := args[1].(PartialValue)
 		if !ok || len(partial.Captures) != 1 {
@@ -47,6 +48,9 @@ func mapRight(k *Code) CallFunc {
 		}
 		right := partial.Captures[0]
 		return mapArray(run.Context, args[0], k.Result, func(x any) (any, error) {
+			if op == nil {
+				return callback.Invoke(run, partial, x)
+			}
 			return op.Invoke(run, partial.Target, x, right)
 		})
 	}

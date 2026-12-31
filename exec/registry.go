@@ -198,8 +198,8 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	if k.Metrics == (Metrics{}) {
 		k.Metrics = Metrics{Work: 1}
 	}
-	if k.Kernel.Name == "" {
-		k.Kernel = lang.Kernel{Name: "jel.code." + k.Form + ".v1", Factory: true}
+	if k.intrinsic == "" {
+		k.intrinsic, k.factory = "jel.code."+k.Form+".v1", true
 	}
 	k, err = c.implementations(k, impls)
 	if err != nil {
@@ -218,7 +218,7 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 	if isOp && len(args) == 2 {
 		for _, o := range c.registry.ops[op].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				k := &Code{Op: op, Overload: o, Kernel: lang.Kernel{Name: op.Name()}, Form: "native"}
+				k := &Code{Op: op, Overload: o, intrinsic: op.Name(), Form: "native"}
 				c.facts[k] = codeFacts{standard: c.registry.standard}
 				return k, nil, nil
 			}
@@ -278,34 +278,30 @@ func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
 	return match, nil
 }
 
-func (c *Checker) Lookup(op Op, args ...types.Type) (lang.Executor, error) {
+func (c *Checker) Lookup(op Op, args ...types.Type) (*Executor, error) {
 	return c.registry.Lookup(op, args...)
 }
-func (c *Checker) LookupField(base types.Type, name string) (lang.Executor, error) {
+func (c *Checker) LookupField(base types.Type, name string) (*Executor, error) {
 	return LookupField(base, name)
 }
 
-func (c *Checker) Fusion(form string, codes ...*Code) *lang.Fusion {
+func (c *Checker) Fusion(form string, codes ...*Code) *Code {
 	if len(codes) != 2 {
 		return nil
 	}
 	outer, inner := codes[0], codes[1]
-	switch form {
-	case "ScaleShift":
-		if c.canScaleShift(inner, outer) {
-			return &lang.Fusion{Kernel: lang.Kernel{Name: "jel.code.ScaleShift.v1", Factory: true}}
-		}
-	case "array.compare":
-		if c.canFuseArrayComparison(inner, outer) {
-			return &lang.Fusion{Kernel: lang.Kernel{Name: "jel.code.array.compare.v1", Factory: true}}
-		}
+	valid := form == "ScaleShift" && c.canScaleShift(inner, outer) || form == "array.compare" && c.canFuseArrayComparison(inner, outer)
+	if !valid {
+		return nil
 	}
-	return nil
+	out := &Code{Op: outer.Op, Callable: outer.Callable, Args: []types.Type{inner.Args[0], inner.Args[1], outer.Args[1]}, Children: []*Code{outer, inner}, Overload: Overload{Result: outer.Result}, Form: form, Metrics: Metrics{Work: 3, Allocations: 1, Traversals: 1}, ElementOps: 2, intrinsic: "jel.code." + form + ".v1", factory: true}
+	return out
 }
 
-// NewChecker supplies the shared compiler contract. Checker retains the
-// concrete resolver for callers extending native operation rules.
-func (r Registry) NewChecker() lang.Checker { return r.Checker() }
+// NewChecker exposes expressions and local planning facts to the compiler.
+func (r Registry) NewChecker(resolver types.Resolver) lang.Checker {
+	return newExpressionChecker(r.Checker(), resolver)
+}
 
 // These facts belong to the concrete engine and never enter shared code
 // descriptors or inspection copies. They establish fusion provenance.

@@ -9,8 +9,8 @@ import (
 	"github.com/koct9i/jel/lang"
 )
 
-// Format returns text whose parsed canonical tree equals t. Type values and a
-// zero-binding Block and explicit builtin references have no distinct text
+// Format returns text whose parsed canonical tree equals t. A zero-binding
+// Block and explicit builtin references have no distinct text
 // spelling and return an error. JSON can round-trip every syntax node.
 func Format(t *Tree) (string, error) {
 	if _, err := EncodeJSON(t); err != nil {
@@ -22,17 +22,6 @@ func Format(t *Tree) (string, error) {
 func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
-}
-
-func bareField(s string) bool {
-	if !ValidIdentifier(s) {
-		return false
-	}
-	switch s {
-	case "_", "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or":
-		return false
-	}
-	return true
 }
 
 func fieldLabel(s string) string {
@@ -102,6 +91,13 @@ func formatExpr(e Expr) (string, error) {
 	case *ArrayExpr:
 		items, err := formatList(n.Items)
 		return "[" + strings.Join(items, ", ") + "]", err
+	case *TupleExpr:
+		items, err := formatList(n.Items)
+		tail := ""
+		if len(items) == 1 {
+			tail = ","
+		}
+		return "(" + strings.Join(items, ", ") + tail + ")", err
 	case *RecordExpr:
 		fields := make([]string, 0, len(n.Fields))
 		for _, k := range sortedKeys(n.Fields) {
@@ -126,8 +122,22 @@ func formatExpr(e Expr) (string, error) {
 			entries[i] = key + " => " + value
 		}
 		return "map {" + strings.Join(entries, ", ") + "}", nil
+	case *IntrinsicCall:
+		args, err := formatList(n.Args)
+		if n.Result != nil {
+			args = append([]string{"type(" + formatType(n.Result) + ")"}, args...)
+		}
+		return "Ic(" + strings.Join(append([]string{quote(n.Name)}, args...), ", ") + ")", err
 	case *Call:
-		callee, err := formatExpr(n.Callee)
+		var callee string
+		var err error
+		if typ, ok := n.Callee.(TypeExpr); ok && typeCallSyntax(typ) {
+			callee = formatType(typ)
+		} else if field, ok := n.Callee.(*Field); ok && (capitalizedTypeName(field.Name) || field.Name == "type") {
+			callee, err = formatCallField(field)
+		} else {
+			callee, err = formatExpr(n.Callee)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -140,6 +150,10 @@ func formatExpr(e Expr) (string, error) {
 		}
 		parts := []string{input}
 		for _, stage := range n.Stages {
+			if typ, ok := stage.(TypeExpr); ok {
+				parts = append(parts, formatType(typ))
+				continue
+			}
 			s, err := formatExpr(stage)
 			if err != nil {
 				return "", err
@@ -175,9 +189,21 @@ func formatExpr(e Expr) (string, error) {
 		x, err := formatExpr(n.Expr)
 		return "(" + x + " : " + formatType(n.TypeExpr) + ")", err
 	case TypeExpr:
-		return "", syntax(n.Origin(), "@type values currently have only a JSON spelling")
+		return "type(" + formatType(n) + ")", nil
 	}
 	return "", syntax(e.Origin(), "cannot format expression %T", e)
+}
+
+// Keep context field calls distinct from capitalized type-call syntax.
+func formatCallField(n *Field) (string, error) {
+	var base string
+	var err error
+	if parent, ok := n.Base.(*Field); ok {
+		base, err = formatCallField(parent)
+	} else {
+		base, err = formatExpr(n.Base)
+	}
+	return base + "." + fieldLabel(n.Name), err
 }
 
 func formatInfix(left Expr, op string, right Expr) (string, error) {

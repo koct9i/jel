@@ -39,6 +39,13 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 		{`$intr("Add")(1, 2)`, int64(3)},
 		{`$intr("Add")(1, 2.5)`, float64(3.5)},
 		{`$intr("Eq")("a", "a")`, true},
+		{`Ic("Add", 1, 2)`, int64(3)},
+		{`Ic("Add", 1, 2.5)`, float64(3.5)},
+		{`Ic("Add", 1, 2) : Number`, int64(3)},
+		{`Ic("Add", 1, 2) : Any`, int64(3)},
+		{`Ic("Eq", "a", "a")`, true},
+		{`Ic("Add", Ic("Mul", 2, 3), 4)`, int64(10)},
+		{`$intr := 0; Ic("Add", 1, 2)`, int64(3)},
 		{`($intr("Add") : Function<(Int, Int), Int>)(1, 2)`, int64(3)},
 		{`$f := $intr("Add"); $f(1, 2)`, int64(3)},
 		{`$registry := $intr; $registry("Add")(1, 2)`, int64(3)},
@@ -58,8 +65,8 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 				t.Fatal("changed source syntax")
 			}
 			wire := intrinsicRootJSON(t, p)
-			if !strings.Contains(string(wire), `"@builtin":"intr"`) || !strings.Contains(string(wire), `"signature"`) {
-				t.Fatal("did not expand the signature key", string(wire))
+			if !strings.Contains(string(wire), `"Ic"`) {
+				t.Fatal("did not lower intrinsic applications", string(wire))
 			}
 			reloaded, err := plan.Compile(decode(t, string(wire)), types.NeverType, nil, exec.Registry{})
 			if err != nil {
@@ -141,7 +148,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{`$intr("test.result.v1")(1)`, `$intr("Add")`} {
+	for _, source := range []string{`$intr("test.result.v1")(1)`, `$intr("Add")`, `Ic("test.result.v1", 1)`} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, registry); err == nil || !strings.Contains(err.Error(), "ambiguous intrinsic") {
 			t.Fatal(source, err)
 		}
@@ -150,6 +157,9 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 		`($intr("test.result.v1") : Function<Int, String>)(1)`,
 		`$f : Function<Int, String> := $intr("test.result.v1"); $f(1)`,
 		`$f := $intr("test.result.v1"); ($f : Function<Int, String>)(1)`,
+		`Ic("test.result.v1", 1) : String`,
+		`$value : String := Ic("test.result.v1", 1); $value`,
+		`(function($value: String) { $value })(Ic("test.result.v1", 1) : String)`,
 	} {
 		p, err := plan.Compile(parse(t, source), types.NeverType, nil, registry)
 		if err != nil {
@@ -165,6 +175,17 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+	p, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"String"},1]}`), types.NeverType, nil, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = reloadProgram(t, plan.Compiler{Operations: registry}, p, types.NeverType, nil)
+	if got, err := p.Eval(nil, nil); err != nil || got != "selected" {
+		t.Fatal(got, err)
+	}
+	if _, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"Bool"},1]}`), types.NeverType, nil, registry); err == nil {
+		t.Fatal("accepted a missing result overload")
 	}
 }
 
@@ -184,7 +205,7 @@ func TestIntrinsicArgumentsReadOnceInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, `$intr("Add")($left, $right)`), types.NeverType,
+	p, err := plan.Compile(parse(t, `Ic("Add", $left, $right)`), types.NeverType,
 		map[string]types.Type{"left": types.IntType, "right": types.IntType}, exec.Registry{})
 	if err != nil || len(reads) != 0 {
 		t.Fatal(err, reads)
@@ -270,6 +291,8 @@ func TestIntrinsicShadowingAndErrors(t *testing.T) {
 	}
 	for _, source := range []string{
 		`$intr("missing")(1, 2)`, `$intr("Add")(true, false)`,
+		`Ic("missing", 1, 2)`, `Ic("Add", true, false)`,
+		`Ic("Add", 1)`, `Ic("Add", 1, 2, 3)`,
 	} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
 			t.Fatal(source, err)
@@ -322,10 +345,16 @@ func TestIntrinsicFunctionSignatures(t *testing.T) {
 		want   int64
 	}{
 		{`$intr("test.arity")()`, 9},
+		{`Ic("test.arity")`, 9},
 		{`$intr("test.arity")(3)`, 3},
+		{`Ic("test.arity", 3)`, 3},
 		{`$intr("test.tuple")($tuple)`, 5},
+		{`Ic("test.tuple", $tuple)`, 5},
 		{`$intr("test.operator")((+))`, 7},
+		{`Ic("test.operator", (+))`, 7},
 		{`($intr("test.callback") : Function<Function<Int, Int>, Int>)(function($x) { $x + 1 })`, 5},
+		{`Ic("test.callback", function($x) { $x + 1 })`, 5},
+		{`$f := function($x) { $x + 1 }; Ic("test.callback", $f)`, 5},
 	} {
 		p, err := plan.Compile(parse(t, tc.source), types.NeverType, map[string]types.Type{"tuple": tuple}, registry)
 		if err != nil {
@@ -366,13 +395,15 @@ func TestIntrinsicLookupChecksRefinedType(t *testing.T) {
 // A registry may check source syntax without providing portable kernels.
 type noIntrinsicRegistry struct{}
 
-func (noIntrinsicRegistry) NewChecker() lang.Checker { return (exec.Registry{}).NewChecker() }
+func (noIntrinsicRegistry) NewChecker(resolver types.Resolver) lang.Checker {
+	return (exec.Registry{}).NewChecker(resolver)
+}
 
 type invalidFactoryRegistry struct{ exec.Registry }
 type invalidFactoryChecker struct{ lang.Checker }
 
-func (r invalidFactoryRegistry) NewChecker() lang.Checker {
-	return invalidFactoryChecker{r.Registry.NewChecker()}
+func (r invalidFactoryRegistry) NewChecker(resolver types.Resolver) lang.Checker {
+	return invalidFactoryChecker{r.Registry.NewChecker(resolver)}
 }
 
 func (c invalidFactoryChecker) BindIntrinsic(name string, signature *types.FunctionType) (lang.Intrinsic, bool, error) {

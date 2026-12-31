@@ -1,6 +1,12 @@
 package plan_test
 
 import (
+	"fmt"
+	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
+	"github.com/koct9i/jel/types"
+	"strings"
 	"testing"
 
 	"github.com/koct9i/jel/expr"
@@ -31,4 +37,76 @@ func canonical(t *testing.T, tree *expr.Tree) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// selectedForm inspects the executable recipe, not hidden compiler state.
+func selectedForm(e expr.Expr) string {
+	switch n := e.(type) {
+	case *expr.Guard:
+		return selectedForm(n.Then)
+	case *expr.Ascription:
+		return selectedForm(n.Expr)
+	case *expr.Call:
+		return selectedForm(n.Callee)
+	case *expr.IntrinsicCall:
+		if n.Name == "jel.at.v1" {
+			return selectedForm(n.Args[1])
+		}
+		if n.Name == "jel.code.operator.v1" {
+			ref := n.Args[0].(*expr.Call)
+			name := ref.Args[1].(*expr.RecordExpr).Fields["name"].(*expr.String).Text
+			if _, err := lang.NamedOperator(name); err == nil {
+				return "native"
+			}
+			return name
+		}
+		if strings.HasPrefix(n.Name, "jel.code.") {
+			return strings.TrimSuffix(strings.TrimPrefix(n.Name, "jel.code."), ".v1")
+		}
+		return "native"
+	}
+	return ""
+}
+func hasIntrinsic(e expr.Expr, name string) bool {
+	found := false
+	_ = expr.Walk(e, func(e expr.Expr) error {
+		switch n := e.(type) {
+		case *expr.IntrinsicCall:
+			found = found || n.Name == name
+		case *expr.RecordExpr:
+			if s, ok := n.Fields["name"].(*expr.String); ok {
+				found = found || s.Text == name
+			}
+		}
+		return nil
+	})
+	return found
+}
+func namedImplementation(name string, m plan.Match[expr.Expr]) (*lang.Implementation, error) {
+	root := m.Covered[0]
+	var target types.Type
+	switch n := root.(type) {
+	case *expr.Binary:
+		target = n.Op
+	case *expr.Call:
+		target = n.Callee.Type()
+	default:
+		return nil, fmt.Errorf("unsupported rewrite root %T", root)
+	}
+	args := make([]types.Type, len(m.Inputs))
+	for i, input := range m.Inputs {
+		args[i] = input.Type()
+	}
+	return exec.NamedImplementation(name, target, args, root.Type(), types.Resolver{})
+}
+
+type callPlanner func(expr.Expr, lang.FunctionValue) (lang.CallFunc, bool)
+
+func (p callPlanner) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+	apply, accepted := p(e.(expr.Expr), local)
+	if !accepted {
+		return local, false, nil
+	}
+	local.Apply = apply
+	return local, true, nil
 }

@@ -153,7 +153,7 @@ func (c *compilation) freezeIntrinsics() error {
 
 // refineIntrinsicLookup preserves ordinary lookup evaluation while recovering
 // the callable type guaranteed by an intrinsic Map's literal signature key.
-func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, code *lang.Code) (*lang.Code, error) {
+func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, implementation *lang.Implementation) (*lang.Implementation, error) {
 	var key expr.Expr
 	strict := false
 	if c.intrinsicMap(n.Callee) && len(n.Args) == 1 {
@@ -162,21 +162,21 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, cod
 		(op == lang.OpLookup || op == lang.OpRequire) && c.intrinsicMap(n.Args[0]) {
 		key, strict = n.Args[1], op == lang.OpRequire
 	} else {
-		return code, nil
+		return implementation, nil
 	}
 	record, ok := key.(*expr.RecordExpr)
 	if !ok {
-		return code, nil
+		return implementation, nil
 	}
 	name, named := record.Fields["name"].(*expr.String)
 	typ, typed := record.Fields["signature"].(expr.TypeExpr)
 	if !named || !typed {
-		return code, nil
+		return implementation, nil
 	}
 	signature, ok := typ.Resolved().(*types.FunctionType)
 	if !ok {
 		if !strict {
-			return code, nil
+			return implementation, nil
 		}
 		return nil, fmt.Errorf("intrinsic signature must be a Function, got %s", typ.Resolved())
 	}
@@ -189,16 +189,20 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, cod
 	if !strict {
 		result = types.OptionOf(signature)
 	}
-	bound := &lang.Code{Op: code.Op, Form: code.Form, Callable: code.Callable, Args: code.Args, Child: code,
-		Kernel: lang.Kernel{Name: "jel.code.checked.v1", Factory: true}, Overload: lang.Overload{Result: result}, Metrics: code.Metrics}
-	return bound, nil
+	callSignature := types.Signature(append([]types.Type{implementation.Callable()}, implementation.Args()...), result)
+	tree, err := c.constructor("jel.code.checked.v1", callSignature, implementation.Expr.(expr.Expr))
+	if err != nil {
+		return nil, err
+	}
+	bound := *implementation
+	bound.Expr = tree
+	return &bound, nil
 }
 
-func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result types.Type, contextual bool) (types.Type, error) {
-	_, name, _ := c.intrinsicSelector(n)
+func (c *compilation) matchIntrinsic(name string, inputs []types.Type, result types.Type, contextual bool) (lang.Intrinsic, error) {
 	entries, err := c.intrinsicEntries(name)
 	if err != nil {
-		return types.InvalidType, err
+		return lang.Intrinsic{}, err
 	}
 	var matches []lang.Intrinsic
 	for _, entry := range entries {
@@ -214,7 +218,7 @@ func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result 
 		matches = append(matches, entry)
 	}
 	if len(matches) == 0 {
-		if contextual && result != nil {
+		if contextual && result != nil && !slices.Contains(inputs, types.BlankType) {
 			entry, err := c.resolveIntrinsic(name, types.Signature(inputs, result))
 			if err == nil {
 				matches = append(matches, entry)
@@ -222,12 +226,67 @@ func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result 
 		}
 	}
 	if len(matches) == 0 {
-		return types.InvalidType, fmt.Errorf("no intrinsic %q matches argument types %v", name, inputs)
+		return lang.Intrinsic{}, fmt.Errorf("no intrinsic %q matches argument types %v", name, inputs)
 	}
 	if len(matches) != 1 {
-		return types.InvalidType, fmt.Errorf("ambiguous intrinsic %q; supply a complete function signature", name)
+		return lang.Intrinsic{}, fmt.Errorf("ambiguous intrinsic %q; supply an explicit result type", name)
 	}
-	signature := matches[0].Function.Signature
+	return matches[0], nil
+}
+
+func (c *compilation) checkIntrinsicCall(n *expr.IntrinsicCall, result types.Type) (types.Type, error) {
+	if n.Result != nil {
+		result = n.Result.Resolved()
+	}
+	inputs := make([]types.Type, len(n.Args))
+	for i, arg := range n.Args {
+		if c.needsInputs(arg) {
+			inputs[i] = types.BlankType // inference hint, never a runtime blank
+			continue
+		}
+		t, err := c.check(arg)
+		if err != nil {
+			return types.InvalidType, err
+		}
+		inputs[i] = t
+	}
+	entry, err := c.matchIntrinsic(n.Name, inputs, result, true)
+	if err != nil {
+		return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
+	}
+	params := entry.Function.Signature.Parameters()
+	a := c.state(n)
+	a.views = make([]*lang.Implementation, len(n.Args))
+	for i, arg := range n.Args {
+		if inputs[i] != types.BlankType {
+			continue
+		}
+		if params[i].Kind() != types.KindFunction {
+			return types.InvalidType, fmt.Errorf("%s: cannot infer intrinsic argument %d", n.Origin(), i+1)
+		}
+		a.views[i], err = c.ascribe(arg, params[i])
+		if err != nil {
+			return types.InvalidType, err
+		}
+	}
+	a.intrinsic = &entry
+	n.SetType(entry.Function.Signature.Result())
+	if n.Result == nil {
+		n.Result, err = c.typeSyntax(n.Type(), n.Origin())
+		if err != nil {
+			return types.InvalidType, err
+		}
+	}
+	return n.Type(), nil
+}
+
+func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result types.Type, contextual bool) (types.Type, error) {
+	_, name, _ := c.intrinsicSelector(n)
+	entry, err := c.matchIntrinsic(name, inputs, result, contextual)
+	if err != nil {
+		return types.InvalidType, err
+	}
+	signature := entry.Function.Signature
 	typ, err := c.typeSyntax(signature, n.Origin())
 	if err != nil {
 		return types.InvalidType, err
@@ -266,64 +325,7 @@ func (c *compilation) builtinRef(name, origin string) (*expr.Ref, error) {
 }
 
 func (c *compilation) typeSyntax(t types.Type, origin string) (expr.TypeExpr, error) {
-	finish := func(node expr.TypeExpr) (expr.TypeExpr, error) {
-		node.SetOrigin(origin)
-		node.SetType(types.TypeType)
-		node.SetResolved(t)
-		return node, nil
-	}
-	if name, ok := c.Types.NameOf(t); ok {
-		return finish(&expr.TypeName{Name: name})
-	}
-	if op, ok := t.(*types.OperatorType); ok {
-		if named, err := lang.NamedOperator(op.Name()); err == nil && named == op {
-			identity := &expr.TypeName{Name: op.Name()}
-			identity.SetOrigin(origin)
-			identity.SetType(types.TypeType)
-			identity.SetResolved(t)
-			return finish(&expr.TypeApply{Name: "Operator", Args: []expr.TypeExpr{identity}})
-		}
-		return nil, fmt.Errorf("operator type %s needs a name in the type resolver", t)
-	}
-	if t.Kind() == types.KindNominal {
-		return nil, fmt.Errorf("type %s needs a name in the type resolver", t)
-	}
-	if record, ok := t.(*types.RecordType); ok {
-		fields := record.Fields()
-		node := &expr.RecordType{Fields: make(map[string]expr.TypeExpr, len(fields))}
-		for _, name := range sortedKeys(fields) {
-			child, err := c.typeSyntax(fields[name], origin)
-			if err != nil {
-				return nil, err
-			}
-			node.Fields[name] = child
-		}
-		return finish(node)
-	}
-	args := t.Args()
-	children := make([]expr.TypeExpr, len(args))
-	for i, arg := range args {
-		if t.Kind() == types.KindPartial && i > 0 && arg == types.BlankType {
-			child := &expr.TypeName{Name: "_"}
-			child.SetType(types.TypeType)
-			child.SetResolved(types.BlankType)
-			children[i] = child
-			continue
-		}
-		child, err := c.typeSyntax(arg, origin)
-		if err != nil {
-			return nil, err
-		}
-		children[i] = child
-	}
-	switch t.Kind() {
-	case types.KindUnion:
-		return finish(&expr.UnionType{Members: children})
-	case types.KindIntersection:
-		return finish(&expr.IntersectionType{Members: children})
-	default:
-		return finish(&expr.TypeApply{Name: string(t.Kind()), Args: children})
-	}
+	return expr.DescribeType(t, c.Types, origin)
 }
 
 // expand replaces checked inference conveniences before planning. Rebuilding

@@ -1,0 +1,196 @@
+package exec
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/types"
+)
+
+// expressionChecker keeps native resolution caches private to the engine. Its
+// public results contain executable expressions and local cost facts only.
+type expressionChecker struct {
+	*Checker
+	types       types.Resolver
+	expressions map[*Code]*lang.Implementation
+	native      map[*lang.Implementation]*Code
+}
+
+func newExpressionChecker(c *Checker, resolver types.Resolver) *expressionChecker {
+	return &expressionChecker{Checker: c, types: resolver, expressions: map[*Code]*lang.Implementation{}, native: map[*lang.Implementation]*Code{}}
+}
+func (c *expressionChecker) implementation(k *Code) (*lang.Implementation, error) {
+	if i := c.expressions[k]; i != nil {
+		return i, nil
+	}
+	tree, err := c.expression(k)
+	if err != nil {
+		return nil, err
+	}
+	i := &lang.Implementation{Expr: tree, Form: k.Form, Metrics: k.Metrics, ElementOps: k.ElementOps}
+	c.expressions[k], c.native[i] = i, k
+	return i, nil
+}
+func (c *expressionChecker) Resolve(target types.Type, args ...types.Type) (*lang.Implementation, error) {
+	k, err := c.Checker.Resolve(target, args...)
+	if err != nil {
+		return nil, err
+	}
+	return c.implementation(k)
+}
+func (c *expressionChecker) ResolveAs(result, target types.Type, args ...types.Type) (*lang.Implementation, error) {
+	k, err := c.Checker.ResolveAs(result, target, args...)
+	if err != nil {
+		return nil, err
+	}
+	return c.implementation(k)
+}
+func (c *expressionChecker) Candidates(i *lang.Implementation) ([]*lang.Implementation, error) {
+	k := c.native[i]
+	if k == nil {
+		return []*lang.Implementation{i}, nil
+	}
+	out := []*lang.Implementation{}
+	for _, candidate := range c.Checker.Candidates(k) {
+		v, err := c.implementation(candidate)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+func (c *expressionChecker) Fusion(form, origin string, implementations ...*lang.Implementation) *lang.Implementation {
+	codes := make([]*Code, len(implementations))
+	for j, i := range implementations {
+		codes[j] = c.native[i]
+		if codes[j] == nil {
+			return nil
+		}
+	}
+	k := c.Checker.Fusion(form, codes...)
+	if k == nil {
+		return nil
+	}
+	k.parameters = []Value{origin}
+	i, err := c.implementation(k)
+	if err != nil {
+		return nil
+	}
+	return i
+}
+
+// NamedImplementation describes a registered intrinsic using the native
+// operator calling convention. It does not resolve or execute the intrinsic.
+func NamedImplementation(name string, callable types.Type, args []types.Type, result types.Type, resolver types.Resolver) (*lang.Implementation, error) {
+	c := newExpressionChecker(nil, resolver)
+	return c.implementation(&Code{Callable: callable, Args: slices.Clone(args), Op: operatorType(callable), Overload: Overload{Result: result}, Form: name, intrinsic: name, Metrics: Metrics{Work: 1}})
+}
+func operatorType(t types.Type) Op { op, _ := t.(*types.OperatorType); return op }
+
+func (c *expressionChecker) Syntax(op Op, args ...types.Type) (*lang.Implementation, error) {
+	impl, err := c.Checker.Lookup(op, args...)
+	if err != nil {
+		return nil, err
+	}
+	runtimeArgs := slices.Clone(args)
+	if op == lang.OpAnd || op == lang.OpOr {
+		runtimeArgs[1] = types.Signature(nil, args[1])
+	}
+	if op == lang.OpFilter || op == lang.OpProject {
+		item, _ := ItemType(args[0])
+		runtimeArgs[1] = types.Signature([]types.Type{item}, args[1])
+	}
+	metrics := Metrics{Work: 1}
+	if _, many := ItemType(args[0]); many {
+		metrics.Allocations, metrics.Traversals = 1, 1
+	}
+	return c.implementation(&Code{Op: op, Callable: types.UnitType, Args: runtimeArgs, Form: op.Source(), Overload: Overload{Result: impl.Type()}, Metrics: metrics, intrinsic: "jel.code." + op.Source() + ".v1", factory: true})
+}
+func (c *expressionChecker) Field(base types.Type, name string) (*lang.Implementation, error) {
+	impl, err := LookupField(base, name)
+	if err != nil {
+		return nil, err
+	}
+	metrics := Metrics{Work: 1}
+	if _, many := ItemType(base); many {
+		metrics.Allocations, metrics.Traversals = 1, 1
+	}
+	return c.implementation(&Code{Op: lang.OpField, Callable: types.UnitType, Args: []types.Type{base}, Form: "field", parameters: []Value{name}, Overload: Overload{Result: impl.Type()}, Metrics: metrics, intrinsic: "jel.code.field.v1", factory: true})
+}
+func typedExpression[E expr.Expr](e E, t types.Type) E { e.SetType(t); return e }
+func (c *expressionChecker) typeSyntax(t types.Type) (expr.TypeExpr, error) {
+	return expr.DescribeType(t, c.types, "")
+}
+func (c *expressionChecker) literal(value Value) (expr.Expr, error) {
+	switch v := value.(type) {
+	case string:
+		return typedExpression(&expr.String{Text: v}, types.StringType), nil
+	case int64:
+		return typedExpression(&expr.Integer{N: v}, types.IntType), nil
+	case bool:
+		return typedExpression(&expr.Boolean{Value: v}, types.BoolType), nil
+	case types.Type:
+		return c.typeSyntax(v)
+	case nil:
+		return typedExpression(&expr.Null{}, types.NullType), nil
+	case struct{}:
+		return typedExpression(&expr.Unit{}, types.UnitType), nil
+	}
+	return nil, fmt.Errorf("unserializable intrinsic parameter %T", value)
+}
+func (c *expressionChecker) intrinsicRef(name string, sig *types.FunctionType) (expr.Expr, error) {
+	typ, err := c.typeSyntax(sig)
+	if err != nil {
+		return nil, err
+	}
+	key := typedExpression(&expr.RecordExpr{Fields: map[string]expr.Expr{"name": typedExpression(&expr.String{Text: name}, types.StringType), "signature": typ}}, lang.IntrinsicKeyType)
+	return typedExpression(&expr.Call{Callee: &expr.Ref{Name: "require", Builtin: true}, Args: []expr.Expr{&expr.Ref{Name: "intr", Builtin: true}, key}}, sig), nil
+}
+func (c *expressionChecker) constructor(name string, result *types.FunctionType, args ...expr.Expr) (expr.Expr, error) {
+	typ, err := c.typeSyntax(result)
+	if err != nil {
+		return nil, err
+	}
+	return typedExpression(&expr.IntrinsicCall{Name: name, Result: typ, Args: args}, result), nil
+}
+func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
+	if k.intrinsic == "" {
+		return nil, fmt.Errorf("implementation %q has no intrinsic name", k.Form)
+	}
+	if !k.factory {
+		if k.Callable.Kind() == types.KindOperator {
+			ref, err := c.intrinsicRef(k.intrinsic, types.Signature(k.Args, k.Result))
+			if err != nil {
+				return nil, err
+			}
+			return c.constructor("jel.code.operator.v1", k.FunctionType(), ref)
+		}
+		return c.intrinsicRef(k.intrinsic, k.FunctionType())
+	}
+	children := codeChildren(k)
+	if k.Form == "ScaleShift" {
+		children = []*Code{k.Children[1].Children[0].Child, k.Children[0].Children[0].Child}
+	}
+	if k.Form == "array.compare" {
+		children = []*Code{k.Children[1].Child, k.Children[0].Child}
+	}
+	args := make([]expr.Expr, 0, len(children)+len(k.parameters))
+	for _, child := range children {
+		tree, err := c.expression(child)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, tree)
+	}
+	for _, param := range k.parameters {
+		v, err := c.literal(param)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, v)
+	}
+	return c.constructor(k.intrinsic, k.FunctionType(), args...)
+}

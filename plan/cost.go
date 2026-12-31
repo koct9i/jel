@@ -127,12 +127,12 @@ func itemSize(t types.Type) Estimate {
 	return Estimate{}
 }
 
-// One invocation of a vector code consumes its source once. Traffic
+// One invocation of a vector implementation consumes its source once. Traffic
 // describes logical payload and excludes Go container overhead.
-func localCost(result types.Type, code *lang.Code, metrics lang.Metrics, elementOps uint64, stats, source Stats, count Estimate) Cost {
+func localCost(result types.Type, implementation *lang.Implementation, metrics lang.Metrics, elementOps uint64, stats, source Stats, count Estimate) Cost {
 	z := exact(0)
 	cost := Cost{Metrics: metrics, Calls: z, ElementOps: z, ReadBytes: z, WrittenBytes: z, AllocBytes: z, RemoteBytes: z, SetupNS: z, RunNS: z}
-	if code == nil {
+	if implementation == nil {
 		return cost
 	}
 	cost.Calls, cost.RunNS = count, Estimate{}

@@ -157,7 +157,7 @@ type parser struct {
 // Parse reads Jel expression syntax, including paths, calls, pipelines, blocks,
 // functions and type ascriptions. Strings use JSON quoting. Quoted path labels
 // can be written as $."two words".
-// Type descriptors as expression values currently have only a JSON spelling.
+// Type values use type(T); capitalized names can be used directly as type callees.
 func Parse(src string) (*Tree, error) {
 	if !utf8.ValidString(src) {
 		return nil, syntax("1:1", "source is not valid UTF-8")
@@ -239,17 +239,21 @@ func (p *parser) expr(min int) (Expr, error) {
 			left = at(t.pos, &Ascription{Expr: left, TypeExpr: typ})
 			continue
 		}
-		right, err := p.expr(prec + 1)
+		var right Expr
+		if t.text == "~>" {
+			right, err = p.pipelineTarget(prec + 1)
+		} else {
+			right, err = p.expr(prec + 1)
+		}
 		if err != nil {
 			return nil, err
 		}
 		switch t.text {
 		case "~>":
-			call, ok := right.(*Call)
-			if !ok {
-				return nil, syntax(right.Origin(), "pipeline stage must be a call")
+			if !pipelineStage(right) {
+				return nil, syntax(right.Origin(), "pipeline stage must be a call, intrinsic name, or type value")
 			}
-			left = at(t.pos, &Pipeline{Input: left, Stages: []*Call{call}})
+			left = at(t.pos, &Pipeline{Input: left, Stages: []Expr{right}})
 		case "and", "or":
 			left = at(t.pos, &Logical{Op: operator, Pair: Pair[Expr]{left, right}})
 		default:
@@ -271,6 +275,37 @@ func (p *parser) prefix() (Expr, error) {
 		return at(t.pos, &String{Text: unquote(t.text)}), nil
 	case tIdent:
 		switch t.text {
+		case "type":
+			if !p.take("(") {
+				return at(t.pos, &Field{Base: at(t.pos, &Ref{}), Name: t.text}), nil
+			}
+			typ, err := p.typ(0)
+			if err != nil {
+				return nil, err
+			}
+			return typ, p.expect(")")
+		case "Ic":
+			if err := p.expect("("); err != nil {
+				return nil, err
+			}
+			args, err := p.exprList(")")
+			if err != nil {
+				return nil, err
+			}
+			if len(args) == 0 {
+				return nil, syntax(t.pos, "Ic requires an intrinsic name")
+			}
+			name, ok := args[0].(*String)
+			if !ok || name.Text == "" {
+				return nil, syntax(t.pos, "Ic requires a nonempty literal intrinsic name")
+			}
+			call := at(t.pos, &IntrinsicCall{Name: name.Text, Args: args[1:]})
+			if len(call.Args) > 0 {
+				if result, typed := call.Args[0].(TypeExpr); typed {
+					call.Result, call.Args = result, call.Args[1:]
+				}
+			}
+			return call, nil
 		case "true", "false":
 			return at(t.pos, &Boolean{Value: t.text == "true"}), nil
 		case "null":
@@ -291,6 +326,12 @@ func (p *parser) prefix() (Expr, error) {
 		case "and", "or":
 			return nil, syntax(t.pos, "expected expression")
 		default:
+			saved := p.i - 1
+			p.i = saved
+			if typ, err := p.typ(0); err == nil && p.is("(") && typeCallSyntax(typ) {
+				return typ, nil
+			}
+			p.i = saved + 1
 			return at(t.pos, &Field{Base: at(t.pos, &Ref{}), Name: t.text}), nil
 		}
 	case tSymbol:
@@ -316,9 +357,29 @@ func (p *parser) prefix() (Expr, error) {
 				p.i += 2
 				return at(op.pos, &OperatorRef{Op: operator}), nil
 			}
+			if p.take(")") {
+				return at(t.pos, &Unit{}), nil
+			}
 			e, err := p.block(t.pos)
 			if err != nil {
 				return nil, err
+			}
+			if p.take(",") {
+				items := []Expr{e}
+				for !p.take(")") {
+					item, err := p.expr(0)
+					if err != nil {
+						return nil, err
+					}
+					items = append(items, item)
+					if p.take(")") {
+						break
+					}
+					if err := p.expect(","); err != nil {
+						return nil, err
+					}
+				}
+				return at(t.pos, &TupleExpr{Items: items}), nil
 			}
 			return e, p.expect(")")
 		case "[":
@@ -329,6 +390,30 @@ func (p *parser) prefix() (Expr, error) {
 		}
 	}
 	return nil, syntax(t.pos, "expected expression, got %q", t.text)
+}
+
+// A bare type is unambiguous in a pipeline target position. Calls keep their
+// ordinary expression grammar, including calls through contextual fields.
+func (p *parser) pipelineTarget(min int) (Expr, error) {
+	saved := p.i
+	tryType := p.is("{") || p.is("(")
+	if p.tok().kind == tIdent && p.tokens[p.i+1].text != "(" {
+		switch p.tok().text {
+		case "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or", "Ic":
+		default:
+			tryType = true
+		}
+	}
+	if tryType {
+		if typ, err := p.typ(0); err == nil {
+			switch p.tok().text {
+			case "", "~>", ")", "]", "}", ",", ";":
+				return typ, nil
+			}
+		}
+		p.i = saved
+	}
+	return p.expr(min)
 }
 
 func (p *parser) suffix(base Expr) (Expr, error) {

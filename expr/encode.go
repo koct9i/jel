@@ -204,6 +204,11 @@ func (w *writer) expr(e Expr) (any, error) {
 		return w.operation(jsonOperatorNames[n.Op], []Expr{n.Left, n.Right})
 	case *ArrayExpr:
 		return w.list(n.Items)
+	case *TupleExpr:
+		if len(n.Items) == 0 {
+			return nil, syntax(pos, "a Tuple requires at least one item; use Unit for an empty argument list")
+		}
+		return w.operation("@tuple", n.Items)
 	case *RecordExpr:
 		fields := make(map[string]any, len(n.Fields))
 		for _, k := range sortedKeys(n.Fields) {
@@ -231,6 +236,24 @@ func (w *writer) expr(e Expr) (any, error) {
 			entries[i] = v
 		}
 		return op("@map", entries), nil
+	case *IntrinsicCall:
+		if n.Name == "" {
+			return nil, syntax(pos, "Ic requires a nonempty intrinsic name")
+		}
+		prefix := []any{n.Name}
+		if n.Result != nil {
+			typ, err := w.expr(n.Result)
+			if err != nil {
+				return nil, err
+			}
+			prefix = append(prefix, typ)
+		} else if len(n.Args) > 0 {
+			if _, typed := n.Args[0].(TypeExpr); typed {
+				return nil, syntax(pos, "Ic with a leading type argument requires an explicit result type")
+			}
+		}
+		args, err := w.list(n.Args)
+		return op("Ic", append(prefix, args...)), err
 	case *Call:
 		callee, err := w.expr(n.Callee)
 		if err != nil {
@@ -253,7 +276,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		return op("()", append([]any{callee}, args...)), nil
 	case *Pipeline:
 		if len(n.Stages) == 0 {
-			return nil, syntax(pos, "pipeline requires at least one call stage")
+			return nil, syntax(pos, "pipeline requires at least one stage")
 		}
 		input, err := w.expr(n.Input)
 		if err != nil {
@@ -264,6 +287,9 @@ func (w *writer) expr(e Expr) (any, error) {
 			args = input.(map[string]any)["~>"].([]any)
 		}
 		for _, call := range n.Stages {
+			if !pipelineStage(call) {
+				return nil, syntax(pos, "pipeline stage must be a call, intrinsic name, or type value")
+			}
 			stage, err := w.expr(call)
 			if err != nil {
 				return nil, err

@@ -11,7 +11,7 @@ import (
 type Intrinsic struct {
 	Name     string
 	Function FunctionValue
-	// Factory constructs kernel functions from code and immutable metadata.
+	// Factory composes child functions and immutable metadata into a function.
 	// It never invokes a supplied function or reads invocation values.
 	Factory bool
 }
@@ -35,13 +35,6 @@ func (i Intrinsic) Key() types.Record {
 	return types.Record{"name": i.Name, "signature": i.Function.Signature}
 }
 
-// Kernel is the portable binding recipe of selected code. Constructors take
-// its child kernel functions followed by its immutable Parameters.
-type Kernel struct {
-	Name    string
-	Factory bool
-}
-
 var (
 	IntrinsicKeyType = types.RecordOf(map[string]types.Type{
 		"name": types.StringType, "signature": types.TypeType,
@@ -56,7 +49,8 @@ type IntrinsicSource interface {
 }
 
 // IntrinsicResolver binds a concrete member of a parameterized intrinsic
-// family. It returns false for an unknown name and never selects by cost.
+// family, including ordinary kernels and constructors. It returns false for
+// an unknown name and never selects by cost.
 type IntrinsicResolver interface {
 	BindIntrinsic(string, *types.FunctionType) (Intrinsic, bool, error)
 }

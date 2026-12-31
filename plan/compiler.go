@@ -13,14 +13,13 @@ import (
 // Compiler binds syntax, checks types, selects implementations and prepares a
 // runnable program. Operations is required. A zero Types resolver uses built-ins.
 type Compiler struct {
-	Types        types.Resolver
-	Operations   lang.Registry
-	Provider     lang.Provider
-	CallProvider lang.CallProvider
-	Rewrites     []Rule[expr.Expr]
-	Planning     Snapshot
-	Estimate     func(Candidate[expr.Expr]) Cost
-	Trace        func(Decision)
+	Types      types.Resolver
+	Operations lang.Registry
+	Provider   lang.Provider
+	Rewrites   []Rule[expr.Expr]
+	Planning   Snapshot
+	Estimate   func(Candidate[expr.Expr]) Cost
+	Trace      func(Decision)
 }
 
 type symbol struct {
@@ -29,6 +28,7 @@ type symbol struct {
 	pending      expr.Expr
 	builtin      bool
 	intrinsicMap bool
+	constant     bool
 	value        any
 }
 
@@ -43,51 +43,51 @@ func (s scope) nested() scope {
 	return s
 }
 
-// Binding and evaluation annotations belong to a compilation. Code is also
-// exposed on the tree for inspection. This retains its bound
-// identity for engine candidate lookup without exposing that identity to callers.
+// Bindings and candidate facts belong to a compilation. Executable choices
+// live in expression syntax, so programs retain no native binding objects.
 type annotation struct {
-	code     *lang.Code
-	sym      *symbol
-	symbols  []*symbol
-	item     *symbol
-	views    []*lang.Code
-	view     *lang.Code
-	number   float64
-	expanded expr.Expr
-	value    any
-	constant bool
-	factory  bool
+	implementation *lang.Implementation
+	sym            *symbol
+	symbols        []*symbol
+	item           *symbol
+	views          []*lang.Implementation
+	view           *lang.Implementation
+	number         float64
+	expanded       expr.Expr
+	value          any
+	constant       bool
+	factory        bool
+	intrinsic      *lang.Intrinsic
+	function       *lang.FunctionValue
 }
 
 type compilation struct {
 	Compiler
-	checker      lang.Resolver
-	codeSource   lang.CodeSource
-	nodes        map[expr.Expr]*annotation
-	builtins     map[string]*symbol
-	intrinsics   map[string][]lang.Intrinsic
-	codeTrees    map[*lang.Code]expr.Expr
-	staticValues map[expr.Expr]staticValue
-	fresh        int
-	used         map[string]bool
+	checker             lang.Resolver
+	implementations     lang.Implementations
+	nodes               map[expr.Expr]*annotation
+	builtins            map[string]*symbol
+	intrinsics          map[string][]lang.Intrinsic
+	implementationTrees map[*lang.Implementation]expr.Expr
+	staticValues        map[expr.Expr]staticValue
+	fresh               int
+	used                map[string]bool
 }
 
 func (c *compilation) state(e expr.Expr) *annotation {
 	if a := c.nodes[e]; a != nil {
 		return a
 	}
-	a := &annotation{code: e.Code()}
+	a := &annotation{}
 	if call, ok := e.(*expr.Call); ok {
-		a.views = make([]*lang.Code, len(call.Args))
+		a.views = make([]*lang.Implementation, len(call.Args))
 	}
 	c.nodes[e] = a
 	return a
 }
 
-func (c *compilation) setCode(e expr.Expr, code *lang.Code) {
-	c.state(e).code = code
-	e.SetCode(code)
+func (c *compilation) setImplementation(e expr.Expr, implementation *lang.Implementation) {
+	c.state(e).implementation = implementation
 }
 
 func (c *compilation) rebuild(e expr.Expr, children []expr.Expr) expr.Expr {
@@ -139,8 +139,7 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 	if config.Operations == nil {
 		return nil, fmt.Errorf("operation registry is required")
 	}
-	session := config.Operations.NewChecker()
-	c := compilation{Compiler: config, checker: session, codeSource: session, nodes: make(map[expr.Expr]*annotation)}
+	c := compilation{Compiler: config, nodes: make(map[expr.Expr]*annotation)}
 	c.used = make(map[string]bool)
 	for name := range names {
 		c.used[name] = true
@@ -163,6 +162,8 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 	if err := c.schemaNames(input, names); err != nil {
 		return nil, err
 	}
+	session := config.Operations.NewChecker(c.Types)
+	c.checker, c.implementations = session, session
 	s.resolver = c.Types
 	root, err := c.resolve(tree.Root(), s)
 	if err != nil {

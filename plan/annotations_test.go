@@ -38,33 +38,28 @@ func TestCheckedExecutors(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := tree.Root().(*expr.Logical)
-	if original.Code() != nil || original.Left.Code() != nil {
-		t.Fatal("compilation attached executors to the parsed tree")
+	if original.Type() != types.UnresolvedType || original.Left.Type() != types.UnresolvedType {
+		t.Fatal("compilation annotated the source")
 	}
 	logical := p.root.(*expr.Call)
 	unary := logical.Args[1].(*expr.Call)
 	binary := unary.Args[1].(*expr.Call)
-	if binary.Code() == nil || binary.Code().Result != types.BoolType || binary.Code().Op != lang.OpGe {
-		t.Fatal("missing checked Bool code")
-	}
 	var shared lang.Expr = binary
-	if shared.Metrics() != (lang.Metrics{Work: 3}) {
-		t.Fatal("shared view lost subtree metrics")
+	if shared.Type() != types.BoolType || shared.Metrics() != (lang.Metrics{Work: 3}) {
+		t.Fatal("missing shared expression annotations")
 	}
-	inspected := shared.Code()
-	inspected.Form = "changed"
-	if shared.Code().Form != "native" {
-		t.Fatal("shared view exposed mutable code metadata")
+	// All executable choices are visible as ordinary expression syntax.
+	executableTree, err := expr.NewTree(p.root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, op := range []expr.Expr{logical, unary} {
-		if k := op.Code(); k == nil || k.Result != types.BoolType {
-			t.Fatal("missing checked Bool executor")
-		}
+	wire, err := expr.EncodeJSON(executableTree)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Inspection annotations are not executable instructions.
-	logical.SetCode(nil)
-	unary.SetCode(nil)
-	binary.SetCode(nil)
+	if len(wire) == 0 {
+		t.Fatal("missing executable syntax")
+	}
 	for _, v := range []int64{1, 3} {
 		if got, err := p.Eval(v, nil); err != nil || got != (v < 3) {
 			t.Fatal(got, err)

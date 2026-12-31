@@ -208,7 +208,9 @@ $cpu[$ > 0.8]
 
 The latter predicate tests each Map value. A key-dependent predicate can use the explicit two-argument `$filter(m, function($v, $k) {...})` form.
 
-Record and Array construction use JSON-like syntax. Map construction uses provisional `map {key => value, ...}` syntax. Duplicate Record fields and duplicate Map keys are errors unless an explicitly defined construction operation resolves them.
+Record and Array construction use JSON-like syntax. A Tuple is an ordered
+product written `(a, b)`, distinct from an Array. A singleton uses `(a,)`;
+`()` denotes Unit. Map construction uses provisional `map {key => value, ...}` syntax. Duplicate Record fields and duplicate Map keys are errors unless an explicitly defined construction operation resolves them.
 
 No ordinary navigation, construction or filter operation unwraps a singleton collection. Flattening, positional indexing and selection by coordinate are separate operations.
 
@@ -220,7 +222,23 @@ orders[status = "completed"]
     ~> $sum()
 ```
 
-The pipeline passes the preceding value to the next callable operation. It is not function composition on its own: `$compose(f, g)` constructs a new callable, whereas `x ~> f()` applies a callable to a value.
+The pipeline passes the preceding value as the first argument of a call stage.
+It evaluates that value before the stage callee and its written arguments.
+A String target invokes a named intrinsic with the preceding Tuple spread
+into positional arguments. A type target performs a checked cast or supplies
+a missing type during inference:
+
+```jel
+(1, 2) ~> "Add" ~> Int
+function($x) { $x } ~> Function<Int, Int>
+```
+
+A type immediately following an intrinsic name supplies the expected result
+type for overload matching. A result that is already determined is checked
+for cast compatibility instead. The compiler resolves the complete signature before
+invoking the intrinsic; values are not evaluated for matching. General Tuples
+are evaluated once before their elements are passed. A pipeline is not
+function composition: `$compose(f, g)` constructs a new callable.
 
 Operators are type-directed. In particular, logical operators require Boolean operands, and numeric operators do not coerce strings to numbers. Map and function operator lifting is specified in §§7 and 10.
 
@@ -988,7 +1006,7 @@ Operator application inherits the operation's existing rules. In particular, `(+
 
 ### 11.3 Partial application
 
-A bare `_` occupying a complete argument slot creates a blank. Each blank is an independent parameter, filled from left to right. The syntax applies to every callable.
+A bare `_` occupying a complete argument slot creates a blank. Each blank is an independent parameter, filled from left to right. Functions, operators and Maps support blanks. Type calls require a value argument; use a function such as `function($x: Any) { Int($x) }` to defer a cast.
 
 ```jel
 $double     := (*)(_, 2);
@@ -1194,31 +1212,59 @@ Runtime type checks may narrow a value only when the necessary guarantee is alre
 
 ### 14.1 Type values and type constructors
 
-`Type` is the semantic runtime type of type descriptors. Type expressions can be assigned, passed to functions, stored in collections and returned from computations.
+`Type` is the semantic runtime type of type descriptors. `type(T)` denotes a
+first-class type value. Type values can be assigned, passed to functions,
+stored in collections and returned from computations.
 
 ```jel
 $typeOf(42)             // Int
 $typeOf("hello")        // String
 $typeOf([1, 2, 3])      // Array<Int>, if inferred with that element type
-$typeOf(Int)            // Type
-$typeOf(Type)           // Type
+$typeOf(type(Int))      // Type
+$typeOf(type(Type))     // Type
 
-$t := Map<String, Int>;
+$t := type(Map<String, Int>);
 $t.key                  // String
 $t.value                // Int
 ```
 
 `Type` describes runtime descriptors rather than a foundational universe of all mathematical types. This does not imply unrestricted dependent types or a type-theoretic universe containing itself.
 
-Parameterized type constructors can also be viewed as functions over type descriptors:
+A type value known during compilation is callable with exactly one value
+argument. `T(x)` performs the same checked cast and expected-type inference as
+`x ~> T`. It can supply missing function parameter types or an intrinsic's
+result type. It evaluates the argument once and validates any runtime
+narrowing; impossible casts are compilation errors. Default casts do not
+coerce Int to Float or String. Additional conversions require registered
+`Cast` intrinsics. Blanks and runtime-dependent type callees are rejected.
 
 ```jel
-Array(Int)          // Array<Int>
-Map(String, Int)    // Map<String, Int>
-Option(Float)       // Option<Float>
+Int($value)
+Array<Number>([1, 2])
+Function<Int, Int>(function($x) { $x })
+$T := type(Int); $T($value)
+type({name: String})($record)
 ```
 
-Constructor application validates structural requirements such as keyability. For example, constructing `Map(Any, Float)` may be rejected unless an explicit key contract is supplied. Generic constructor values are distinguishable from instantiated `Type` values; the kinds of generic constructors and higher-kinded type support remain open.
+Named types whose final component starts with a capital letter can appear
+directly as callees, including qualified names such as `app.ID($value)`.
+Other names, names beginning with a keyword and structural descriptors use
+`type(T)(value)`. Context fields
+with conflicting names remain callable through explicit paths such as
+`$.Int(value)` or `$.app.ID(value)`. Outside call and type positions, use
+`type(Int)` to denote the descriptor explicitly.
+
+Parameterized descriptors currently use type syntax such as
+`type(Array<Int>)`. As a possible extension, generic type constructors could
+also be viewed as functions over type descriptors:
+
+```jel
+Array(type(Int))                   // proposed: Array<Int>
+Map(type(String), type(Int))       // proposed: Map<String, Int>
+Option(type(Float))                // proposed: Option<Float>
+```
+
+Constructor application would validate structural requirements such as keyability. For example, constructing `Map(type(Any), type(Float))` would be rejected unless an explicit key contract were supplied. Generic constructor values would be distinguishable from instantiated `Type` values; the kinds of generic constructors and higher-kinded type support remain open.
 
 ### 14.2 Static type, runtime type and observations
 
@@ -1467,7 +1513,11 @@ The design favors compact JSONata-like expressions and library functions before 
 | `map {k => v}` | Map construction. |
 | `$m(k)` | Complete key application; returns `Option<V>`. |
 | `$m({host: h})` | Partial dimension binding for a suitable fixed key schema. |
-| `x ~> $f(args)` | Pipeline application. |
+| `x ~> $f(args)` | Pass `x` as the first argument of a call. |
+| `(a, b) ~> "name"` | Intrinsic call using Tuple element types. |
+| `x ~> T` | Checked cast or expected type for inference. |
+| `T(x)` | Call a compile-time type value as the same checked cast. |
+| `type(T)` | First-class type value. |
 | `function($x) { expr }` | Function literal. |
 | `Map<K, V>` | Parameterized type expression. |
 | `expr : T` | Type annotation or ascription (not an unchecked cast). |
@@ -1626,7 +1676,7 @@ The string `"age"` is data. The expression `{".":"age"}` reads a field. Similarl
 
 #### Reserved keys
 
-A key is reserved if it begins with `$` or `@`, or if it is a nonempty string made entirely of characters from this fixed alphabet.
+A key is reserved if it is `Ic`, begins with `$` or `@`, or is a nonempty string made entirely of characters from this fixed alphabet.
 
 ```text
 ! % & ( ) * + - . / : ; < = > ? [ ] ^ { | } ~
@@ -1637,6 +1687,7 @@ Spaces separate characters in the display. They are outside the alphabet.
 | Key family | Purpose | Examples |
 |---|---|---|
 | Punctuation | Symbolic operators | `+`, `>=`, `.`, `[]`, `()`, `~>` |
+| `Ic` | Named intrinsic call | `{"Ic":["Add",1,2]}` |
 | `$` | Context or variable reference | `{"$":null}`, `{"$":"limit"}` |
 | `$name` | Call a named variable | `{"$sum":[[1,2,3]]}` |
 | `@name` | Language form | `@map`, `@function`, `@literal` |
@@ -1674,7 +1725,9 @@ In the tables, `E` stands for an expression, `s` for a literal string and `T` fo
 | `.` | `s` or `[E, s, ...]` | Current field or one or more successive field projections |
 | `[]`, `.()` | `[E, E]` | Collection followed by predicate or projection body |
 | `()` | `[E, ...]` | Callee followed by zero or more arguments |
-| `~>` | `[E, Call, ...]` | Input followed by one or more call stages |
+| `Ic` | `[s, ...E]` or `[s, {"@type":T}, ...E]` | Intrinsic name, optional result type, then arguments |
+| `~>` | `[E, Stage, ...]` | Input followed by calls, intrinsic names or type values |
+| `@tuple` | `[E, ...]` | Nonempty Tuple, preserving element order |
 | `:` | `[E, T]` | Type ascription |
 
 Nesting determines grouping. Preserve the grouping of binary operators even if the operation appears associative. The checker selects scalar arithmetic, Map alignment or callable lifting from operand types.
@@ -1724,9 +1777,19 @@ A named call such as `$sum()` is shorthand for applying a variable. This is why 
 | `$sum([1, 2])` | `{"$sum":[[1,2]]}` | `{"()":[{"$":"sum"},[1,2]]}` |
 | `$cpu({host: $h})` | `{"$cpu":[{"host":{"$":"h"}}]}` | `{"()":[{"$":"cpu"},{"host":{"$":"h"}}]}` |
 
-A computed callee uses `()` directly. For example, `$factory(1)(2)` becomes `{"()":[{"$factory":[1]},2]}`. The checker decides whether application invokes a function, looks up a complete Map key or binds a subset of dimensions.
+A computed callee uses `()` directly. For example, `$factory(1)(2)` becomes `{"()":[{"$factory":[1]},2]}`. The checker decides whether application invokes a function, looks up a complete Map key, binds a subset of dimensions or applies a known type value as a checked cast. `Int($value)` is `{"()":[{"@type":"Int"},{"$":"value"}]}` and has the same cast semantics as `$value ~> Int`.
 
-A pipeline keeps its stages in source order. This draft passes the preceding value as the first argument of each stage. The stage's argument list contains only the arguments written explicitly.
+A pipeline keeps stages in source order. A call stage receives the preceding
+value as its first argument; its encoded argument list contains only the
+arguments written explicitly. The input is evaluated once before that callee
+and those arguments. A String stage, including a lexical constant with a compile-time String value,
+requires a Tuple or Unit and invokes
+the named intrinsic with the Tuple elements, or no arguments for Unit. A type
+value stage is a checked cast; a lexical constant containing that Type value
+can also be used. Runtime-dependent target names or type descriptors cannot
+supply static matching information. If a type directly follows an intrinsic stage, it
+also supplies a result hint during matching. A known result may still be
+cast when no overload returns exactly the requested target type.
 
 ```jel
 orders[status = "completed"]
@@ -1750,6 +1813,18 @@ orders[status = "completed"]
 
 Here `{"$sum":[]}` receives the projected collection. A checker processes the pipeline before checking the arity of its stages.
 
+```json
+{"~>":[{"@tuple":[1,2]},"Add",{"@type":"Int"}]}
+```
+
+This matches `Add` at `(Int, Int) -> Int` and passes only `1, 2`. A type
+target can also provide missing types, such as an unannotated function
+parameter. The default checked cast supports widening and compatible
+runtime narrowing without numeric coercions; an impossible cast is a
+compilation error. A runtime value outside the narrowed type is an
+evaluation error. Casts with other conversion semantics require a registered
+`Cast` intrinsic. Ascription `:` retains its static assignability rules.
+
 ### 17.4 Operator references and blank arguments
 
 Preserve the distinction between an operator reference, a direct infix expression and a call. The JSON syntax includes two reserved forms, `@operator` for a value and `@blank` for an argument slot. General calls keep the existing `()` payload. A named call keeps its compact `$name` form.
@@ -1766,11 +1841,48 @@ Preserve the distinction between an operator reference, a direct infix expressio
 
 The parser accepts an operator token such as `+` as the payload of `@operator` when Jel allows it as a value. It resolves the token to the declared operator descriptor. The type form uses the declaration name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `@literal` remains data.
 
-AST serialization records expression structure, including explicit intrinsic applications in compiled expressions. Runtime code annotations, captures and host function bodies are not encoded. The implementation resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
+AST serialization records expression structure, including explicit intrinsic applications in compiled expressions. Runtime bindings, captures and host function bodies are not encoded. The implementation resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
 
 Intrinsic implementations are named through the builtin Map `$intr`. Its keys
 are `{name: String, signature: Type}`, including both argument and result types.
-An application uses an ordinary strict Map lookup followed by a function call:
+The special operator `Ic` selects and calls an entry by its name and static
+argument types:
+
+```jel
+Ic("Add", 1, 2)
+```
+
+```json
+{"Ic":["Add",1,2]}
+```
+
+The first operand must be a nonempty literal String. An optional second operand
+is a type value selecting the result:
+
+```json
+{"Ic":["test.result",{"@type":"String"},1]}
+```
+
+In text, the result selector uses a type value:
+
+```jel
+Ic("test.result", type(String), 1)
+```
+
+The result type participates in matching and is not passed to the kernel.
+The remaining argument types match the signature's parameters exactly.
+Only these arguments are evaluated, once from left to right, stopping on error.
+Selection happens during compilation and bypasses lexical shadowing of `$intr`.
+Blanks are invalid in `Ic`; a lexical function can defer or partially apply it.
+The result selector disambiguates entries with equal parameters and different
+result types. An enclosing result ascription can also supply this context.
+Type values use `type(T)` in text. When the first kernel
+argument is a literal type value, provide a result selector before it to
+distinguish its position. Later type values are ordinary arguments. Unresolved or
+ambiguous selections are compilation errors. No argument values are read for
+matching, and there is no runtime overload selection.
+
+An explicit strict Map lookup followed by a function call is also supported:
 
 ```json
 {"()":[
@@ -1788,16 +1900,17 @@ intrinsic signature keys determine the selected function's static type.
 `$intr("Add")(1, 2)` is convenience syntax that uses static call
 argument types to complete the key. A function ascription can supply an exact
 signature when the result type is needed to disambiguate an overload.
-Checked output records the complete key and never evaluates arguments to
-select an entry.
+Lowering emits `Ic` for direct applications of these references. Generated
+calls retain second-operand result selectors, making the complete key recoverable from
+syntax when loading compiled JSON.
 
 `{"@builtin":"name"}` explicitly references a predefined binding, bypassing
 local declarations. Compilers use this form for generated `$intr` and
 `$require` references. Source `$name` references continue to resolve lexically.
 
 Optimization emits calls to selected named kernels. Parameterized kernels use
-named, pure constructors receiving child kernel functions and immutable
-parameters. Their output is an ordinary function value. A complete name and
+named, pure constructors invoked through `Ic`, receiving child kernel functions
+and immutable parameters. Their output is an ordinary function value. A complete name and
 signature key identifies each concrete entry. Reconstructing an executable
 expression requires the same intrinsic contracts and type environment.
 Kernel selection and runtime inputs remain separate; loading never needs

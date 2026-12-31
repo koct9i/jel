@@ -60,6 +60,8 @@ func Children(e Expr) []Expr {
 		return []Expr{n.Left, n.Right}
 	case *ArrayExpr:
 		return append([]Expr(nil), n.Items...)
+	case *TupleExpr:
+		return slices.Clone(n.Items)
 	case *RecordExpr:
 		out := make([]Expr, 0, len(n.Fields))
 		for _, name := range sortedKeys(n.Fields) {
@@ -74,6 +76,11 @@ func Children(e Expr) []Expr {
 		return out
 	case *Call:
 		return append([]Expr{n.Callee}, n.Args...)
+	case *IntrinsicCall:
+		if n.Result != nil {
+			return append([]Expr{n.Result}, n.Args...)
+		}
+		return slices.Clone(n.Args)
 	case *Pipeline:
 		out := []Expr{n.Input}
 		for _, call := range n.Stages {
@@ -221,7 +228,18 @@ func Rebuild(e Expr, children []Expr) Expr {
 		v := *n
 		v.Callee, v.Args = children[0], slices.Clone(children[1:])
 		return &v
+	case *IntrinsicCall:
+		v := *n
+		if n.Result != nil {
+			v.Result, children = children[0].(TypeExpr), children[1:]
+		}
+		v.Args = slices.Clone(children)
+		return &v
 	case *ArrayExpr:
+		v := *n
+		v.Items = slices.Clone(children)
+		return &v
+	case *TupleExpr:
 		v := *n
 		v.Items = slices.Clone(children)
 		return &v
@@ -242,10 +260,7 @@ func Rebuild(e Expr, children []Expr) Expr {
 	case *Pipeline:
 		v := *n
 		v.Input = children[0]
-		v.Stages = make([]*Call, len(n.Stages))
-		for i := range v.Stages {
-			v.Stages[i] = children[i+1].(*Call)
-		}
+		v.Stages = slices.Clone(children[1:])
 		return &v
 	case *Function:
 		v := *n
@@ -297,7 +312,7 @@ func Rebuild(e Expr, children []Expr) Expr {
 }
 
 // Clone copies an entire expression tree, including annotation syntax.
-// Original links and immutable code descriptors are retained.
+// Original links and immutable type descriptors are retained.
 func Clone(e Expr) Expr {
 	children := Children(e)
 	for i, child := range children {

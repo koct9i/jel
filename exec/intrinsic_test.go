@@ -29,7 +29,7 @@ func TestNativeIntrinsicMap(t *testing.T) {
 		count++
 		key, _ := types.AsRecord(entry.Key)
 		function := entry.Value.(exec.FunctionValue)
-		if !function.Type().Equal(key["signature"].(types.Type)) || function.Code().Kernel.Name != key["name"] || function.Code().Op.Name() != key["name"] {
+		if !function.Type().Equal(key["signature"].(types.Type)) || function.IntrinsicName() != key["name"] {
 			t.Fatal("intrinsic key does not describe its implementation", key)
 		}
 		key["name"] = "mutated"
@@ -118,6 +118,37 @@ func TestRequireMapEntry(t *testing.T) {
 			}
 		} else if err == nil || !strings.Contains(err.Error(), "missing Map key") {
 			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestFusionConstructorsValidateFunctionSignatures(t *testing.T) {
+	integer, floating := types.IntType, types.FloatType
+	scalar := func(op lang.Op, operand, result types.Type) *types.FunctionType {
+		return types.Signature([]types.Type{op, operand, integer}, result)
+	}
+	compare := types.Signature([]types.Type{lang.OpGt, types.ArrayOf(integer), integer, integer}, types.ArrayOf(types.BoolType))
+	scale := types.Signature([]types.Type{lang.OpMapEach, types.ArrayOf(floating), types.PartialOf(lang.OpMul, types.BlankType, integer), types.PartialOf(lang.OpAdd, types.BlankType, integer)}, types.ArrayOf(floating))
+	for _, tc := range []struct {
+		name                  string
+		first, second, result *types.FunctionType
+	}{
+		{"jel.code.array.compare.v1", scalar(lang.OpMul, integer, integer), scalar(lang.OpGt, integer, types.BoolType), compare},
+		{"jel.code.ScaleShift.v1", scalar(lang.OpMul, floating, floating), scalar(lang.OpAdd, floating, floating), scale},
+	} {
+		signature := func(first, second, result *types.FunctionType) *types.FunctionType {
+			return types.Signature([]types.Type{first, second, types.StringType}, result)
+		}
+		if _, found, err := (exec.Registry{}).BindIntrinsic(tc.name, signature(tc.first, tc.second, tc.result)); err != nil || !found {
+			t.Fatal(tc.name, err)
+		}
+		for _, invalid := range []*types.FunctionType{
+			signature(tc.first, tc.second, types.Signature(tc.result.Parameters(), types.IntType)),
+			signature(scalar(lang.OpMul, types.StringType, types.StringType), tc.second, tc.result),
+		} {
+			if _, _, err := (exec.Registry{}).BindIntrinsic(tc.name, invalid); err == nil {
+				t.Fatal("accepted incompatible child functions", tc.name, invalid)
+			}
 		}
 	}
 }

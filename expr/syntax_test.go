@@ -168,7 +168,7 @@ func TestJSONValidation(t *testing.T) {
 		`{".":[]}`, `{".":[1]}`, `{".":[1,{}]}`, `{".":null}`, `{"[]":[[]]}`, `{".()":[[]]}`,
 		`{"@none":[]}`, `{"@unit":0}`, `{"@record":[]}`, `{"@map":null}`, `{"@map":[[1]]}`, `{"@map":[[1,2,3]]}`,
 		`{"@unknown":[]}`, `{"!":[]}`, `{"->":[1,2]}`, `{":=":["x",1]}`,
-		`{"~>":[1]}`, `{"~>":[1,{"$":"f"}]}`, `{"~>":[1,[]]}`,
+		`{"~>":[1]}`, `{"~>":[1,[]]}`,
 		`{"@function":{"params":[]}}`, `{"@function":{"params":[],"body":1,"extra":2}}`,
 		`{"@function":{"params":null,"body":1}}`, `{"@function":{"params":["$x"],"body":1}}`,
 		`{"@function":{"params":[{"name":"x"}],"body":1}}`,
@@ -202,7 +202,7 @@ func TestTextValidation(t *testing.T) {
 		`"bad\q"`, `"unterminated`, `/* unterminated`, `01`, `1e`, `0xFF`, `+1`,
 		`[1,]`, `[1 2]`, `{x:1,x:2}`, `{x 1}`, `map {1}`, `map {1 =>}`, `map {1 => 2,}`,
 		`function(x) {x}`, `function($) {1}`, `function($ x) {1}`, `function($x,){1}`, `function($x) {}`, `function($x) 1`,
-		`($x := 1)`, `($x := 1;)`, `$x := 1`, `x ~> $f`,
+		`($x := 1)`, `($x := 1;)`, `$x := 1`,
 		`1 : Array<Int,String>`, `1 : Map<Int>`, `1 : {x:Int,x:String}`, `1 : {x}`, `1 : Array<>`, `1 : Array<Int`,
 		string([]byte{0xff}),
 	} {
@@ -300,7 +300,7 @@ func TestGeneratedTrees(t *testing.T) {
 		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: lang.OpAdd, Operand: &expr.Integer{}},
 		&expr.Binary{Op: lang.OpFilter, Pair: expr.Pair[expr.Expr]{Left: &expr.Integer{}, Right: &expr.Integer{}}},
 		&expr.Logical{Op: lang.OpAdd}, &expr.Pipeline{Input: &expr.Integer{}},
-		&expr.Pipeline{Input: &expr.Integer{}, Stages: []*expr.Call{nil}},
+		&expr.Pipeline{Input: &expr.Integer{}, Stages: []expr.Expr{nil}},
 		&expr.Function{Params: []expr.Parameter{{Name: "$x"}}, Body: &expr.Integer{}},
 		&expr.TypeApply{Name: "Array", Args: []expr.TypeExpr{}},
 		typeCycle,
@@ -315,7 +315,7 @@ func TestGeneratedTrees(t *testing.T) {
 	if err := expr.WalkType(typeCycle, func(expr.TypeExpr) error { return nil }); err == nil {
 		t.Fatal("WalkType accepted a cycle")
 	}
-	for _, data := range []string{`{"@type":"Int"}`, `{"@block":[1]}`} {
+	for _, data := range []string{`{"@block":[1]}`} {
 		if _, err := expr.Format(decode(t, data)); err == nil {
 			t.Fatalf("expected unsupported text spelling: %s", data)
 		}

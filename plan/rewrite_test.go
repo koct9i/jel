@@ -36,9 +36,8 @@ func TestRewriteFusion(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected fused call, got %T", p.Root())
 	}
-	k := plan.Code()
-	if k.Form != "array.compare" || len(k.Children) != 2 || k.Children[0].Op != lang.OpGt || k.Children[1].Op != lang.OpMul || len(k.Args) != 3 {
-		t.Fatal(k)
+	if selectedForm(plan) != "array.compare" || !hasIntrinsic(plan, "Gt") || !hasIntrinsic(plan, "Mul") || len(plan.Args) != 4 {
+		t.Fatal("missing fused expression")
 	}
 	if !plan.Type().Equal(types.ArrayOf(types.BoolType)) || plan.Origin() != source.Origin() ||
 		plan.Original() != source || plan.Args[1].Original() != input || plan.Args[3].Original() != source.Right {
@@ -47,11 +46,10 @@ func TestRewriteFusion(t *testing.T) {
 	if p.Metrics() != plan.Metrics() || p.Metrics().Traversals != 1 || p.Metrics().Allocations != 1 {
 		t.Fatal(p.Metrics())
 	}
-	if source.Type() != types.UnresolvedType || source.Code() != nil || source.Original() != nil || canonical(t, tree) != wire {
+	if source.Type() != types.UnresolvedType || source.Original() != nil || canonical(t, tree) != wire {
 		t.Fatal("changed syntax")
 	}
 	// Editing either the inspection tree or the source cannot modify a program.
-	k.Children[0].Overload.Eval = nil
 	plan.Args[0] = &expr.Null{}
 	source.Right.(*expr.Integer).N = 99
 	got, err := p.Eval(expr.Array{int64(1), int64(2)}, nil)
@@ -148,7 +146,7 @@ func TestRewriteLocalChoice(t *testing.T) {
 	tree := parse(t, `[$reduce([1,2],(+)), $reduce([1,2,3],(+)), $map([1.5],(*)(_,2))]`)
 	c := plan.Compiler{Estimate: func(candidate plan.Candidate[expr.Expr]) plan.Cost {
 		n, ok := candidate.Expr.(*expr.Call)
-		if ok && n.Code() != nil {
+		if ok {
 			switch candidate.Form {
 			case "ScaleArray":
 				candidate.Local.Traversals = 2
@@ -162,7 +160,7 @@ func TestRewriteLocalChoice(t *testing.T) {
 	}, Operations: exec.Registry{}}
 	p := compilePlan(t, c, tree, types.NeverType)
 	for i, n := range p.Root().(*expr.ArrayExpr).Items {
-		if got := n.Code().Form; got != []string{"Reduce", "SumInt", "MapEach"}[i] {
+		if got := selectedForm(n); got != []string{"Reduce", "SumInt", "MapEach"}[i] {
 			t.Fatal(i, got)
 		}
 	}
@@ -210,29 +208,32 @@ func TestRewriteTreeCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selectKernel := func(name string) func(plan.Match[expr.Expr]) (lang.Kernel, error) {
-		return func(m plan.Match[expr.Expr]) (lang.Kernel, error) {
+	selectKernel := func(name string) func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
+		return func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 			if m.Bindings["X"] != types.IntType || len(m.Inputs) != 3 {
 				t.Fatal(m)
 			}
-			return lang.Kernel{Name: name}, nil
+			return namedImplementation(name, m)
 		}
 	}
-	cheap := plan.Rule[expr.Expr]{Name: "times", Pattern: mul, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) { return lang.Kernel{Name: "test.times.v1"}, nil }}
-	a := plan.Rule[expr.Expr]{Name: "A", Pattern: fused, Kernel: selectKernel("test.A.v1")}
-	b := plan.Rule[expr.Expr]{Name: "B", Pattern: fused, Kernel: selectKernel("test.B.v1")}
+	cheap := plan.Rule[expr.Expr]{Name: "times", Pattern: mul, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
+		return namedImplementation("test.times.v1", m)
+	}}
+	a := plan.Rule[expr.Expr]{Name: "A", Pattern: fused, Select: selectKernel("test.A.v1")}
+	b := plan.Rule[expr.Expr]{Name: "B", Pattern: fused, Select: selectKernel("test.B.v1")}
 	for index, rules := range [][]plan.Rule[expr.Expr]{{a, b, cheap}, {cheap, b, a}} {
 		seen := []string{}
-		c := plan.Compiler{Rewrites: rules, CallProvider: callPlanner(func(k *exec.Code) (exec.CallFunc, bool) {
-			seen = append(seen, k.Form)
+		c := plan.Compiler{Rewrites: rules, Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+			form := selectedForm(e)
+			seen = append(seen, form)
 			return nil, false
 		}), Operations: registry}
 		p := compilePlan(t, c, parse(t, "[($ * 2) + 3, $ * 2, ($ * 2) + 3.5]"), types.IntType)
-		if !reflect.DeepEqual(seen, []string{[]string{"A", "B"}[index], "times", "native", "times"}) {
+		if !reflect.DeepEqual(seen, []string{[]string{"test.A.v1", "test.B.v1"}[index], "test.times.v1", "native", "test.times.v1"}) {
 			t.Fatal(seen)
 		}
 		items := p.Root().(*expr.ArrayExpr).Items
-		if items[0].Metrics().Work != 3 || items[2].Code().Form != "native" {
+		if items[0].Metrics().Work != 3 || selectedForm(items[2]) != "native" {
 			t.Fatal(items[0].Metrics())
 		}
 		if got, err := p.Eval(int64(4), nil); err != nil || !reflect.DeepEqual(got, expr.Array{int64(11), int64(8), 11.5}) {
@@ -246,8 +247,8 @@ func TestRewriteTreeCover(t *testing.T) {
 
 func TestRewriteErrorsAndBoundaries(t *testing.T) {
 	fail := errors.New("build failed")
-	rule := plan.Rule[expr.Expr]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) { return lang.Kernel{}, fail }}
-	for _, rules := range [][]plan.Rule[expr.Expr]{{rule, rule}, {{Name: "invalid", Kernel: rule.Kernel, Pattern: plan.Pattern{Type: exec.Var("")}}}} {
+	rule := plan.Rule[expr.Expr]{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) { return nil, fail }}
+	for _, rules := range [][]plan.Rule[expr.Expr]{{rule, rule}, {{Name: "invalid", Select: rule.Select, Pattern: plan.Pattern{Type: exec.Var("")}}}} {
 		if _, err := (plan.Compiler{Rewrites: rules, Operations: exec.Registry{}}).Compile(parse(t, "1"), types.NeverType, nil); err == nil {
 			t.Fatal(rules)
 		}
@@ -279,19 +280,19 @@ func TestRewritePartialIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{
-		{Name: "add", Pattern: plan.Pattern{Op: lang.OpAdd}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
+		{Name: "add", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 			t.Fatal("a partial is a distinct callable")
-			return lang.Kernel{}, nil
+			return nil, nil
 		}},
 		{Name: "addPartial", Pattern: plan.Pattern{
 			Callable: exec.Partial(exec.OperatorPattern(lang.OpAdd), exec.Blank(), x),
 			Type:     x, Args: []plan.Pattern{{Type: x}},
-		}, Kernel: func(m plan.Match[expr.Expr]) (lang.Kernel, error) {
+		}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 			matched++
 			if m.Bindings["X"] != types.IntType {
 				t.Fatal(m.Bindings)
 			}
-			return lang.Kernel{Name: "test.partial.v1"}, nil
+			return namedImplementation("test.partial.v1", m)
 		}},
 	}, Operations: registry}
 	p := compilePlan(t, c, parse(t, "[(+)(_,2)(4), (+)(_,2)(4.5)]"), types.NeverType)
@@ -306,7 +307,7 @@ func TestRewriteInsideScopes(t *testing.T) {
 	source := tree.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)
 	fn := p.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)
 	if fn.Original() != source || fn.Body.Original() != source.Body || fn.Params[0].Type.Original() != source.Params[0].Type ||
-		fn.Body.Code().Form != "array.compare" {
+		selectedForm(fn.Body) != "array.compare" {
 		t.Fatal("missing rewrite or original in function")
 	}
 	fn.Params[0].Type.(*expr.TypeApply).Args[0] = nil

@@ -11,8 +11,10 @@ import (
 type expressionTree struct{ *compilation }
 
 func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
-	node := Node[expr.Expr]{Children: expr.Children(e), Code: t.state(e).code, Metrics: lang.Metrics{Work: 1}}
+	node := Node[expr.Expr]{Children: expr.Children(e), Implementation: t.state(e).implementation, Metrics: lang.Metrics{Work: 1}}
 	switch n := e.(type) {
+	case *expr.TupleExpr:
+		node.Metrics.Allocations = 1
 	case *expr.ArrayExpr:
 		node.Metrics.Allocations = 1
 		node.Stats.Items = exact(float64(len(n.Items)))
@@ -44,7 +46,7 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 			node.Flow = Or
 		}
 	case *expr.Guard:
-		node.Code = nil
+		node.Implementation = nil
 		node.Metrics = lang.Metrics{}
 	case *expr.Binary:
 		node.Application = &Application[expr.Expr]{Args: []expr.Expr{n.Left, n.Right}, Static: true, Fused: true}
@@ -75,33 +77,30 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 	return node
 }
 
-func (t expressionTree) Rebuild(e expr.Expr, children []expr.Expr, code *lang.Code, metrics lang.Metrics) expr.Expr {
+func (t expressionTree) Rebuild(e expr.Expr, children []expr.Expr, implementation *lang.Implementation, metrics lang.Metrics) expr.Expr {
 	out := t.rebuild(e, children)
-	t.setCode(out, code)
+	t.setImplementation(out, implementation)
 	out.SetMetrics(metrics)
-	if guard, ok := out.(*expr.Guard); ok {
-		guard.SetCode(guard.Then.Code())
-	}
 	return out
 }
 
-func (t expressionTree) Replace(m Match[expr.Expr], code *lang.Code, children []expr.Expr) expr.Expr {
+func (t expressionTree) Replace(m Match[expr.Expr], implementation *lang.Implementation, children []expr.Expr) expr.Expr {
 	root := m.Covered[0]
 	var callee expr.Expr
 	if _, ok := root.(*expr.Call); ok {
 		callee, children = children[0], children[1:]
 	} else {
-		callee = &expr.OperatorRef{Op: code.Op}
+		callee = &expr.OperatorRef{Op: implementation.Callable().(*types.OperatorType)}
 		callee.SetOrigin(root.Origin())
-		callee.SetType(code.Callable)
+		callee.SetType(implementation.Callable())
 		callee.SetOriginal(root.Original())
 	}
 	out := &expr.Call{Callee: callee, Args: children}
 	out.SetOrigin(root.Origin())
 	out.SetType(root.Type())
 	out.SetOriginal(root.Original())
-	t.nodes[out] = &annotation{views: make([]*lang.Code, len(children))}
-	t.setCode(out, code)
+	t.nodes[out] = &annotation{views: make([]*lang.Implementation, len(children))}
+	t.setImplementation(out, implementation)
 	return out
 }
 
@@ -129,7 +128,7 @@ func (c *compilation) rewrite(root expr.Expr, scope scope) (expr.Expr, Cost, err
 	for name, sym := range scope.names {
 		bindings[sym] = c.Planning.Inputs[name]
 	}
-	return (Planner[expr.Expr]{Tree: expressionTree{c}, CodeSource: c.codeSource,
+	return (Planner[expr.Expr]{Tree: expressionTree{c}, Implementations: c.implementations,
 		Rules: slices.Concat(c.builtinRewrites(), c.Rewrites), Snapshot: c.Planning, Bindings: bindings,
 		Estimate: c.Estimate, Trace: c.Trace,
 	}).Rewrite(root)
@@ -142,8 +141,8 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 	floats := lang.Array(lang.Exact(types.FloatType))
 	scale := Pattern{Op: lang.OpMapEach, Type: floats, Args: []Pattern{{Type: floats}, right(lang.OpMul)}}
 	vector := lang.Metrics{Work: 3, Allocations: 1, Traversals: 1}
-	fusion := func(form string, m Match[expr.Expr]) *lang.Fusion {
-		return c.codeSource.Fusion(form, c.state(m.Covered[0]).code, c.state(m.Covered[1]).code)
+	fusion := func(form string, m Match[expr.Expr]) *lang.Implementation {
+		return c.implementations.Fusion(form, m.Covered[1].Origin(), c.state(m.Covered[0]).implementation, c.state(m.Covered[1]).implementation)
 	}
 	return []Rule[expr.Expr]{{
 		Name: "ScaleShift", Metrics: vector, ElementOps: 2,
@@ -151,14 +150,11 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 		When: func(m Match[expr.Expr]) bool {
 			return simplePartial(m.Inputs[1]) && simplePartial(m.Inputs[2]) && fusion("ScaleShift", m) != nil
 		},
-		Emit: func(m Match[expr.Expr], k *lang.Code, children []expr.Expr) expr.Expr {
-			k.Parameters = []any{m.Covered[1].Origin()}
+		Emit: func(m Match[expr.Expr], k *lang.Implementation, children []expr.Expr) expr.Expr {
 			out := (expressionTree{c}).Replace(m, k, children).(*expr.Call)
 			return c.captureGuard(m, out)
 		},
-		Kernel: func(m Match[expr.Expr]) (lang.Kernel, error) {
-			return fusion("ScaleShift", m).Kernel, nil
-		},
+		Select: func(m Match[expr.Expr]) (*lang.Implementation, error) { return fusion("ScaleShift", m), nil },
 	}, {
 		Name: "array.compare", Metrics: vector, ElementOps: 2,
 		Pattern: Pattern{Form: "array.left", Args: []Pattern{{Form: "array.left", Args: []Pattern{{}, {}}}, {}}},
@@ -169,17 +165,14 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 			}
 			return false
 		},
-		Kernel: func(m Match[expr.Expr]) (lang.Kernel, error) {
-			return fusion("array.compare", m).Kernel, nil
-		},
-		Emit: func(m Match[expr.Expr], k *lang.Code, children []expr.Expr) expr.Expr {
-			k.Parameters = []any{m.Covered[1].Origin()}
+		Select: func(m Match[expr.Expr]) (*lang.Implementation, error) { return fusion("array.compare", m), nil },
+		Emit: func(m Match[expr.Expr], k *lang.Implementation, children []expr.Expr) expr.Expr {
 			return (expressionTree{c}).Replace(m, k, children)
 		},
 	}}
 }
 
-// Only move a callback whose construction cannot execute arbitrary code.
+// Only move a callback whose construction cannot execute arbitrary implementation.
 func simplePartial(e expr.Expr) bool {
 	switch n := e.(type) {
 	case *expr.Ref:
@@ -215,6 +208,5 @@ func (c *compilation) captureGuard(m Match[expr.Expr], fused *expr.Call) expr.Ex
 	out := typed(&expr.Guard{Checks: checks, Then: fused, Else: second}, fused.Type())
 	out.SetOrigin(fused.Origin())
 	out.SetOriginal(fused.Original())
-	out.SetCode(fused.Code())
 	return out
 }

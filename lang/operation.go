@@ -31,6 +31,7 @@ var (
 	OpProject   = types.NewOperator(types.OperatorDefinition{Name: "Project", Source: ".()", Arity: 2, Evaluation: types.Contextual})
 	OpAscribe   = types.NewOperator(types.OperatorDefinition{Name: "Ascribe", Source: ":", Arity: 2, Precedence: 2, Evaluation: types.Annotation})
 	OpPipe      = types.NewOperator(types.OperatorDefinition{Name: "Pipe", Source: "~>", Arity: -1, Precedence: 1})
+	OpIc        = types.NewOperator(types.OperatorDefinition{Name: "Ic", Source: "Ic", Arity: -1})
 	OpMapEach   = types.NewOperator(types.OperatorDefinition{Name: "MapEach", Source: "map", Arity: 2, Callable: true, Builtin: true})
 	OpReduce    = types.NewOperator(types.OperatorDefinition{Name: "Reduce", Source: "reduce", Arity: 2, Callable: true, Builtin: true})
 	OpLookup    = types.NewOperator(types.OperatorDefinition{Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true})
@@ -61,6 +62,7 @@ var definitions = []Op{
 	OpProject,
 	OpAscribe,
 	OpPipe,
+	OpIc,
 	OpMapEach,
 	OpReduce,
 	OpLookup,

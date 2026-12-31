@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -292,7 +291,7 @@ func (c *Checker) implementations(base *Code, impls []Implementation) (*Code, er
 			return nil, fmt.Errorf("duplicate code form %q", impl.Form)
 		}
 		k := *base
-		k.Kernel = lang.Kernel{Name: "jel.code." + impl.Form + ".v1", Factory: true}
+		k.intrinsic, k.factory = "jel.code."+impl.Form+".v1", true
 		k.Form, k.Metrics, k.Call = impl.Form, impl.Metrics, impl.Build(base.Clone())
 		if k.Call == nil {
 			return nil, fmt.Errorf("missing implementation for %q", impl.Form)
