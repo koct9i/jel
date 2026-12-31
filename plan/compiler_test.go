@@ -21,6 +21,9 @@ type codeObserver struct {
 func (p codeObserver) PlanCall(k *lang.Code) (lang.CallFunc, bool) {
 	p.offered[k.Form]++
 	return func(run *lang.Run, callee any, args []any) (any, error) {
+		if err := k.Callable.Validate(callee); err != nil {
+			return nil, err
+		}
 		p.called[k.Form]++
 		return k.Invoke(run, callee, args...)
 	}, true
@@ -55,7 +58,7 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 	}
 }
 
-type contractRegistry struct{}
+type contractRegistry struct{ exec.Registry }
 
 func (contractRegistry) NewChecker() lang.Checker { return contractChecker{} }
 
@@ -65,6 +68,7 @@ type contractChecker struct{ lang.Checker }
 
 func (contractChecker) Bind(op lang.Op, left, right types.Type) (*lang.Code, error) {
 	return &lang.Code{Op: op, Callable: types.OperatorOf(op), Args: []types.Type{left, right}, Form: "contract.add",
+		Kernel:   lang.Kernel{Name: "jel.Add.native.v1"},
 		Overload: lang.Overload{Left: left, Right: right, Result: types.IntType, Eval: func(_ *lang.Run, x, y any) (any, error) { return x.(int64) + y.(int64), nil }},
 		Metrics:  lang.Metrics{Work: 1},
 	}, nil
@@ -99,9 +103,8 @@ func TestCompilerRequiresOperationRegistry(t *testing.T) {
 
 func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 	rule := plan.Rule[expr.Expr]{Name: "custom.add", Pattern: plan.Pattern{Op: lang.OpAdd},
-		Build: func(m plan.Match[expr.Expr]) (lang.CallFunc, error) {
-			code := m.Covered[0].Code()
-			return func(run *lang.Run, callee any, args []any) (any, error) { return code.Invoke(run, callee, args...) }, nil
+		Kernel: func(m plan.Match[expr.Expr]) (lang.Kernel, error) {
+			return m.Covered[0].Code().Kernel, nil
 		},
 		Emit: func(m plan.Match[expr.Expr], code *lang.Code, children []expr.Expr) expr.Expr {
 			callee := &expr.OperatorRef{Op: code.Op}

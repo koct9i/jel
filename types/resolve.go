@@ -60,6 +60,37 @@ func NewResolver(names map[string]Type) (Resolver, error) {
 	return Resolver{names: maps.Clone(names)}, nil
 }
 
+// NameOf finds a deterministic name resolving to t in this environment.
+// Equality preserves nominal declarations even when display names coincide.
+func (r Resolver) NameOf(t Type) (string, bool) {
+	for _, name := range slices.Sorted(maps.Keys(primitives)) {
+		if primitives[name].Equal(t) {
+			return name, true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.names)) {
+		if r.names[name].Equal(t) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// With extends a resolver without changing existing declarations.
+func (r Resolver) With(names map[string]Type) (Resolver, error) {
+	all := maps.Clone(r.names)
+	if all == nil {
+		all = make(map[string]Type)
+	}
+	for name, t := range names {
+		if old, ok := all[name]; ok && !old.Equal(t) {
+			return Resolver{}, fmt.Errorf("type name %q is already declared", name)
+		}
+		all[name] = t
+	}
+	return NewResolver(all)
+}
+
 // Resolve resolves a name or applies a constructor to resolved arguments.
 // It returns InvalidType alongside an error on failure.
 // Record fields have literal labels and are supplied separately via RecordOf.
@@ -117,6 +148,7 @@ var constructors = map[string]constructor{
 	"Set":      unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
 	"Function": binary(FunctionOf),
 	"Tuple":    {1, 0, func(a []Type) Type { return TupleOf(a...) }},
+	"Partial":  {2, 0, func(a []Type) Type { return PartialOf(a[0], a[1:]...) }},
 	"|":        {2, 0, func(a []Type) Type { return UnionOf(a...) }},
 	"&":        {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},
 }

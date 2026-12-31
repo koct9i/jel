@@ -55,6 +55,16 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 	if err := k.Result.Check(); err != nil {
 		return nil, err
 	}
+	c.builders[k] = func(children []*Code) (*Code, error) {
+		out := *k
+		out.Child = children[0]
+		if mapLeft || mapRight {
+			bindMap(&out, mapLeft, mapRight)
+		} else {
+			bindArray(&out, left.Kind() == types.KindArray, right.Kind() == types.KindArray)
+		}
+		return &out, nil
+	}
 	return k, nil
 }
 
@@ -157,7 +167,7 @@ func (c *Checker) canFuseArrayComparison(inner, outer *Code) bool {
 	}
 	a, b := inner.Child, outer.Child
 	if a == nil || b == nil || b.Result != types.BoolType || b.Laws.Pure != Proven || b.Laws.MayFail != Disproven ||
-		a.Laws.Pure != Proven || !types.IsScalar(a.Result) {
+		a.Laws.Pure != Proven || !a.Result.Scalar() {
 		return false
 	}
 	return true

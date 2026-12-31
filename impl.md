@@ -1,6 +1,6 @@
 # Jel implementation design
 
-Implementation design draft · consolidated 27 December 2026 · Go 1.27.
+Implementation design draft · updated 31 December 2026 · Go 1.27.
 
 This document collects the Go architecture, runtime types, storage model, operation code, callable matching and expression planner. [Jel language design](jel.md) defines the language semantics and public syntax. Package READMEs provide usage examples for the current APIs.
 
@@ -39,7 +39,8 @@ The implementation uses Go 1.27 and separates syntax, runtime types, storage and
 | Check | Bound expressions and runtime descriptors | Types and valid local code contracts |
 | Simplify | A checked tree and proven conditions | An equivalent checked tree |
 | Plan | Checked operations, rewrite rules and estimates | A choice of implementation for each required subtree |
-| Emit and prepare | Winning choices and optional providers | An executable tree with assigned code |
+| Lower | Winning choices | A serializable expression with named intrinsic calls |
+| Prepare | Intrinsic constructors and optional providers | Bound executable function values |
 | Evaluate | A frozen program and current input values | A value or an evaluation error |
 
 A parsed tree can be compiled repeatedly against different environments. Compilation annotates private copies. Each evaluation owns its frames and `lang.Run`, so one compiled program can run concurrently with independent inputs.
@@ -57,6 +58,14 @@ The zero value of `types.Resolver` knows built-in names. A host resolver adds ch
 Assignability combines equality, source-specific assignment and destination-specific acceptance. Shared mixins implement covariance for element containers, invariant Map keys, covariant Map values and contravariant function inputs. Union and intersection rules remain conservative. Ascription validates a contract without inserting a value conversion.
 
 `TypeExpr` belongs to the expression package and retains source type syntax. Its expression type is `Type`, while `Resolved()` identifies the descriptor denoted by that syntax. Resolution returns a fresh syntax tree linked to descriptors. Runtime type descriptors reject ordinary JSON serialization, which cannot preserve declaration identity. Exchange type syntax through the public AST instead.
+
+Type values are valid Map keys. `MetaType.Keyable` admits the descriptor values,
+and `types.KeyID` supplies an exact identity encoding consistent with
+`Type.Equal`. The encoding includes descriptor kinds, ordered arguments, Record
+field labels, order-independent union/intersection members, operator identities
+and process-local nominal declaration identities. It is not a portable type
+format. Storage uses this encoding for lookup, duplicate detection and exact
+support alignment, including descriptors nested inside Record or Tuple keys.
 
 `types.Native[T]` pairs a descriptor with its Go representation for typed native declarations. Host validation accepts concrete values and declared storage views. It validates the schema of a generated value without fetching its payload. The [runtime types guide](types/README.md) documents the constructors, callable descriptors and host representations.
 
@@ -86,13 +95,68 @@ Resolution copies each occurrence and binds references to lexical symbols. Funct
 
 `plan.Compiler` configures types, operations, rewrite rules, planning estimates and providers. `Compiler.Planning` supplies input statistics and expected program reuse. `Compiler.Estimate` adjusts the local cost of each candidate. `Compiler.Trace` receives comparisons between alternatives, including estimates and the reason for selection. A compilation owns its checker and planner caches. The expression checker consumes `lang.Resolver` and the planner consumes `lang.CodeSource`, with both supplied by the same session. `Compiler.Operations` is an explicit `lang.Registry` dependency. The convenience function accepts that dependency as its last argument, as in `plan.Compile(tree, input, names, exec.Registry{})`.
 
-The generic `plan.Planner[E]` owns matching, cost propagation and selection. The Jel adapter in `plan` describes evaluation flow and constructs executable nodes using the existing expression structures. A fused eager fragment becomes a `Call` whose arguments are the uncovered inputs. `Program.Root()` returns an inspection copy. Nodes expose copies of code metadata and cumulative metrics. `Program.Cost()` reports the selected estimate. Program JSON serializes a saved copy of the original canonical syntax.
+The generic `plan.Planner[E]` owns matching, cost propagation and selection.
+Its result is lowered to the executable expression vocabulary: values,
+references, construction, lexical functions and bindings, partial construction,
+guards, ascriptions and ordinary function calls. Every selected operation is a
+named intrinsic reference. `Program.Root()` returns an inspection copy of this
+tree, and program JSON encodes that same executable tree. Source syntax is
+available separately through `Program.SourceJSON()`. Code annotations describe
+inspection and estimates; execution never uses a source operator's annotation
+as a hidden instruction.
+
+Intrinsic references use strict lookup by name and complete function signature.
+Parameterized implementations use explicit applications of named constructors,
+whose arguments are child kernel functions and immutable specialization data.
+For example, an Array broadcast constructor receives its selected scalar
+kernel. Its returned function accepts the current callable followed by the
+operation's arguments. Native operator adapters preserve evaluation of dynamic
+callees before their arguments. Constructor names, signatures and child
+expressions fully describe the selected implementation; no Go function pointer
+or opaque serialized Code object is part of the expression.
+
+The registry can bind a requested concrete intrinsic constructor through
+`lang.IntrinsicResolver`. Compilation collects those concrete entries in a
+finite immutable program-local `$intr` snapshot. Loading the expression binds
+the same named entries and constructors, without repeating cost selection.
+Preparation evaluates only declared pure kernel constructors and binds
+providers at executable call sites. Constructor inputs are code and immutable
+metadata, never invocation values or stored scalar reads.
+
+Deferred logical operands and collection bodies become lexical functions.
+A function parameter with `context: true` also binds `$`, preserving nested
+filter and projection scopes without inventing a capturable source name.
+`@guard` contains raw reference checks, a fast expression and a fallback
+expression. Its representation checks do not fetch stored scalars. Both
+branches are ordinary traversable expressions, including during preparation.
+Named location adapters retain fused-kernel error attribution.
+
+Rewrite rules select a named kernel or constructor instead of returning an
+anonymous Go implementation. A host rewrite therefore registers its intrinsic
+contract, and the emitted reference can be loaded with the same registry.
+Type syntax includes `Partial<Target, _, Captured, ...>` for these signatures;
+blanks remain invalid outside partial slots. Deterministic private aliases for
+nominal declarations reachable from the supplied schemas allow generated type
+references to be reconstructed in the same input environment.
 
 A program validates its declared input and external values before evaluation. References and field selections fetch stored scalars when evaluated. Arrays and Maps can remain storage-backed until an operation reads them. Each call evaluates eager arguments once in source order. Partial application evaluates and captures the supplied arguments once. A frame supplies fresh bindings and callable captures on every run.
 
-The current planner folds literal short circuits, compares generic and specialized map or reduction code, and recognizes larger fusion patterns. `ScaleShift` combines the standard Float multiply-by-Int and add-Int maps while preserving both rounding points. A guard chooses the original two maps when constructing a capture would fetch a stored scalar. `array.compare` combines a pure left broadcast with a total comparison against a literal. Checked integer maps retain separate traversals when interleaving could change the first error.
+The planner folds literal short circuits, compares generic and specialized map
+or reduction code, and recognizes larger fusion patterns. `ScaleShift` combines
+the standard Float multiply-by-Int and add-Int maps while preserving both
+rounding points. An explicit guard chooses the original two maps when
+constructing a capture would fetch a stored scalar. `array.compare` combines a
+pure left broadcast with a total comparison against a literal. Checked integer
+maps retain separate traversals when interleaving could change the first error.
 
-Source files follow their responsibilities. `expr/nodes.go` and `expr/type.go` define syntax and annotation structure. `expr/tree.go` provides traversal, `Rebuild` and `Clone`. `plan/compiler.go` coordinates compilation, while `plan/resolve.go`, `plan/check.go`, `plan/call.go` and `plan/type.go` own binding and type checking. `plan/rewrite.go` supplies the Jel adapter, simplification, fusion rules and provider preparation. `plan/program.go` owns immutable runnable programs and frame evaluation. Lexical symbols, callable views, capture guards and rounded literals are stored in private per-occurrence annotations in `plan`, rather than syntax nodes. The language contracts own code invocation and inspection, while `exec` owns native implementations, resolver caches and private facts that establish fusion provenance. Shared code descriptors carry no `Standard` or `Lifted` flags.
+Source files follow their responsibilities. Expression nodes and traversal cover
+both source and lowered forms. `plan/compiler.go` coordinates binding, checking,
+planning, lowering and preparation; `plan/lower.go` emits the intrinsic tree.
+`plan/program.go` evaluates the small executable vocabulary. Its private state
+contains derived lexical bindings and prepared values, with no hidden guards,
+callable views or source-operation instructions. `exec` owns implementations,
+constructor binding and private facts that establish optimization legality.
+Runtime code contracts remain immutable and separate from invocation values.
 
 The planner currently uses native layouts and one lexical environment per resolved occurrence. It distinguishes missing statistics from exact zero and propagates expected invocation counts through filters, projections and short circuits. The general environment, layout and provider costing model is developed in [expression planning](#7-expression-planning-and-optimization).
 
@@ -101,6 +165,44 @@ Run `go test ./...`, `go test -race ./...` and `go vet ./...` from the module ro
 ## 5. Operation code
 
 Jel binds each operator once, when it checks an expression. A `Code` value records the input and result types, the chosen semantics and a callable implementation. Every evaluation of the checked expression reuses this value.
+
+### Intrinsic registry
+
+`$intr` is a finite immutable builtin Map with key type
+`{name: String, signature: Type}`. Each value is a concrete function whose
+signature equals the descriptor in its key. Names identify implementations;
+the complete key distinguishes their argument and result types. Duplicate
+complete keys are errors. The heterogeneous Map has value schema `Any`, while
+checking a literal signature key refines a lookup to its exact function type.
+
+`lang.IntrinsicSource` exposes the Map without coupling the compiler to an
+engine or storage implementation. `exec.Registry.Intrinsics` supplies the
+native overloads. Their names are `jel.<Operation>.native.v1` for declared
+language operations and `host.<operation-id>.native.v1` for host operations.
+`WithIntrinsics` snapshots additional concrete entries, including bound
+parameterized kernels. Entries retain implementations in memory; serialized
+code retains only their names and type expressions.
+
+An intrinsic application is a normal function call whose callee is
+`$require($intr, key)`. General Map application and `$lookup` retain their
+optional lookup semantics. `$require` returns the value or reports a missing
+key. With a literal intrinsic key, the checker validates the exact signature
+and reports a missing entry during compilation.
+
+The source convenience `$intr("name")(args...)` selects an entry using the
+static argument types. A function ascription can also supply the complete
+expected signature. An ambiguous selection requires an explicit signature;
+selection never evaluates argument values or inspects runtime types. Checking
+expands the convenience into a strict lookup with a complete signature key
+before expression planning. The expanded tree uses the existing Record,
+type-value, reference and call nodes and can be encoded and compiled again.
+
+Generated builtin references use `{"@builtin":"intr"}` or
+`{"@builtin":"require"}` to preserve binding under lexical shadowing.
+Ordinary `$intr` and `$require` references retain normal lexical lookup.
+Generated type expressions use names from the supplied type resolver so
+nominal declarations retain their identity when code is loaded in that
+environment. This registry does not serialize Go functions or runtime captures.
 
 Consider `$latency * 3`, where `$latency` has type `Map<Host, Duration>`. The checker resolves `Duration × Int → Duration`, then wraps that code in a Map traversal. The result is `Map<Host, Duration>`, even when the input is empty. The evaluator selects no overloads inside the loop.
 
@@ -295,14 +397,14 @@ Literal typing happens before final dispatch. The current implementation selects
 
 ### 5.6 Construct parameterized code during Jel compilation
 
-The operation table combines exact overloads with rules. `Combine` concatenates overload lists. The registry checks for duplicate canonical operand pairs within an operation, even when two declarations use different result types.
+The operation table combines exact overloads with rules. `slices.Concat` concatenates overload lists. The registry checks for duplicate canonical operand pairs within an operation, even when two declarations use different result types.
 
 ```go
 var operations = [OpCount]Operation{
     OpAdd: {Overloads: Arithmetic(add, add), Lift: LiftExact},
     OpSub: {Overloads: Arithmetic(sub, sub), Lift: LiftExact},
     OpMul: {
-        Overloads: Combine(
+        Overloads: slices.Concat(
             Arithmetic(mul, mul),
             Scale(Duration, Int, mulDuration),
         ),
@@ -388,7 +490,7 @@ For the last row, the top-level operand pair matches no matrix rule. Lifting rem
 
 ### 5.8 Connect the code to the interpreter and Store
 
-The checked binary AST node retains its operation and a pointer to the bound code. The source and JSON ASTs keep only syntax. An eager node evaluates its children through the current run, then calls `code.Eval(run, left, right)`. Conditional expressions and short-circuit operators control child evaluation themselves.
+The checked binary AST node retains its operation and selected code for planning. Lowering replaces it with an ordinary call through the named intrinsic Map. Its child kernel functions and immutable parameters are explicit expressions, so JSON retains the chosen implementation. Preparation binds these functions and optional providers. Evaluation reads arguments once and calls the prepared function with the current run. Deferred operands and item bodies remain lexical functions.
 
 A Store view supplies values for one evaluation. A provider may accept a typed fragment during planning. Translate the bound operation and its children, including any numeric promotion and alignment policy. When a provider declines, the interpreter can execute that fragment locally or delegate a smaller part. A provider execution failure propagates as an error.
 
@@ -705,7 +807,7 @@ The Go snippets are design excerpts. They assume registry builders, descriptor a
 
 ## 7. Expression planning and optimization
 
-The planner takes a checked `Expr` tree and returns an executable `Expr` tree. It can replace a subtree with one call to bound code, keep its existing implementation or delegate it to a Store provider. The source tree stays available for JSON serialization and diagnostics.
+The planner takes a checked `Expr` tree and chooses implementations. Lowering turns the result into an executable `Expr` tree with named intrinsic calls. The compiler can replace a subtree with one kernel call, retain its selected implementation or prepare it through a Store provider. Program JSON serializes the executable tree. Original source remains separately available for diagnostics and through `SourceJSON`.
 
 **The checker decides what an expression means. The planner chooses how to run it.** A checked call already has a resolved operation, signature and valid local implementation. Every alternative must implement that same contract.
 
@@ -713,7 +815,7 @@ The Go excerpts describe interfaces and algorithms. They use the preceding chapt
 
 The implemented `plan` package owns `Planner[E]`, `Pattern`, `Rule[E]`, `Snapshot`, `Stats`, `Cost` and decision traces. Its `Tree[E]` adapter provides node descriptions, simplification and rebuilding. The Jel adapter in `plan` retains lexical scopes and capture guards while preserving source links on `expr` nodes. Matching and pricing operate on immutable checked occurrences. Only winning choices prepare replacement code. Per-element work comes from `Code.ElementOps` or `Rule.ElementOps`, independently of form names.
 
-The planning sketches develop environments, requested layouts and provider costs beyond the current native-layout planner. Their `Exec` denotes an eager code application, represented by `Call` in the current implementation. The [compilation overview](#4-expressions-and-compilation) describes the implemented APIs and fusion rules.
+The planning sketches develop environments, requested layouts and provider costs beyond the current native-layout planner. Their `Call(kernel, ...)` denotes ordinary application through a complete intrinsic key. The [compilation overview](#4-expressions-and-compilation) describes the implemented APIs and fusion rules.
 
 ### 7.1 One expression, two execution trees
 
@@ -728,8 +830,8 @@ The checker resolves both calls to the built-in `MapEach`. The two callbacks bin
 | Tree | Expression in internal notation |
 |---|---|
 | Checked | `MapEach(MapEach(x, mul), add)` |
-| Separate vector code | `Exec(Shift, Exec(Scale, x, mul), add)` |
-| Fused vector code | `Exec(ScaleShift, x, mul, add)` |
+| Separate vector code | `Call(Shift, map, Call(Scale, map, x, mul), add)` |
+| Fused vector code | `Call(ScaleShift, map, x, mul, add)` |
 
 Here `mul` and `add` stand for the two partial expressions. They remain inputs to the chosen code. Their captures come from the current evaluation, so changing `$a` or `$b` does not require replanning.
 
@@ -760,9 +862,11 @@ Create one planner per compilation. Its snapshot fixes provider capabilities, av
 | Check | Bound AST and type environment | Checked tree with resolved signatures and local code |
 | Simplify | Checked tree and semantic properties | Equivalent checked tree |
 | Plan | Simplified tree, statistics and code registry | Best available implementation for each requested subtree |
-| Emit | Winning choices | Executable tree with code assigned |
+| Emit | Winning choices | Planned tree with named kernel recipes |
+| Lower | Planned tree | Serializable expressions with intrinsic calls |
+| Prepare | Lowered tree | Provider bindings and prepared function values |
 
-The first two tree forms use the existing concrete node types. Emission can introduce an internal `Exec` node for eager operations. References, literals, bindings and control flow can retain their original types. The public parser and JSON codec never need to understand `Exec`.
+All stages use the same concrete expression family. Lowering emits ordinary calls and function values, with explicit guards for fallback behavior. The JSON codec encodes source and executable forms. References, literals and lexical bindings retain their node types.
 
 The compiler calls `Plan` after checking and freezes the returned root into the program. Each simplification pass receives the root returned by the preceding pass.
 
@@ -919,7 +1023,7 @@ func (FuseScaleShift) Match(p *Planner, q Request) (Offer, bool) {
 
 `safeToFuse` checks the change in evaluation order. The original expression finishes the first map before constructing `add`. The fused call constructs `add` before iterating. For the first implementation, require pure, deterministic, total callbacks and callback construction, with no observable effects in the removed traversal. Reject a match if interleaving could change which error appears first.
 
-`p.offer` verifies the exact child signatures, rounding rules, requested output layout and code availability. It builds input requests for `x`, `mul` and `add`, estimates local work and supplies a constructor for the eventual `Exec`. A missing specialization simply removes that candidate.
+`p.offer` verifies the exact child signatures, rounding rules, requested output layout and code availability. It builds input requests for `x`, `mul` and `add`, estimates local work and supplies a named kernel recipe for the eventual call. A missing specialization simply removes that candidate.
 
 The same matcher supports three independent rules. Each row describes exactly which inputs the chosen code receives.
 
@@ -1018,51 +1122,38 @@ The break-even size is `300 / R` elements. For a single run, keep the separate c
 
 ### 7.7 Assigning execution code
 
-Only the winning choices allocate executable nodes and prepare code. The sketch assumes infallible constructors. A provider with fallible preparation must report errors through the emission path before the program is published. The registry can share immutable implementation descriptors across programs.
+Only winning rewrites invoke `Rule.Kernel`. The selector returns a stable
+`lang.Kernel` identity, with `Factory: true` when the entry constructs a kernel
+from explicit children and immutable parameters. `Rule.Emit` may build a custom
+replacement while preserving type, origin and total metrics. Host rewrites
+register their implementations through `Registry.WithIntrinsics`.
 
-```go
-type Exec struct {
-    Info
-    Impl *Implementation
-    Args []Expr
-}
+`Code.Function()` exposes an unbound function with the current callable first,
+then the ordered operation arguments. Non-callable forms use Unit in the first
+position. `Code.View(target, signature)` binds a callable. Lowering emits
+`jel.bind.v1` when that binding needs a value from the current evaluation.
 
-type Implementation struct {
-    ID   string
-    Eval func(*Run, []Value) (Value, error)
-}
+Intrinsic lookup, constructor application and kernel invocation are ordinary
+`expr.Call` nodes. Preparation evaluates declared pure constructors with static
+inputs, then offers their resulting whole kernels to providers. Child code
+descriptions are not prepared separately from a selected composite kernel.
+Provider preparation errors prevent publication of the program.
 
-func (c *Choice) emit() Expr {
-    args := make([]Expr, len(c.Children))
-    for i, child := range c.Children {
-        args[i] = child.emit()
-    }
-    return c.Offer.Emit(args)
-}
-```
+Evaluation keeps frames and `lang.Run` local to each invocation. It evaluates
+eager arguments once, left to right, then invokes the prepared function. The
+fused implementation reads the two `PartialValue` captures once and applies
+the checked multiply and add in order for every element. Both original rounding
+points remain observable. No overload search occurs in the loop.
 
-For an eager offer, the constructor closes over the selected descriptor and a copy of the checked root’s `Info`. It never closes over data from a particular run.
-
-```go
-func bindExec(root Expr, impl *Implementation) func([]Expr) Expr {
-    info := *root.info()
-    return func(args []Expr) Expr {
-        return &Exec{Info: info, Impl: impl, Args: args}
-    }
-}
-```
-
-The copied `Info` preserves type and origin while giving the node a new identity. Retain the origins of covered operations when needed for diagnostics. Existing binary and higher-order code can use adapters to this calling convention. A specialized implementation may use a typed loop internally.
-
-The frame carries the current `*Run`. In `Exec.eval`, evaluate `Args` once, left to right, then call `Impl.Eval` with that run and the resulting values.
-
-The fused implementation reads the two `PartialValue` captures once and applies the checked multiply and add in order for every element. Do not contract them into a single floating-point instruction if that changes the result. No overload search occurs in the loop.
-
-Keep lazy expressions such as `and` and conditional branches in nodes that control evaluation themselves. A filter predicate still runs in its item frame. An eager argument list would break both contracts.
+Logical right operands become zero-parameter functions. Filters and projections
+receive a one-parameter function whose contextual parameter also binds `$`.
+Guards explicitly contain raw reference checks, a fast branch and a fallback.
+Both branches participate in traversal and preparation. A location adapter
+retains the origin of an absorbed operation when required for diagnostics.
 
 #### Store providers
 
-A provider may offer a code object for the same matched subtree. It must support the bound operations, capture routing, key alignment and error behavior. Price preparation, transfer and any local conversion. A provider decline during planning leaves local alternatives available. Propagate an execution failure once the provider starts running.
+A provider may offer a code object for the same matched subtree. It must support the bound operations, capture routing, key alignment and error behavior. Price preparation, transfer and any local conversion. A provider decline during preparation leaves the selected local implementation available. Propagate an execution failure once the provider starts running.
 
 For example, pushing down `$lookup($a + $b, "x")` still requires validating the complete supports of both Maps. A mismatch at another key must remain observable.
 

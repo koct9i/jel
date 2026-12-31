@@ -52,8 +52,18 @@ func PartialOf(target Type, slots ...Type) *PartialType {
 	return t
 }
 
-func (t *PartialType) Target() Type   { return t.args[0] }
-func (t *PartialType) Slots() []Type  { return slices.Clone(t.args[1:]) }
+func (t *PartialType) Target() Type {
+	if len(t.args) == 0 {
+		return InvalidType
+	}
+	return t.args[0]
+}
+func (t *PartialType) Slots() []Type {
+	if len(t.args) == 0 {
+		return nil
+	}
+	return slices.Clone(t.args[1:])
+}
 func (t *PartialType) String() string { return "Partial<" + t.join(", ") + ">" }
 func (t *PartialType) Equal(other Type) bool {
 	return t.descriptor.Equal(other) && slices.EqualFunc(t.args, other.(*PartialType).args, Type.Equal)

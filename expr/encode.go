@@ -115,6 +115,21 @@ func (w *writer) expr(e Expr) (any, error) {
 	defer w.leave(e)
 	pos := e.Origin()
 	switch n := e.(type) {
+	case *Guard:
+		checks := make([]Expr, len(n.Checks))
+		for i, ref := range n.Checks {
+			checks[i] = ref
+		}
+		refs, err := w.list(checks)
+		if err != nil {
+			return nil, err
+		}
+		yes, err := w.expr(n.Then)
+		if err != nil {
+			return nil, err
+		}
+		no, err := w.expr(n.Else)
+		return op("@guard", map[string]any{"checks": refs, "then": yes, "else": no}), err
 	case *Integer:
 		return n.N, nil
 	case *Number:
@@ -140,6 +155,12 @@ func (w *writer) expr(e Expr) (any, error) {
 	case *Blank:
 		return nil, syntax(pos, "blank outside call argument")
 	case *Ref:
+		if n.Builtin {
+			if !ValidIdentifier(n.Name) {
+				return nil, syntax(pos, "invalid builtin name %q", n.Name)
+			}
+			return op("@builtin", n.Name), nil
+		}
 		if n.Name == "" {
 			return op("$", nil), nil
 		}
@@ -226,7 +247,7 @@ func (w *writer) expr(e Expr) (any, error) {
 				return nil, err
 			}
 		}
-		if ref, ok := n.Callee.(*Ref); ok && ref.Name != "" {
+		if ref, ok := n.Callee.(*Ref); ok && ref.Name != "" && !ref.Builtin {
 			return op("$"+ref.Name, args), nil
 		}
 		return op("()", append([]any{callee}, args...)), nil
@@ -252,18 +273,28 @@ func (w *writer) expr(e Expr) (any, error) {
 		return op("~>", args), nil
 	case *Function:
 		params := make([]any, len(n.Params))
+		contexts := 0
 		for i, p := range n.Params {
+			if p.Context {
+				contexts++
+			}
 			v, err := w.parameter(p, pos)
 			if err != nil {
 				return nil, err
 			}
 			params[i] = v
 		}
+		if contexts > 1 {
+			return nil, syntax(pos, "a function has at most one context parameter")
+		}
 		body, err := w.expr(n.Body)
 		return op("@function", map[string]any{"params": params, "body": body}), err
 	case *Block:
 		args := make([]any, 0, len(n.Bindings)+1)
 		for _, b := range n.Bindings {
+			if b.Context {
+				return nil, syntax(pos, "a block binding cannot bind the context")
+			}
 			decl, err := w.parameter(b.Parameter, pos)
 			if err != nil {
 				return nil, err
@@ -309,11 +340,21 @@ func (w *writer) parameter(p Parameter, pos string) (any, error) {
 	if !ValidIdentifier(p.Name) {
 		return nil, syntax(pos, "invalid declaration name %q", p.Name)
 	}
-	if p.Type == nil {
+	if p.Type == nil && !p.Context {
 		return p.Name, nil
 	}
-	t, err := w.typ(p.Type)
-	return map[string]any{"name": p.Name, "type": t}, err
+	out := map[string]any{"name": p.Name}
+	if p.Type != nil {
+		t, err := w.typ(p.Type)
+		if err != nil {
+			return nil, err
+		}
+		out["type"] = t
+	}
+	if p.Context {
+		out["context"] = true
+	}
+	return out, nil
 }
 
 func (w *writer) typ(t TypeExpr) (any, error) {

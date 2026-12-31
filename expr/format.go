@@ -2,13 +2,14 @@ package expr
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 )
 
 // Format returns text whose parsed canonical tree equals t. Type values and a
-// zero-binding Block have no distinct text spelling in this implementation and
-// return an error. JSON can represent and round-trip every syntax node.
+// zero-binding Block and explicit builtin references have no distinct text
+// spelling and return an error. JSON can round-trip every syntax node.
 func Format(t *Tree) (string, error) {
 	if _, err := EncodeJSON(t); err != nil {
 		return "", err
@@ -41,6 +42,8 @@ func fieldLabel(s string) string {
 
 func formatExpr(e Expr) (string, error) {
 	switch n := e.(type) {
+	case *Guard:
+		return "", fmt.Errorf("a guard has no source spelling")
 	case *Integer:
 		return strconv.FormatInt(n.N, 10), nil
 	case *Number:
@@ -60,6 +63,9 @@ func formatExpr(e Expr) (string, error) {
 	case *OperatorRef:
 		return "(" + n.Op + ")", nil
 	case *Ref:
+		if n.Builtin {
+			return "", fmt.Errorf("explicit builtin reference has no text spelling")
+		}
 		return "$" + n.Name, nil
 	case *Field:
 		if ref, ok := n.Base.(*Ref); ok && ref.Name == "" && bareField(n.Name) {
@@ -142,6 +148,9 @@ func formatExpr(e Expr) (string, error) {
 	case *Function:
 		params := make([]string, len(n.Params))
 		for i, param := range n.Params {
+			if param.Context {
+				return "", fmt.Errorf("a contextual parameter has no source spelling")
+			}
 			params[i] = formatParameter(param)
 		}
 		body, err := formatExpr(n.Body)

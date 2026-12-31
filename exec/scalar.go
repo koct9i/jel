@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/koct9i/jel/types"
@@ -16,7 +17,7 @@ func builtinOperations() map[Op]Operation {
 	ops := map[Op]Operation{
 		OpAdd: {Overloads: ArithmeticE(addInt, finite(add)), Lift: LiftExact},
 		OpSub: {Overloads: ArithmeticE(subInt, finite(sub)), Lift: LiftExact},
-		OpMul: {Overloads: Combine(
+		OpMul: {Overloads: slices.Concat(
 			ArithmeticE(mulInt, finite(mul)),
 			ScaleE(types.DurationNative, types.IntNative, scaleDuration),
 		), Lift: LiftExact},
@@ -27,7 +28,7 @@ func builtinOperations() map[Op]Operation {
 	}
 	for _, op := range []Op{OpEq, OpNe, OpLt, OpLe, OpGt, OpGe} {
 		equal := op == OpEq
-		overloads := Combine(
+		overloads := slices.Concat(
 			ordered(op, types.IntNative), ordered(op, types.FloatNative),
 			ordered(op, types.StringNative), mixedComparison(op),
 		)

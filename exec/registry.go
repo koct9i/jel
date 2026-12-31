@@ -29,9 +29,11 @@ type Operation struct {
 // Registry is an immutable table of operations and application rules. Its zero value
 // selects the built-ins.
 type Registry struct {
-	standard bool
-	ops      map[Op]Operation
-	rules    map[ruleKey][]CallRule
+	standard     bool
+	ops          map[Op]Operation
+	rules        map[ruleKey][]CallRule
+	intrinsics   []Intrinsic
+	intrinsicMap types.CollectionView
 }
 
 // NewRegistry snapshots a complete binary operation table and extends the
@@ -68,6 +70,12 @@ func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, erro
 			return Registry{}, err
 		}
 	}
+	r.intrinsics = nativeIntrinsics(table)
+	var err error
+	r.intrinsicMap, err = buildIntrinsicMap(r.intrinsics)
+	if err != nil {
+		return Registry{}, err
+	}
 	return r, nil
 }
 
@@ -95,6 +103,7 @@ type Checker struct {
 	cache    map[signatureKey][]*Code
 	variants map[*Code][]*Code
 	active   map[signatureKey][]signature
+	builders map[*Code]func([]*Code) (*Code, error)
 }
 
 type signatureKey struct {
@@ -113,6 +122,7 @@ func (r Registry) Checker() *Checker {
 	return &Checker{registry: r, lift: true, facts: make(map[*Code]codeFacts),
 		cache: make(map[signatureKey][]*Code), active: make(map[signatureKey][]signature),
 		variants: make(map[*Code][]*Code),
+		builders: make(map[*Code]func([]*Code) (*Code, error)),
 	}
 }
 
@@ -179,6 +189,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	bound := *k
 	k = &bound
 	c.facts[k] = c.facts[original]
+	c.builders[k] = c.builders[original]
 	k.Callable = target
 	k.Args = slices.Clone(args)
 	if op, ok := target.(*types.OperatorType); ok {
@@ -186,6 +197,9 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	}
 	if k.Metrics == (Metrics{}) {
 		k.Metrics = Metrics{Work: 1}
+	}
+	if k.Kernel.Name == "" {
+		k.Kernel = lang.Kernel{Name: "jel.code." + k.Form + ".v1", Factory: true}
 	}
 	k, err = c.implementations(k, impls)
 	if err != nil {
@@ -204,7 +218,7 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 	if isOp && len(args) == 2 {
 		for _, o := range c.registry.ops[op.ID()].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				k := &Code{Op: op.ID(), Overload: o, Form: "native"}
+				k := &Code{Op: op.ID(), Overload: o, Kernel: lang.Kernel{Name: NativeIntrinsicName(op.ID())}, Form: "native"}
 				c.facts[k] = codeFacts{standard: c.registry.standard}
 				return k, nil, nil
 			}
@@ -279,11 +293,11 @@ func (c *Checker) Fusion(form string, codes ...*Code) *lang.Fusion {
 	switch form {
 	case "ScaleShift":
 		if c.canScaleShift(inner, outer) {
-			return &lang.Fusion{Build: func() CallFunc { return ScaleShift(inner, outer) }}
+			return &lang.Fusion{Kernel: lang.Kernel{Name: "jel.code.ScaleShift.v1", Factory: true}}
 		}
 	case "array.compare":
 		if c.canFuseArrayComparison(inner, outer) {
-			return &lang.Fusion{Build: func() CallFunc { return FuseArrayComparison(inner, outer) }}
+			return &lang.Fusion{Kernel: lang.Kernel{Name: "jel.code.array.compare.v1", Factory: true}}
 		}
 	}
 	return nil

@@ -41,10 +41,10 @@ func TestCheckedExecutors(t *testing.T) {
 	if original.Code() != nil || original.Left.Code() != nil {
 		t.Fatal("compilation attached executors to the parsed tree")
 	}
-	logical := p.root.(*expr.Logical)
-	unary := logical.Left.(*expr.Unary)
-	binary := unary.Operand.(*expr.Binary)
-	if p.nodes[binary].code == nil || p.nodes[binary].code.Result != types.BoolType || p.nodes[binary].code.Op != ">=" {
+	logical := p.root.(*expr.Call)
+	unary := logical.Args[1].(*expr.Call)
+	binary := unary.Args[1].(*expr.Call)
+	if binary.Code() == nil || binary.Code().Result != types.BoolType || binary.Code().Op != ">=" {
 		t.Fatal("missing checked Bool code")
 	}
 	var shared lang.Expr = binary
@@ -53,7 +53,7 @@ func TestCheckedExecutors(t *testing.T) {
 	}
 	inspected := shared.Code()
 	inspected.Form = "changed"
-	if shared.Code().Form != p.nodes[binary].code.Form {
+	if shared.Code().Form != "native" {
 		t.Fatal("shared view exposed mutable code metadata")
 	}
 	for _, op := range []expr.Expr{logical, unary} {
@@ -61,8 +61,10 @@ func TestCheckedExecutors(t *testing.T) {
 			t.Fatal("missing checked Bool executor")
 		}
 	}
-	// Only the bound implementations are needed for evaluation.
-	logical.Op, unary.Op, binary.Op = "", "", ""
+	// Inspection annotations are not executable instructions.
+	logical.SetCode(nil)
+	unary.SetCode(nil)
+	binary.SetCode(nil)
 	for _, v := range []int64{1, 3} {
 		if got, err := p.Eval(v, nil); err != nil || got != (v < 3) {
 			t.Fatal(got, err)

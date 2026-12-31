@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -237,6 +238,15 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Imp
 			}
 			bound := *k
 			bound.Children = children
+			c.builders[&bound] = func(kids []*Code) (*Code, error) {
+				out, err := winner.Build(bindings, kids)
+				if err == nil && out != nil {
+					copy := *out
+					copy.Children = kids
+					out = &copy
+				}
+				return out, err
+			}
 			return &bound, winner.Implementations, nil
 		}
 	}
@@ -282,11 +292,22 @@ func (c *Checker) implementations(base *Code, impls []Implementation) (*Code, er
 			return nil, fmt.Errorf("duplicate code form %q", impl.Form)
 		}
 		k := *base
+		k.Kernel = lang.Kernel{Name: "jel.code." + impl.Form + ".v1", Factory: true}
 		k.Form, k.Metrics, k.Call = impl.Form, impl.Metrics, impl.Build(base.Clone())
 		if k.Call == nil {
 			return nil, fmt.Errorf("missing implementation for %q", impl.Form)
 		}
 		c.facts[&k] = c.facts[base]
+		c.builders[&k] = func(children []*Code) (*Code, error) {
+			rebuilt, err := c.rebuild(base, children)
+			if err != nil {
+				return nil, err
+			}
+			variant := *rebuilt
+			variant.Form, variant.Metrics, variant.Call = impl.Form, impl.Metrics, impl.Build(rebuilt.Clone())
+			variant.ElementOps = k.ElementOps
+			return &variant, nil
+		}
 		all = append(all, &k)
 	}
 	if len(all) == 1 {

@@ -2,7 +2,6 @@ package plan_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
@@ -62,8 +61,8 @@ func evalCall(t *testing.T, source string) any {
 	if err != nil {
 		t.Fatalf("%s: %v", source, err)
 	}
-	wire, err := json.Marshal(p)
-	if err != nil || !expr.Equal(tree, decode(t, string(wire))) {
+	wire := p.SourceJSON()
+	if !expr.Equal(tree, decode(t, string(wire))) {
 		t.Fatalf("%s: %s %v", source, wire, err)
 	}
 	v, err := p.Eval(nil, nil)

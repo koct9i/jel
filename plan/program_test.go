@@ -58,8 +58,8 @@ func TestDocumentedProgram(t *testing.T) {
 		if canonical(t, tree) != original {
 			t.Fatal("compilation mutated source tree")
 		}
-		data, err := json.Marshal(program)
-		if err != nil || !expr.Equal(tree, decode(t, string(data))) {
+		data := program.SourceJSON()
+		if !expr.Equal(tree, decode(t, string(data))) {
 			t.Fatalf("checked syntax changed: %s, %v", data, err)
 		}
 		if _, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.StringType}, exec.Registry{}); err == nil {
@@ -261,7 +261,7 @@ func TestShortCircuit(t *testing.T) {
 }
 
 func TestConcurrentCompilationAndEvaluation(t *testing.T) {
-	tree := parse(t, `$x >= $y`)
+	trees := []*expr.Tree{parse(t, `$x >= $y`), parse(t, `$intr("jel.Ge.native.v1")($x, $y)`)}
 	var wg sync.WaitGroup
 	errors := make(chan error, 20)
 	for i := 0; i < 20; i++ {
@@ -271,7 +271,7 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 			if i%2 == 1 {
 				kind, vars = expr.StringType, expr.Record{"x": "b", "y": "a"}
 			}
-			p, err := plan.Compile(tree, types.NeverType, map[string]expr.Type{"x": kind, "y": kind}, exec.Registry{})
+			p, err := plan.Compile(trees[(i/2)%len(trees)], types.NeverType, map[string]expr.Type{"x": kind, "y": kind}, exec.Registry{})
 			if err != nil {
 				errors <- err
 				return

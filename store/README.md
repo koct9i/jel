@@ -84,6 +84,10 @@ represent an absent payload and a present null.
 
 The key schema determines identity. Record field order is immaterial, Tuple
 order matters, and timestamps compare by instant at nanosecond precision.
+Type-valued keys use descriptor equality, including structural equality and
+nominal declaration identity. They also work inside Record and Tuple keys;
+for example an intrinsic registry can use `{name: String, signature: Type}`.
+The Type descriptor itself must be a concrete value, like other Map keys.
 Keys can be Records or Tuples even though Go cannot compare them directly.
 Map construction rejects duplicate keys. Map traversal has no ordering
 guarantee. Callers can safely retain or modify the key copies returned by

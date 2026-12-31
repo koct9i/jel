@@ -99,7 +99,7 @@ func (p Planner[E]) Rewrite(root E) (E, Cost, error) {
 	}
 	names := make(map[string]bool)
 	for i, rule := range p.Rules {
-		if rule.Name == "" || rule.Build == nil || names[rule.Name] {
+		if rule.Name == "" || rule.Kernel == nil || names[rule.Name] {
 			return root, Cost{}, fmt.Errorf("invalid or duplicate rewrite %q", rule.Name)
 		}
 		names[rule.Name] = true
@@ -264,16 +264,17 @@ func (s *session[E]) emit(q *choice[E]) (E, error) {
 	if q.rule == nil {
 		return s.config.Tree.Rebuild(q.expr, children, q.code, q.total.Metrics), nil
 	}
-	fn, err := q.rule.Build(q.match)
-	if err == nil && fn == nil {
-		err = fmt.Errorf("missing implementation")
+	kernel, err := q.rule.Kernel(q.match)
+	if err == nil && kernel.Name == "" {
+		err = fmt.Errorf("missing intrinsic identity")
 	}
 	if err != nil {
 		return q.expr, fmt.Errorf("%s: rewrite %s: %w", q.expr.Origin(), q.rule.Name, err)
 	}
 	original := s.config.Tree.Describe(q.expr).Code
 	k := *original
-	k.Form, k.Call, k.Metrics = q.rule.Name, fn, q.rule.Metrics
+	k.Kernel = kernel
+	k.Form, k.Call, k.Metrics = q.rule.Name, nil, q.rule.Metrics
 	k.ElementOps = q.rule.ElementOps
 	k.Overload.Eval = nil
 	var out E

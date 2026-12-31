@@ -11,7 +11,7 @@ import (
 // scalarType marks descriptors whose values can be read as a single scalar.
 type scalarType[D Type] struct{ assignment[D] }
 
-func (*scalarType[D]) isScalar() {}
+func (*scalarType[D]) Scalar() bool { return true }
 
 // scalar associates an exact Jel descriptor D with its Go representation V.
 type scalar[D Type, V any] struct{ scalarType[D] }
@@ -80,6 +80,7 @@ func (*Any) validate(any, string) error            { return nil }
 func (t *Never) validate(v any, path string) error { return mismatch(path, t, v) }
 func (*Int) Keyable() bool                         { return true }
 func (*Null) Keyable() bool                        { return true }
+func (*MetaType) Keyable() bool                    { return true }
 func (t *Null) validate(v any, path string) error {
 	if v != nil {
 		return mismatch(path, t, v)
@@ -117,16 +118,6 @@ func (t *MetaType) validate(v any, path string) error {
 	return nil
 }
 
-// IsScalar reports whether t describes a primitive value or a nominal type
-// with a scalar representation.
-func IsScalar(t Type) bool {
-	for t.Kind() == KindNominal {
-		t = t.Representation()
-	}
-	_, ok := t.(interface{ isScalar() })
-	return ok
-}
-
 // ScalarView exposes a single value on demand. The provider guarantees that
 // each successful Get returns a Go representation of the declared type.
 type ScalarView interface {
@@ -141,7 +132,7 @@ func AsScalar(v any) (ScalarView, bool) { return asView[ScalarView](v) }
 func validateValue(want Type, v any, path string) error {
 	if s, ok := AsScalar(v); ok {
 		actual := s.Type()
-		if !IsScalar(actual) || !actual.AssignableTo(want) {
+		if !actual.Scalar() || !actual.AssignableTo(want) {
 			return fmt.Errorf("%s: expected %s, got scalar with schema %s", path, want, actual)
 		}
 		return nil

@@ -111,3 +111,29 @@ func TestGeneratorEvalContext(t *testing.T) {
 		t.Fatalf("cancellation after %d reads: %v", calls, err)
 	}
 }
+
+func TestTypeKeyLookupInExpressions(t *testing.T) {
+	schema := types.MapOf(types.TypeType, types.StringType)
+	signature := types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)
+	registry, err := memory.NewMap(schema, []store.Entry[types.Type, string]{{Key: signature, Value: "add.checked.v1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tree := range []*expr.Tree{
+		parse(t, "$registry($signature((+) : Function<(Int, Int), Int>))"),
+		decode(t, `{"$registry":[{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}]}`),
+	} {
+		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, exec.Registry{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := p.Eval(nil, types.Record{"registry": registry})
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, present := out.(store.Option[any]).Get()
+		if !p.Type().Equal(types.OptionOf(types.StringType)) || !present || value != "add.checked.v1" {
+			t.Fatal(p.Type(), value, present)
+		}
+	}
+}

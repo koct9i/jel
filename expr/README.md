@@ -2,7 +2,8 @@
 
 Package `github.com/koct9i/jel/expr` implements the
 [public JSON syntax tree](../jel.md#17-public-syntax-tree-in-json), with concrete
-Go nodes shared by the source parser and JSON reader.
+Go nodes shared by source, checked and lowered executable expressions.
+Every node also implements the shared `lang.Expr` interface.
 
 `expr.Expr` embeds the shared `lang.Expr` interface, which exposes `Origin()`,
 `Type()`, subtree `Metrics()` and `Code()` inspection. Its additional
@@ -33,6 +34,11 @@ are preserved. `Tree` also implements `json.Marshaler` and `json.Unmarshaler`.
 Go's `json.Marshal` may HTML-escape operator characters; use `EncodeJSON` for
 readable canonical bytes.
 
+`{"@builtin":"name"}` is an explicit builtin reference. It uses `Ref` with
+`Builtin: true` and retains its binding under lexical shadowing. Named-call
+compaction preserves this distinction. The compiler uses these references
+when expanding intrinsic selections into ordinary lookup and call nodes.
+
 The parser preserves each number's original spelling. Compilation treats
 plain signed 64-bit integers as Int and rejects larger integer literals.
 A decimal point, an exponent or the spelling `-0` selects Float. The
@@ -47,8 +53,9 @@ pipelines, in that order. Strings use JSON quoting; arbitrary field labels can b
 token such as `-1` is a literal; `-(1)` is a unary operation. Grouping parentheses
 disappear from the tree.
 
-`Format` preserves canonical syntax through parsing. `@type` values and
-zero-binding `@block` nodes currently have only JSON spellings; formatting them
+`Format` preserves canonical syntax through parsing. `@type` values,
+`@builtin` references, contextual parameters, `@guard` and zero-binding
+`@block` nodes have only JSON spellings; formatting them
 returns an error. Optional fields, refinements and generic declarations remain
 outside the draft type grammar. Named generic type constructors remain
 unresolved until compilation. Built-in constructors have checked arities.
@@ -88,3 +95,20 @@ program, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
 
 See the [compiler and execution guide](../plan/README.md#type-resolution) for type
 resolution, evaluation, custom providers and rewrite rules.
+
+## Executable syntax
+
+Lowering uses ordinary `Call` nodes for intrinsic lookups, pure kernel
+construction and invocation. A `Parameter` with `Context: true` also binds `$`;
+its JSON declaration includes `"context": true`. At most one function parameter
+can bind the context. Block declarations cannot bind it.
+
+`Guard` encodes as `{"@guard":{"checks":[refs...],"then":expr,"else":expr}}`.
+The checks inspect raw references for native Int values or partials with one
+native Int capture. They never fetch stored scalars. Exactly one branch runs.
+`Children`, `Walk`, `Rebuild` and `Clone` include checks and both branches.
+
+In type syntax, `Partial<Target, _, Captured, ...>` describes the target and
+ordered argument slots. `_` is valid only as a partial slot. Program JSON
+contains resolved parameter types and named kernel applications, allowing the
+same node vocabulary to represent source and executable programs.

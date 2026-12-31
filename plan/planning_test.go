@@ -10,6 +10,7 @@ import (
 
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
@@ -46,11 +47,11 @@ func separateMaps(c plan.Candidate[expr.Expr]) plan.Cost {
 func TestScaleShift(t *testing.T) {
 	fused := planMaps(t, plan.Compiler{Operations: exec.Registry{}})
 	plain := planMaps(t, plan.Compiler{Estimate: separateMaps, Operations: exec.Registry{}})
-	root := fused.Root().(*expr.Call)
-	if root.Code().Form != "ScaleShift" || len(root.Args) != 3 || root.Args[1].Original() != root.Original().(*expr.Call).Args[0].(*expr.Call).Args[1] {
+	root := fused.Root().(*expr.Guard).Then.(*expr.Call)
+	if root.Code().Form != "ScaleShift" || len(root.Args) != 4 || root.Args[2].Original() != root.Original().(*expr.Call).Args[0].(*expr.Call).Args[1] {
 		t.Fatal(root)
 	}
-	if plain.Root().Code().Form != "ShiftArray" || plain.Root().(*expr.Call).Args[0].Code().Form != "ScaleArray" {
+	if plain.Root().Code().Form != "ShiftArray" || plain.Root().(*expr.Call).Args[1].Code().Form != "ScaleArray" {
 		t.Fatal(plain.Root())
 	}
 	for _, pair := range [][2]int64{{2, 1}, {-4, 7}, {3, -1}} {
@@ -183,9 +184,9 @@ func TestPlanningUnknownAndEmpty(t *testing.T) {
 }
 
 func TestSimplifyAndEmit(t *testing.T) {
-	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: "/"}, Metrics: exec.Metrics{Work: 100}, Build: func(plan.Match[expr.Expr]) (exec.CallFunc, error) {
+	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: "/"}, Metrics: exec.Metrics{Work: 100}, Kernel: func(plan.Match[expr.Expr]) (lang.Kernel, error) {
 		t.Fatal("prepared a losing candidate")
-		return nil, nil
+		return lang.Kernel{}, nil
 	}}
 	tree := parse(t, "[false and (1/0=0), true or (1/0=0), 4/2]")
 	p := compilePlan(t, plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{rule}, Operations: exec.Registry{}}, tree, types.NeverType)

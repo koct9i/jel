@@ -24,10 +24,12 @@ type Compiler struct {
 }
 
 type symbol struct {
-	name    string
-	typ     types.Type
-	pending expr.Expr
-	builtin bool
+	name         string
+	typ          types.Type
+	pending      expr.Expr
+	builtin      bool
+	intrinsicMap bool
+	value        any
 }
 
 type scope struct {
@@ -45,21 +47,30 @@ func (s scope) nested() scope {
 // exposed on the tree for inspection. This retains its bound
 // identity for engine candidate lookup without exposing that identity to callers.
 type annotation struct {
-	code    *lang.Code
-	sym     *symbol
-	symbols []*symbol
-	item    *symbol
-	views   []*lang.Code
-	view    *lang.Code
-	guard   *callGuard
-	number  float64
+	code     *lang.Code
+	sym      *symbol
+	symbols  []*symbol
+	item     *symbol
+	views    []*lang.Code
+	view     *lang.Code
+	number   float64
+	expanded expr.Expr
+	value    any
+	constant bool
+	factory  bool
 }
 
 type compilation struct {
 	Compiler
-	checker    lang.Resolver
-	codeSource lang.CodeSource
-	nodes      map[expr.Expr]*annotation
+	checker      lang.Resolver
+	codeSource   lang.CodeSource
+	nodes        map[expr.Expr]*annotation
+	builtins     map[string]*symbol
+	intrinsics   map[string][]lang.Intrinsic
+	codeTrees    map[*lang.Code]expr.Expr
+	staticValues map[expr.Expr]staticValue
+	fresh        int
+	used         map[string]bool
 }
 
 func (c *compilation) state(e expr.Expr) *annotation {
@@ -130,6 +141,29 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 	}
 	session := config.Operations.NewChecker()
 	c := compilation{Compiler: config, checker: session, codeSource: session, nodes: make(map[expr.Expr]*annotation)}
+	c.used = make(map[string]bool)
+	for name := range names {
+		c.used[name] = true
+	}
+	_ = expr.Walk(tree.Root(), func(e expr.Expr) error {
+		switch n := e.(type) {
+		case *expr.Ref:
+			c.used[n.Name] = true
+		case *expr.Function:
+			for _, p := range n.Params {
+				c.used[p.Name] = true
+			}
+		case *expr.Block:
+			for _, b := range n.Bindings {
+				c.used[b.Name] = true
+			}
+		}
+		return nil
+	})
+	if err := c.schemaNames(input, names); err != nil {
+		return nil, err
+	}
+	s.resolver = c.Types
 	root, err := c.resolve(tree.Root(), s)
 	if err != nil {
 		return nil, err
@@ -137,36 +171,22 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 	if _, err := c.check(root); err != nil {
 		return nil, err
 	}
+	root = c.expand(root)
 	root, cost, err := c.rewrite(root, s)
+	if err != nil {
+		return nil, err
+	}
+	root, err = c.lower(root)
 	if err != nil {
 		return nil, err
 	}
 	if err := c.prepare(root); err != nil {
 		return nil, err
 	}
-	return &Program{root: root, scope: s, syntax: syntax, cost: cost, nodes: c.programNodes(root)}, nil
-}
-
-// Discard checked and simplified occurrences that are no longer executable.
-// Guard fallbacks remain reachable even though they are not public syntax edges.
-func (c *compilation) programNodes(root expr.Expr) map[expr.Expr]*annotation {
-	nodes := make(map[expr.Expr]*annotation)
-	var visit func(expr.Expr)
-	visit = func(e expr.Expr) {
-		if _, seen := nodes[e]; seen {
-			return
-		}
-		a := c.state(e)
-		nodes[e] = a
-		for _, child := range expr.Children(e) {
-			visit(child)
-		}
-		if a.guard != nil {
-			visit(a.guard.fallback)
-		}
+	if err := c.freezeIntrinsics(); err != nil {
+		return nil, err
 	}
-	visit(root)
-	return nodes
+	return c.program(root, s, syntax, cost), nil
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

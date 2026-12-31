@@ -45,6 +45,10 @@ The zero value of `types.Resolver` knows the built-ins. Use `NewResolver` to
 register additional names. It checks and copies the declarations. A resolver
 can be shared by concurrent compilations.
 
+`Resolver.NameOf(t)` finds a deterministic name that resolves to an equal
+descriptor in that environment. Compilers use it when emitting type values,
+including nominal declarations whose display name differs from their alias.
+
 ```go
 host := types.Nominal("infra.Host", types.StringType)
 env, err := types.NewResolver(map[string]types.Type{
@@ -97,8 +101,17 @@ invariant, Map values covariant and function arguments contravariant.
 Union and intersection checks are conservative.
 
 The initial key policy admits Bool, Int, String, Timestamp, Duration, Null,
-Unit, nominal types with keyable representations, and Records and Tuples of
-keyable components. Other types require further key equality rules.
+Unit, Type, nominal types with keyable representations, and Records and Tuples
+of keyable components. A Type key is a descriptor value: `Array<Float>` and
+function descriptors can be keys even though Array and function values cannot.
+
+`types.KeyID(t)` returns an opaque process-local identity key for a checked
+descriptor. Two keys are equal exactly when the descriptors are `Equal`.
+Ordered arguments retain order, Record fields are compared by label, and union
+and intersection member order is insignificant. Operator display names do not
+affect identity. Nominal declarations remain distinct even when their names and
+representations match. Key IDs are internal indexes, not a serialization format;
+serialized type expressions resolve declarations through the supplied resolver.
 
 ## Callable descriptors
 
@@ -147,7 +160,7 @@ schema declaring a nominal type establishes its identity at the boundary.
 | Type | A checked `types.Type` |
 
 For [stored values](../store/README.md), validation checks the declared
-schema without fetching data. `types.IsScalar(t)` identifies scalar schemas,
+schema without fetching data. `t.Scalar()` identifies scalar schemas,
 including nominal types with a scalar representation. Built-in stores
 supply a `types.ScalarView` or `types.CollectionView` automatically. Use
 `store.WrapScalar` or `store.Wrap` to expose a custom typed provider to

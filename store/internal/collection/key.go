@@ -10,8 +10,8 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// KeyID identifies a key within one fixed schema. The schema fixes the kind, field
-// names and arity of every component, so only strings need length prefixes.
+// KeyID identifies a key within one fixed schema. Ordinary component shapes
+// come from the schema; Type values encode their own descriptor structure.
 func KeyID(schema types.Type, key any) (string, error) {
 	if err := schema.Validate(key); err != nil {
 		return "", err
@@ -39,6 +39,13 @@ func appendKey(b []byte, key any) ([]byte, error) {
 	case string:
 		b = binary.AppendUvarint(b, uint64(len(k)))
 		return append(b, k...), nil
+	case types.Type:
+		id, err := types.KeyID(k)
+		if err != nil {
+			return nil, err
+		}
+		b = binary.AppendUvarint(b, uint64(len(id)))
+		return append(b, id...), nil
 	case types.Tuple:
 		for _, item := range k {
 			var err error

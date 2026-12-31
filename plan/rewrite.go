@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/koct9i/jel/expr"
@@ -44,6 +43,9 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 		if n.Op == lang.OpOr {
 			node.Flow = Or
 		}
+	case *expr.Guard:
+		node.Code = nil
+		node.Metrics = lang.Metrics{}
 	case *expr.Binary:
 		node.Application = &Application[expr.Expr]{Args: []expr.Expr{n.Left, n.Right}, Static: true, Fused: true}
 	case *expr.Unary:
@@ -57,7 +59,8 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 		case *expr.OperatorRef:
 			app.Static = true
 		case *expr.Ref:
-			app.Static = t.state(fn).sym.builtin
+			sym := t.state(fn).sym
+			app.Static = sym.builtin && sym.typ.Kind() == types.KindOperator
 		}
 		node.Application = app
 		for _, view := range t.state(n).views {
@@ -76,6 +79,9 @@ func (t expressionTree) Rebuild(e expr.Expr, children []expr.Expr, code *lang.Co
 	out := t.rebuild(e, children)
 	t.setCode(out, code)
 	out.SetMetrics(metrics)
+	if guard, ok := out.(*expr.Guard); ok {
+		guard.SetCode(guard.Then.Code())
+	}
 	return out
 }
 
@@ -146,12 +152,12 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 			return simplePartial(m.Inputs[1]) && simplePartial(m.Inputs[2]) && fusion("ScaleShift", m) != nil
 		},
 		Emit: func(m Match[expr.Expr], k *lang.Code, children []expr.Expr) expr.Expr {
+			k.Parameters = []any{m.Covered[1].Origin()}
 			out := (expressionTree{c}).Replace(m, k, children).(*expr.Call)
-			c.state(out).guard = c.captureGuard(m, out)
-			return out
+			return c.captureGuard(m, out)
 		},
-		Build: func(m Match[expr.Expr]) (lang.CallFunc, error) {
-			return atInner(m, fusion("ScaleShift", m).Build()), nil
+		Kernel: func(m Match[expr.Expr]) (lang.Kernel, error) {
+			return fusion("ScaleShift", m).Kernel, nil
 		},
 	}, {
 		Name: "array.compare", Metrics: vector, ElementOps: 2,
@@ -163,8 +169,12 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 			}
 			return false
 		},
-		Build: func(m Match[expr.Expr]) (lang.CallFunc, error) {
-			return atInner(m, fusion("array.compare", m).Build()), nil
+		Kernel: func(m Match[expr.Expr]) (lang.Kernel, error) {
+			return fusion("array.compare", m).Kernel, nil
+		},
+		Emit: func(m Match[expr.Expr], k *lang.Code, children []expr.Expr) expr.Expr {
+			k.Parameters = []any{m.Covered[1].Origin()}
+			return (expressionTree{c}).Replace(m, k, children)
 		},
 	}}
 }
@@ -186,36 +196,25 @@ func simplePartial(e expr.Expr) bool {
 	return false
 }
 
-func (c *compilation) prepare(root expr.Expr) error {
-	if c.CallProvider == nil {
-		c.CallProvider, _ = c.Provider.(lang.CallProvider)
-	}
-	if c.Provider == nil && c.CallProvider == nil {
-		return nil
-	}
-	planned := make(map[*lang.Code]*lang.Code)
-	return expr.Walk(root, func(e expr.Expr) error {
-		a := c.state(e)
-		slots := []**lang.Code{&a.code, &a.view}
-		for i := range a.views {
-			slots = append(slots, &a.views[i])
+func (c *compilation) captureGuard(m Match[expr.Expr], fused *expr.Call) expr.Expr {
+	var checks []*expr.Ref
+	for _, input := range m.Inputs[1:] {
+		if call, ok := input.(*expr.Call); ok {
+			input = call.Args[1]
 		}
-		for _, slot := range slots {
-			k := *slot
-			if k == nil {
-				continue
-			}
-			if p, ok := planned[k]; ok {
-				*slot = p
-				continue
-			}
-			p, err := k.Plan(c.Provider, c.CallProvider)
-			if err != nil {
-				return fmt.Errorf("%s: %w", e.Origin(), err)
-			}
-			planned[k], *slot = p, p
+		if ref, ok := input.(*expr.Ref); ok {
+			checks = append(checks, ref)
 		}
-		e.SetCode(a.code)
-		return nil
-	})
+	}
+	if len(checks) == 0 {
+		return fused
+	}
+	scale := m.Covered[1].(*expr.Call)
+	first := c.rebuild(scale, []expr.Expr{scale.Callee, fused.Args[0], fused.Args[1]})
+	second := c.rebuild(m.Covered[0], []expr.Expr{fused.Callee, first, fused.Args[2]})
+	out := typed(&expr.Guard{Checks: checks, Then: fused, Else: second}, fused.Type())
+	out.SetOrigin(fused.Origin())
+	out.SetOriginal(fused.Original())
+	out.SetCode(fused.Code())
+	return out
 }

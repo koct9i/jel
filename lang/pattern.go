@@ -161,9 +161,6 @@ func (p Pattern) Substitute(b Bindings) (types.Type, bool) {
 			}
 			args[i] = t
 		}
-		if p.head == types.KindPartial {
-			return types.PartialOf(args[0], args[1:]...), true
-		}
 		t, err := (types.Resolver{}).Resolve(string(p.head), args...)
 		return t, err == nil
 	}

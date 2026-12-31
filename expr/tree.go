@@ -40,6 +40,12 @@ func Children(e Expr) []Expr {
 		return nil
 	}
 	switch n := e.(type) {
+	case *Guard:
+		out := make([]Expr, 0, len(n.Checks)+2)
+		for _, check := range n.Checks {
+			out = append(out, check)
+		}
+		return append(out, n.Then, n.Else)
 	case *Field:
 		return []Expr{n.Base}
 	case *Filter:
@@ -149,6 +155,14 @@ func WalkType(root TypeExpr, visit func(TypeExpr) error) error {
 // are copied, annotations are retained, and source links are not followed.
 func Rebuild(e Expr, children []Expr) Expr {
 	switch n := e.(type) {
+	case *Guard:
+		v := *n
+		v.Checks = make([]*Ref, len(n.Checks))
+		for i := range v.Checks {
+			v.Checks[i] = children[i].(*Ref)
+		}
+		v.Then, v.Else = children[len(n.Checks)], children[len(n.Checks)+1]
+		return &v
 	case *Integer:
 		v := *n
 		return &v

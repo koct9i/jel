@@ -8,7 +8,7 @@ import (
 )
 
 func builtinCallRules() []CallRule {
-	return []CallRule{lookupRule(), zipRule(), mapRule(), reduceRule()}
+	return []CallRule{lookupRule(), requireRule(), zipRule(), mapRule(), reduceRule()}
 }
 
 func mapRule() CallRule {
@@ -157,6 +157,8 @@ func (c *Checker) builtin(id Op, args []types.Type) (*Code, error) {
 		return nil, fmt.Errorf("expected Array and compatible callback")
 	case OpLookup:
 		return nil, fmt.Errorf("lookup requires a Map and compatible key")
+	case OpRequire:
+		return nil, fmt.Errorf("require requires a Map and compatible key")
 	case OpZipWith:
 		return nil, fmt.Errorf("zipWith requires two Maps with compatible keys, a policy and a callback")
 	default:
@@ -174,6 +176,29 @@ func lookupRule() CallRule {
 			child := kids[0]
 			return &Code{Form: "lookup", Overload: Overload{Result: child.Result}, Call: func(r *Run, _ Value, a []Value) (Value, error) {
 				return child.Invoke(r, a[0], a[1])
+			}}, nil
+		},
+	}
+}
+
+func requireRule() CallRule {
+	key, value := Var("K"), Var("V")
+	m := Map(key, value)
+	return CallRule{
+		Name: "require", Tier: TierGeneric, Callable: OperatorPattern(OpRequire), Args: Args(m, key),
+		Requires: []CallConstraint{{m, Args(key), Option(value)}},
+		Build: func(b Bindings, kids []*Code) (*Code, error) {
+			lookup := kids[0]
+			return &Code{Form: "require", Overload: Overload{Result: b["V"]}, Call: func(run *Run, _ Value, args []Value) (Value, error) {
+				option, err := lookup.Invoke(run, args[0], args[1])
+				if err != nil {
+					return nil, err
+				}
+				value, present := option.(interface{ OptionValue() (any, bool) }).OptionValue()
+				if !present {
+					return nil, fmt.Errorf("missing Map key %v", args[1])
+				}
+				return value, nil
 			}}, nil
 		},
 	}

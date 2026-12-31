@@ -33,11 +33,11 @@ child invocation counts. Binding keys identify lexical declarations, and
 its initial bindings and discards its caches after emission.
 
 A `Rule[E]` describes a connected expression pattern, local structural
-metrics, an optional legality test and an implementation builder. Repeated
+metrics, an optional legality test and a named kernel selector. Repeated
 type variables share one set of bindings within a match. Nested patterns
 with omitted arguments retain the whole subtree as an input. A larger
 match can cover operations that already have cheaper implementations of
-their own. Its cost includes only the uncovered inputs. `Build` runs for a
+their own. Its cost includes only the uncovered inputs. `Kernel` runs for a
 winning rule. Optional `Emit` constructs a custom replacement.
 
 `Snapshot`, `Stats` and `Estimate` describe expected input sizes, provenance
@@ -150,8 +150,8 @@ The caller supplies the concrete execution engine.
 The [planner](../impl.md#7-expression-planning-and-optimization) simplifies the checked tree,
 chooses code and emits a fresh executable tree using the same `Expr` types.
 Evaluation supplies values and callbacks to the chosen code. Source
-locations are retained on expressions. Lexical symbols, callable views, capture
-guards and evaluation frames stay private to `plan`.
+locations are retained on expressions. Lexical symbols and evaluation frames stay private to `plan`. Callable views
+and capture guards become explicit expressions.
 
 Use `plan.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
@@ -204,13 +204,55 @@ as a typed in-memory Map. Comparisons produce a Bool per key.
 Try an expression from the module root with
 `go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
 
+### Executable expressions
+
+Compilation checks and optimizes source operations, then lowers them to ordinary
+calls through `$intr`. Native overloads have names such as `jel.Add.native.v1`.
+Constructors describe parameterized implementations with explicit child kernel
+functions and immutable parameters. The name and complete function signature
+identify each entry; constructors bind the requested implementation without
+cost selection.
+
+A kernel function takes the current callable first, followed by the operation's
+arguments. Non-callable forms, such as field selection and unary minus, use
+Unit in the callable position. Callable views use `jel.bind.v1`. Deferred
+logical operands become zero-parameter functions; filter and projection bodies
+become functions with one contextual parameter. Inferred function parameter
+types are retained explicitly, so loading does not need source inference.
+
+`expr.Guard` contains raw binding checks and both execution branches. Checking
+an Int capture's native representation never fetches a stored scalar.
+Preparation visits both branches and binds providers once per shared selected
+kernel. Constructor inputs describe code; invocation inputs remain fresh on
+every evaluation. `Code()` annotations support inspection and are not runtime
+instructions.
+
+```go
+wire, err := json.Marshal(program)
+if err != nil {
+    return err
+}
+tree, err := expr.DecodeJSON(wire)
+if err != nil {
+    return err
+}
+loaded, err := compiler.Compile(tree, inputSchema, externalSchemas)
+```
+
+Loading requires the same intrinsic contracts and type environment. Nominal
+schemas retain their identity through resolver declarations; generated aliases
+are derived from the supplied schemas and registry. Source locations retained
+by explicit `jel.at.v1` adapters also survive loading. Repeated serialization
+and loading preserves executable JSON and selected implementations.
+
 ### Inspecting and customizing a plan
 
 `program.Root()` returns an inspection copy. On each node, `Original()` links
 to caller-owned syntax, `Code()` returns a copy of the selected operation
 when present, and `Metrics()` estimates the whole subtree. The input tree
-stays unannotated. Program JSON preserves the original syntax even after
-simplification or fusion.
+stays unannotated. `json.Marshal(program)` encodes the lowered executable
+expression, including selected kernels and fallback branches.
+`program.SourceJSON()` returns the original canonical syntax.
 
 ```go
 tree, err := expr.Parse("$map($map($, (*)(_, 2)), (+)(_, 1))")
@@ -251,8 +293,10 @@ the resolved operator, baseline form, callable type, result type and nested
 arguments. Type patterns share one set of `lang` bindings per match. Nested
 patterns with omitted `Args` retain that subtree as an input. A non-nil
 argument list covers an eager operation. `When` checks additional conditions.
-Only a winning rewrite calls `Build`. Its implementation must preserve the
-checked result, read order and errors. Lazy control flow, bindings and
+Only a winning rewrite calls `Kernel`, returning `lang.Kernel{Name: name}`
+for a concrete function or `lang.Kernel{Name: name, Factory: true}` for a
+constructor. Register custom entries with `Registry.WithIntrinsics`. The
+named implementation must preserve the checked result, read order and errors. Lazy control flow, bindings and
 item scopes stay separate. The planner can optimize their children.
 
 `Compiler.Estimate` accepts `plan.Candidate[expr.Expr]` and returns `plan.Cost`.
@@ -311,6 +355,24 @@ carry an element type through ascription, as in
 A supplied Map is callable by key and returns an Option, like
 `$lookup($prices, $sku)`. Use `$zipWith($a, $b, "exact", (+))` for
 a callback over aligned Map entries. Only exact alignment is supported.
+
+`$intr` is the registry's immutable Map of concrete functions, keyed by
+`{name: String, signature: Type}`. `$require($intr, key)` selects a present
+entry and checks a literal signature key against the registry. Its resulting
+type is the selected function descriptor. Ordinary `$intr(key)` and
+`$lookup($intr, key)` return an Option of that function type.
+
+```jel
+$intr("jel.Add.native.v1")(1, 2)
+($intr("jel.Add.native.v1") : Function<(Int, Int), Int>)(1, 2)
+```
+
+The first form infers the key from static argument types; the second supplies
+the complete signature explicitly. An ambiguous choice is an error. Checking
+expands these forms into ordinary calls and strict Map lookup with a literal
+signature key. `Program.Root()` exposes the expanded tree for JSON encoding
+and recompilation. Generated `@builtin` references preserve binding even if
+local variables shadow `intr` or `require`. The source tree remains untouched.
 
 `$typeOf` returns a runtime descriptor. `$signature` requires a selected
 signature when a family is overloaded. `$describe` reports overloads,

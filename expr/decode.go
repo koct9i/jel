@@ -174,6 +174,42 @@ func operands(v any, pos string, min, max int) ([]any, error) {
 
 func decodeOp(op string, payload any, pos string) (Expr, error) {
 	switch op {
+	case "@guard":
+		obj, ok := payload.(map[string]any)
+		_, thenPresent := obj["then"]
+		_, elsePresent := obj["else"]
+		if !ok || len(obj) != 3 || !thenPresent || !elsePresent {
+			return nil, syntax(pos, "expected guard checks, then and else")
+		}
+		checks, ok := obj["checks"].([]any)
+		if !ok {
+			return nil, syntax(pos, "expected guard reference array")
+		}
+		n := at(pos, &Guard{Checks: make([]*Ref, len(checks))})
+		for i, raw := range checks {
+			e, err := decodeExpr(raw, pointer(pointer(pos, "checks"), strconv.Itoa(i)), false)
+			if err != nil {
+				return nil, err
+			}
+			ref, ok := e.(*Ref)
+			if !ok {
+				return nil, syntax(pos, "guard checks must be references")
+			}
+			n.Checks[i] = ref
+		}
+		var err error
+		n.Then, err = decodeExpr(obj["then"], pointer(pos, "then"), false)
+		if err != nil {
+			return nil, err
+		}
+		n.Else, err = decodeExpr(obj["else"], pointer(pos, "else"), false)
+		return n, err
+	case "@builtin":
+		name, ok := payload.(string)
+		if !ok || !ValidIdentifier(name) {
+			return nil, syntax(pos, "invalid builtin name")
+		}
+		return at(pos, &Ref{Name: name, Builtin: true}), nil
 	case "$":
 		if payload == nil {
 			return at(pos, &Ref{}), nil
@@ -223,12 +259,19 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, syntax(pos, "expected function params array and body")
 		}
 		out := at(pos, &Function{Params: make([]Parameter, len(params))})
+		contexts := 0
 		for i, param := range params {
 			p, err := decodeParameter(param, pointer(pointer(pos, "params"), strconv.Itoa(i)))
 			if err != nil {
 				return nil, err
 			}
 			out.Params[i] = p
+			if p.Context {
+				contexts++
+			}
+		}
+		if contexts > 1 {
+			return nil, syntax(pos, "a function has at most one context parameter")
 		}
 		var err error
 		out.Body, err = decodeExpr(body, pointer(pos, "body"), false)
@@ -252,6 +295,9 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			decl, err := decodeParameter(pair[0], pointer(pointer(loc, ":="), "0"))
 			if err != nil {
 				return nil, err
+			}
+			if decl.Context {
+				return nil, syntax(loc, "a block binding cannot bind the context")
 			}
 			value, err := decodeExpr(pair[1], pointer(pointer(loc, ":="), "1"), false)
 			if err != nil {
@@ -388,16 +434,37 @@ func decodeParameter(v any, pos string) (Parameter, error) {
 		return Parameter{Name: name}, nil
 	}
 	obj, ok := v.(map[string]any)
-	if !ok || len(obj) != 2 {
+	if !ok || len(obj) < 2 || len(obj) > 3 {
 		return Parameter{}, syntax(pos, "expected name or typed declaration")
 	}
 	name, ok := obj["name"].(string)
-	v, found := obj["type"]
-	if !ok || !ValidIdentifier(name) || !found {
+	if !ok || !ValidIdentifier(name) {
 		return Parameter{}, syntax(pos, "expected declaration name and type")
 	}
-	t, err := decodeType(v, pointer(pos, "type"))
-	return Parameter{Name: name, Type: t}, err
+	p := Parameter{Name: name}
+	for key, value := range obj {
+		switch key {
+		case "name":
+		case "type":
+			t, err := decodeType(value, pointer(pos, "type"))
+			if err != nil {
+				return Parameter{}, err
+			}
+			p.Type = t
+		case "context":
+			context, ok := value.(bool)
+			if !ok || !context {
+				return Parameter{}, syntax(pos, "context must be true")
+			}
+			p.Context = true
+		default:
+			return Parameter{}, syntax(pos, "unknown declaration property %q", key)
+		}
+	}
+	if p.Type == nil && !p.Context {
+		return Parameter{}, syntax(pos, "expected declaration type or context")
+	}
+	return p, nil
 }
 
 func decodeType(v any, pos string) (TypeExpr, error) {

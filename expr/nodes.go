@@ -48,6 +48,8 @@ type MapExpr struct {
 type Ref struct {
 	Info
 	Name string
+	// Builtin bypasses lexical shadowing for compiler-generated references.
+	Builtin bool
 }
 
 type Unary struct {
@@ -87,8 +89,17 @@ type Projection struct {
 
 // Parameter is also the declaration syntax used by a block binding.
 type Parameter struct {
-	Name string
-	Type TypeExpr // nil means unannotated
+	Name    string
+	Type    TypeExpr // nil means unannotated
+	Context bool     // also bind the current context, $
+}
+
+// Guard checks raw bindings without reading stored scalars, then evaluates
+// exactly one branch. A native capture is an Int or a partial with one Int capture.
+type Guard struct {
+	Info
+	Checks     []*Ref
+	Then, Else Expr
 }
 
 type Function struct {

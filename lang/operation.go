@@ -33,6 +33,7 @@ const (
 	OpMapEach   = "map"
 	OpReduce    = "reduce"
 	OpLookup    = "lookup"
+	OpRequire   = "require"
 	OpZipWith   = "zipWith"
 	OpTypeOf    = "typeOf"
 	OpDescribe  = "describe"
@@ -85,6 +86,7 @@ var definitions = []Operation{
 	{ID: OpMapEach, Name: "MapEach", Source: "map", Arity: 2, Callable: true, Builtin: true},
 	{ID: OpReduce, Name: "Reduce", Source: "reduce", Arity: 2, Callable: true, Builtin: true},
 	{ID: OpLookup, Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true},
+	{ID: OpRequire, Name: "Require", Source: "require", Arity: 2, Callable: true, Builtin: true},
 	{ID: OpZipWith, Name: "ZipWith", Source: "zipWith", Arity: 4, Callable: true, Builtin: true},
 	{ID: OpTypeOf, Name: "TypeOf", Source: "typeOf", Arity: 1, Callable: true, Builtin: true},
 	{ID: OpDescribe, Name: "Describe", Source: "describe", Arity: 1, Callable: true, Builtin: true},

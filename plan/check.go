@@ -28,6 +28,26 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		return types.BoolType, nil
 	case *expr.Null:
 		return types.NullType, nil
+	case *expr.Unit:
+		return types.UnitType, nil
+	case *expr.Guard:
+		for _, ref := range n.Checks {
+			if _, err := c.check(ref); err != nil {
+				return types.InvalidType, err
+			}
+		}
+		yes, err := c.check(n.Then)
+		if err != nil {
+			return types.InvalidType, err
+		}
+		no, err := c.check(n.Else)
+		if err != nil {
+			return types.InvalidType, err
+		}
+		if !yes.Equal(no) {
+			return types.InvalidType, fmt.Errorf("guard branches have different types %s and %s", yes, no)
+		}
+		return yes, nil
 	case *expr.OperatorRef:
 		return lang.OperatorType(n.Op), nil
 	case expr.TypeExpr:
@@ -111,7 +131,9 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
-		return c.bindExecutor(n, impl, lang.OpField, "field", t), nil
+		result := c.bindExecutor(n, impl, lang.OpField, "field", t)
+		c.state(n).code.Parameters = []any{n.Name}
+		return result, nil
 	case *expr.Filter:
 		return c.checkBody(n, "[]", "filter", n.Base, n.Predicate)
 	case *expr.Projection:
@@ -126,7 +148,8 @@ func (c *compilation) bindExecutor(e expr.Expr, impl lang.Executor, op, form str
 	if _, many := lang.ItemType(args[0]); many {
 		metrics.Allocations, metrics.Traversals = 1, 1
 	}
-	c.setCode(e, &lang.Code{Op: op, Form: form, Callable: lang.OperatorType(op), Args: args,
+	c.setCode(e, &lang.Code{Op: op, Form: form, Callable: types.UnitType, Args: args,
+		Kernel:   lang.Kernel{Name: "jel.code." + form + ".v1", Factory: true},
 		Overload: lang.Overload{Result: impl.Type()}, Metrics: metrics,
 		Call: func(run *lang.Run, _ any, args []any) (any, error) { return impl.EvalRun(run, args...) },
 	})
@@ -196,6 +219,7 @@ func (c *compilation) checkBlock(n *expr.Block) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %s: %w", n.Origin(), sym.name, err)
 		}
+		sym.intrinsicMap = c.intrinsicMap(b.Value)
 	}
 	t, err := c.check(n.Result)
 	if err != nil {

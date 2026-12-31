@@ -1,7 +1,6 @@
 package plan_test
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -78,8 +77,8 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 	if plans != 1 {
 		t.Fatalf("planned %d times", plans)
 	}
-	wire, err := json.Marshal(p)
-	if err != nil || !expr.Equal(tree, decode(t, string(wire))) {
+	wire := p.SourceJSON()
+	if !expr.Equal(tree, decode(t, string(wire))) {
 		t.Fatal(string(wire), err)
 	}
 }

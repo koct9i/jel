@@ -27,6 +27,7 @@ type (
 	Bindings      = lang.Bindings
 	Provider      = lang.Provider
 	CallProvider  = lang.CallProvider
+	Intrinsic     = lang.Intrinsic
 )
 
 const (
@@ -44,6 +45,7 @@ const (
 	OpMapEach   = lang.OpMapEach
 	OpReduce    = lang.OpReduce
 	OpLookup    = lang.OpLookup
+	OpRequire   = lang.OpRequire
 	OpZipWith   = lang.OpZipWith
 	OpTypeOf    = lang.OpTypeOf
 	OpDescribe  = lang.OpDescribe
@@ -73,15 +75,6 @@ func BinaryE[A, B, R any](a types.Native[A], b types.Native[B], r types.Native[R
 // Binary adapts an infallible native function.
 func Binary[A, B, R any](a types.Native[A], b types.Native[B], r types.Native[R], fn func(A, B) R) Overload {
 	return BinaryE(a, b, r, func(x A, y B) (R, error) { return fn(x, y), nil })
-}
-
-// Combine concatenates declarations without sharing their backing slices.
-func Combine(groups ...[]Overload) []Overload {
-	var out []Overload
-	for _, group := range groups {
-		out = append(out, group...)
-	}
-	return out
 }
 
 // Arithmetic expands the four ordered Int and Float pairs. Only mixed

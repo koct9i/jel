@@ -19,7 +19,7 @@ func check(schema types.Type) error {
 	if err := schema.Check(); err != nil {
 		return err
 	}
-	if !types.IsScalar(schema) {
+	if !schema.Scalar() {
 		return fmt.Errorf("expected scalar schema, got %s", schema)
 	}
 	return nil

@@ -98,7 +98,7 @@ e, err := reg.Lookup(exec.OpAdd, label.Type(), types.StringType)
 `Binary` and `BinaryE` tie the Go function signature to typed handles.
 `Arithmetic` expands four ordered Int and Float signatures. `Scale`
 expands two operand orders for distinct types with symmetric semantics.
-Use `ArithmeticE` or `ScaleE` for functions that can fail. `Combine`
+Use `ArithmeticE` or `ScaleE` for functions that can fail. `slices.Concat`
 concatenates overload lists. Hosts can also supply `Rule` functions to
 derive a result schema from both operand types during checking.
 
@@ -187,3 +187,56 @@ different occurrences of the same signature.
 `Registry.NewChecker` returns their combined session interface for a compiler.
 Fusion provenance is held privately by that session. Inspection copies expose
 the checked operation and its laws while session facts remain in the engine.
+
+## Intrinsics
+
+`Registry.Intrinsics()` returns an immutable Map of concrete callable entries,
+keyed by `{name: String, signature: Type}`. Every native binary overload is
+included. `NativeIntrinsicName(op)` returns its implementation name, such as
+`jel.Add.native.v1`; the function descriptor distinguishes overloads. The
+Map's value schema is `Any`, and each entry carries its exact function type.
+
+`registry.WithIntrinsics(entries...)` returns an independent registry extended
+with `exec.Intrinsic{Name: ..., Function: ...}` entries. It rejects empty names,
+invalid function signatures, missing implementations and duplicate complete
+keys. A parameterized operation can be bound first and registered through
+`code.View(target, signature)`. Registry construction never evaluates a kernel.
+
+Jel exposes this Map as `$intr`. `$require($intr, key)` performs strict lookup;
+`$intr(key)` and `$lookup($intr, key)` retain optional lookup. The checker
+refines literal signature keys to exact callable types. Source
+`$intr("jel.Add.native.v1")(1, 2)` selects the Int overload and expands into a
+full lookup-and-call expression. A signature ascription resolves otherwise
+ambiguous result overloads. Argument values are evaluated only when the
+selected function is called.
+
+`Registry.BindIntrinsic(name, signature)` binds concrete constructor entries for
+parameterized families. `Checker` implements the same `lang.IntrinsicResolver`
+contract and reuses its resolution session. Binding chooses the requested name
+and full signature; it performs no cost ranking. Constructors rebuild code with
+the child implementations supplied in the expression.
+
+| Constructor | Arguments before invocation |
+| --- | --- |
+| `jel.code.operator.v1` | Native function and implementation form |
+| `jel.code.array.left.v1`, `jel.code.map.zipExact.v1` | Selected element kernel |
+| `jel.code.partial.v1` | Selected target kernel |
+| `jel.code.MapEach.v1`, `jel.code.ScaleArray.v1` | Selected callback kernel |
+| `jel.code.Reduce.v1`, `jel.code.SumInt.v1` | Selected reduction kernel |
+| `jel.code.ScaleShift.v1`, `jel.code.array.compare.v1` | Outer kernel, inner kernel and inner origin |
+| `jel.code.field.v1` | Field label |
+| `jel.bind.v1` | Unbound kernel and callable value |
+| `jel.at.v1` | Source origin and kernel function |
+| `jel.code.checked.v1` | Kernel whose result must satisfy the output descriptor |
+
+Other resolved forms follow `jel.code.<Form>.v1`. Every concrete signature is
+an independent Map key. `Code.Kernel` and `Code.Parameters` describe the binding
+recipe; `Children` or `Child` retain its ordered child contracts. The compiler
+serializes this recipe as ordinary lookup and call expressions. A custom
+`CallRule` may assign its own kernel identity. Custom planner rewrites return a
+`lang.Kernel` and register that implementation with `WithIntrinsics`.
+
+Set `Intrinsic.Factory: true` for a pure constructor that returns a Function.
+It may inspect child code and immutable specialization data, but must not invoke
+children or read runtime inputs. Preparation can evaluate such constructors
+once. Ordinary kernels execute only during evaluation.

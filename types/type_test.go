@@ -29,6 +29,12 @@ func TestResolver(t *testing.T) {
 			t.Fatalf("%q lost declaration identity: %v, %v", name, got, err)
 		}
 	}
+	if name, found := r.NameOf(host); !found || name != "Alias" {
+		t.Fatal("did not choose a deterministic declaration reference", name, found)
+	}
+	if name, found := r.NameOf(types.Nominal("infra.Host", types.StringType)); found {
+		t.Fatal("matched a different nominal declaration", name)
+	}
 	if host.Representation() != types.StringType || host.Equal(types.StringType) ||
 		host.Equal(types.Nominal("infra.Host", types.StringType)) {
 		t.Fatal("nominal identity must follow the declaration")
@@ -278,8 +284,8 @@ func TestNilDescriptorsPanic(t *testing.T) {
 		name string
 		call func(types.Type)
 	}{
-		{"Valid", func(x types.Type) { types.Valid(x) }},
-		{"Check", func(x types.Type) { types.Check(x) }},
+		{"Valid", func(x types.Type) { x.Valid() }},
+		{"Check", func(x types.Type) { x.Check() }},
 		{"Equal", func(x types.Type) { types.IntType.Equal(x) }},
 		{"AssignableTo", func(x types.Type) { types.NeverType.AssignableTo(x) }},
 		{"Array", func(x types.Type) { types.ArrayOf(x) }},
@@ -313,7 +319,7 @@ func TestDescriptorValidity(t *testing.T) {
 		types.MapOf(types.StringType, types.OptionOf(types.IntType)),
 		types.UnionOf(types.IntType, types.StringType),
 	} {
-		if !valid.Valid() || !types.Valid(valid) || valid.Check() != nil {
+		if !valid.Valid() || valid.Check() != nil {
 			t.Errorf("expected valid type %v", valid)
 		}
 	}
@@ -329,7 +335,7 @@ func TestDescriptorValidity(t *testing.T) {
 		types.UnionOf(types.AnyType, types.InvalidType),
 		types.IntersectionOf(types.UnresolvedType, types.NeverType),
 	} {
-		if bad.Valid() || types.Valid(bad) || bad.Check() == nil {
+		if bad.Valid() || bad.Check() == nil {
 			t.Errorf("accepted invalid descriptor %T", bad)
 		}
 		if bad.AssignableTo(bad) || bad.AssignableTo(types.AnyType) || types.NeverType.AssignableTo(bad) {
@@ -359,10 +365,14 @@ func TestMissingTypeProperties(t *testing.T) {
 		types.BoolType.Representation(),
 		new(types.ArrayType).Element(), new(types.MapType).Value(),
 		new(types.FunctionType).Result(), new(types.NominalType).Representation(),
+		new(types.PartialType).Target(),
 	} {
 		if prop != types.InvalidType || prop.Valid() {
 			t.Fatalf("expected explicit invalid type, got %v", prop)
 		}
+	}
+	if slots := new(types.PartialType).Slots(); len(slots) != 0 {
+		t.Fatalf("expected no partial slots, got %v", slots)
 	}
 	var r types.Resolver
 	for _, placeholder := range []types.Type{types.UnresolvedType, types.InvalidType} {

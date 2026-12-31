@@ -28,7 +28,7 @@ type Match[E Expression] struct {
 }
 
 // Rule supplies an equivalent implementation for a typed fragment.
-// When can decline a match. Build runs only during emission. The rule must
+// When can decline a match. Kernel runs only during emission. The rule must
 // preserve evaluation order, values, errors and the checked result type.
 type Rule[E Expression] struct {
 	Name    string
@@ -37,7 +37,7 @@ type Rule[E Expression] struct {
 	// ElementOps estimates operations per visited element, defaulting to one.
 	ElementOps uint64
 	When       func(Match[E]) bool
-	Build      func(Match[E]) (lang.CallFunc, error)
+	Kernel     func(Match[E]) (lang.Kernel, error)
 	// Emit optionally constructs a custom replacement using the planned inputs.
 	Emit func(Match[E], *lang.Code, []E) E
 }

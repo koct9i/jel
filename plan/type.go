@@ -88,6 +88,16 @@ func ResolveType(input expr.TypeExpr, resolver types.Resolver) (expr.TypeExpr, e
 		bound := make([]expr.TypeExpr, len(args))
 		params := make([]types.Type, len(args))
 		for i, arg := range args {
+			if name == "Partial" && i > 0 {
+				if blank, ok := arg.(*expr.TypeName); ok && blank.Name == "_" {
+					node := typeAt(arg.Origin(), &expr.TypeName{Name: "_"})
+					node.SetOriginal(arg)
+					node.SetResolved(types.BlankType)
+					bound[i] = node
+					params[i] = types.BlankType
+					continue
+				}
+			}
 			a, err := bind(arg)
 			if err != nil {
 				return nil, fmt.Errorf("%s argument %d: %w", name, i+1, err)

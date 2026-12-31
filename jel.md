@@ -250,6 +250,15 @@ A key type MUST support stable equivalence (`Key` capability in this draft). Equ
 
 Typical key types include strings, integers, nominal identifiers, timestamps, immutable tuples, and immutable Records whose fields are themselves keyable. Record key equality is independent of field declaration order. Nominal identities and dimension compatibility are respected.
 
+Type descriptor values are also keyable. Their key equality is type equality:
+structural descriptors compare structurally, union and intersection member
+order is insignificant, and nominal descriptors preserve declaration identity.
+The descriptor `Array<Float>` is a valid Type key regardless of whether Array
+or Float values are admissible keys. A compound key such as
+`{name: String, signature: Type}` can identify an intrinsic implementation and
+its complete argument/result signature. Internal indexes need not be portable;
+serialized type expressions resolve nominal references in their environment.
+
 Approximate equality, distance tolerances and collation that conflates distinct coordinates MUST NOT silently determine key identity. They may be used for explicit matching, normalization or sorting.
 
 Floating-point key behavior requires a deliberate policy. A conservative initial rule is to support finite, canonicalized floating coordinates through a keyable refinement (normalizing signed zero, excluding NaN and infinities) rather than allow arbitrary `Float` values as keys. The exact numerical contract is open.
@@ -1757,7 +1766,42 @@ Preserve the distinction between an operator reference, a direct infix expressio
 
 The parser accepts an operator token such as `+` as the payload of `@operator` when Jel allows it as a value. The resolver maps it to the operation ID. The type form uses the identity name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `@literal` remains data.
 
-Public AST serialization omits selected code, runtime captures and executable host functions. The implementation preserves source locations and resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
+AST serialization records expression structure, including explicit intrinsic applications in compiled expressions. Runtime code annotations, captures and host function bodies are not encoded. The implementation resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
+
+Intrinsic implementations are named through the builtin Map `$intr`. Its keys
+are `{name: String, signature: Type}`, including both argument and result types.
+An application uses an ordinary strict Map lookup followed by a function call:
+
+```json
+{"()":[
+  {"$require":[
+    {"$":"intr"},
+    {"name":"jel.Add.native.v1","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}
+  ]},
+  1, 2
+]}
+```
+
+`$require(m, key)` returns a present value or reports a missing-key error;
+ordinary Map application and `$lookup` continue to return Options. Literal
+intrinsic signature keys determine the selected function's static type.
+`$intr("jel.Add.native.v1")(1, 2)` is convenience syntax that uses static call
+argument types to complete the key. A function ascription can supply an exact
+signature when the result type is needed to disambiguate an overload.
+Checked output records the complete key and never evaluates arguments to
+select an entry.
+
+`{"@builtin":"name"}` explicitly references a predefined binding, bypassing
+local declarations. Compilers use this form for generated `$intr` and
+`$require` references. Source `$name` references continue to resolve lexically.
+
+Optimization emits calls to selected named kernels. Parameterized kernels use
+named, pure constructors receiving child kernel functions and immutable
+parameters. Their output is an ordinary function value. A complete name and
+signature key identifies each concrete entry. Reconstructing an executable
+expression requires the same intrinsic contracts and type environment.
+Kernel selection and runtime inputs remain separate; loading never needs
+serialized Go functions or live captures.
 
 ### 17.5 Records, Maps and literal data
 
@@ -1811,6 +1855,12 @@ function($x: Int, $factor) { $x * $factor }
 }
 ```
 
+A parameter declaration may additionally include `"context": true`. It binds
+both its name and the current context `$` inside the function. A function can
+have at most one contextual parameter. This JSON-only form represents lowered
+filter and projection bodies. Executable output retains inferred parameter
+types so it can be checked independently of the source call context.
+
 A block contains zero or more bindings followed by one result expression. Each `:=` pair contains a name or typed declaration in the same form as a parameter, followed by its initializer. The new name is visible to subsequent bindings and the result.
 
 ```jel
@@ -1831,7 +1881,16 @@ A block contains zero or more bindings followed by one result expression. Each `
 }
 ```
 
-A binding is valid only in a binding position. Parentheses used solely for grouping disappear into the tree structure.
+A binding is valid only in a binding position and cannot declare a contextual
+parameter. Parentheses used solely for grouping disappear into the tree structure.
+
+An executable guard has the form
+`{"@guard":{"checks":[refs...],"then":expr,"else":expr}}`. Every check is a
+reference to a raw binding. The fast branch runs when every binding is a native
+Int or a partial with one native Int capture; otherwise the fallback runs.
+Checks never fetch stored scalar values. Exactly one branch is evaluated.
+Both branches are explicit expressions and participate in traversal and loading.
+This JSON-only form preserves the fallback required by capture-sensitive fusion.
 
 ### 17.7 Type expressions
 
@@ -1845,6 +1904,7 @@ Type positions have their own grammar. A bare string names a type in that gramma
 | `Map<String, Int>` | `{"Map":["String","Int"]}` |
 | `{host: Hostname, time: Timestamp}` | `{"@record":{"host":"Hostname","time":"Timestamp"}}` |
 | `Function<Int, Bool>` | `{"->":["Int","Bool"]}` |
+| `Partial<Operator<Add>, _, Int>` | `{"Partial":[{"Operator":"Add"},"_","Int"]}` |
 | `A \| B` | `{"\|":["A","B"]}` |
 | `A & B` | `{"&":["A","B"]}` |
 
@@ -1870,6 +1930,9 @@ Use **a type as a value** when an expression needs a type descriptor.
 ```json
 {"@type": {"Map": ["String", "Int"]}}
 ```
+
+`_` is a type placeholder only inside a `Partial` slot. Partial types retain
+the target type followed by ordered argument slots.
 
 The AST stores names such as `Hostname`. The resolver establishes their identities. A reflective descriptor may additionally expose capabilities, dimensions and guarantees.
 
@@ -1935,7 +1998,11 @@ These laws use structural equality. They ignore JSON object member order, source
 - **Source coverage.** Define text spellings for arbitrary quoted field names and any JSON forms that lack a source equivalent.
 - **Versioning.** Decide how callers declare the AST version when exchanging expressions across processes. A versioned outer document could keep individual expression trees compact.
 
-The format describes source expressions. Encoding live closures, host resources and evaluated values with full runtime type information is a separate interchange problem.
+The format describes source, checked and lowered executable expressions using
+the same node vocabulary. Compiled JSON contains selected intrinsic references
+and constructor applications. Original source can be retained separately.
+Encoding live closures, host resources and evaluated values with full runtime
+type information is a separate interchange problem.
 
 ## 18. Scope and open design decisions
 

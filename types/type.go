@@ -51,6 +51,9 @@ type Type interface {
 	Valid() bool
 	Check() error
 	Validate(any) error
+	// Scalar reports whether this is a primitive value type or a nominal type
+	// with a scalar representation.
+	Scalar() bool
 	Keyable() bool
 	Equal(Type) bool
 	AssignableTo(Type) bool
@@ -103,6 +106,7 @@ func (d *descriptor[D]) Value() Type             { return InvalidType }
 func (d *descriptor[D]) Representation() Type    { return InvalidType }
 func (d *descriptor[D]) Field(string) Type       { return InvalidType }
 func (d *descriptor[D]) Fields() map[string]Type { return nil }
+func (d *descriptor[D]) Scalar() bool            { return false }
 func (d *descriptor[D]) Keyable() bool           { return false }
 func (d *descriptor[D]) check(int) error         { return nil }
 func (d *descriptor[D]) Check() error {
@@ -153,12 +157,6 @@ var (
 
 func (*Unresolved) check(int) error { return fmt.Errorf("unresolved type") }
 func (*Invalid) check(int) error    { return fmt.Errorf("invalid type") }
-
-// Valid reports whether t is a usable Jel type.
-func Valid(t Type) bool { return t.Valid() }
-
-// Check returns the schema diagnostic for t.
-func Check(t Type) error { return t.Check() }
 
 // requireType checks the caller contract without validating the schema.
 // Accessing the embedded descriptor panics for both nil interfaces and

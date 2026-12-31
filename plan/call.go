@@ -21,6 +21,9 @@ func (c *compilation) functionNeedsInputs(n *expr.Function) bool {
 // selected signature or a higher-order callback constraint. Partial
 // application passes those hints through its blanks.
 func (c *compilation) needsInputs(e expr.Expr) bool {
+	if _, _, ok := c.intrinsicSelector(e); ok && c.state(e).expanded == nil {
+		return true
+	}
 	switch n := e.(type) {
 	case *expr.Function:
 		return c.functionNeedsInputs(n)
@@ -36,7 +39,14 @@ func (c *compilation) needsInputs(e expr.Expr) bool {
 	return false
 }
 
-func (c *compilation) withInputs(e expr.Expr, inputs []types.Type) (types.Type, error) {
+func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...types.Type) (types.Type, error) {
+	if call, _, ok := c.intrinsicSelector(e); ok && c.state(e).expanded == nil {
+		var want types.Type
+		if len(result) > 0 {
+			want = result[0]
+		}
+		return c.selectIntrinsic(call, inputs, want, true)
+	}
 	if !c.needsInputs(e) {
 		return c.check(e)
 	}
@@ -46,7 +56,7 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type) (types.Type, 
 	case *expr.Function:
 		t, err = c.checkFunction(n, inputs)
 	case *expr.Ref:
-		t, err = c.withInputs(c.state(n).sym.pending, inputs)
+		t, err = c.withInputs(c.state(n).sym.pending, inputs, result...)
 		c.state(n).sym.typ = t
 		c.state(n).sym.pending = nil
 	case *expr.Call:
@@ -65,7 +75,11 @@ func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Code, error) 
 	if function {
 		inputs = sig.Parameters()
 	}
-	actual, err := c.withInputs(e, inputs)
+	var expected []types.Type
+	if function {
+		expected = []types.Type{sig.Result()}
+	}
+	actual, err := c.withInputs(e, inputs, expected...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +96,12 @@ func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Code, error) 
 }
 
 func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, error) {
+	if expanded := c.state(n).expanded; expanded != nil {
+		return expanded.Type(), nil
+	}
+	if _, _, ok := c.intrinsicSelector(n); ok {
+		return c.selectIntrinsic(n, inputs, nil, inputs != nil)
+	}
 	target := types.Type(types.UnresolvedType)
 	var err error
 	if !c.needsInputs(n.Callee) {
@@ -144,6 +164,10 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 		return p, nil
 	}
 	c.state(n).code, err = c.checker.Resolve(target, args...)
+	if err != nil {
+		return types.InvalidType, err
+	}
+	c.state(n).code, err = c.refineIntrinsicLookup(n, target, c.state(n).code)
 	if err != nil {
 		return types.InvalidType, err
 	}

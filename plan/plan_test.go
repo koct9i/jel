@@ -28,10 +28,15 @@ func (e *expression) Type() types.Type      { return e.typ }
 func (e *expression) Metrics() lang.Metrics { return e.metrics }
 func (e *expression) Code() *lang.Code      { return e.node.Code.Clone() }
 
-type tree struct{}
+type tree struct{ kernels map[string]exec.CallFunc }
 
 func (tree) Describe(e *expression) plan.Node[*expression] { return e.node }
-func (tree) Rebuild(e *expression, children []*expression, k *exec.Code, m exec.Metrics) *expression {
+func (t tree) Rebuild(e *expression, children []*expression, k *exec.Code, m exec.Metrics) *expression {
+	if k != nil && k.Call == nil && k.Overload.Eval == nil && t.kernels[k.Kernel.Name] != nil {
+		copy := *k
+		copy.Call = t.kernels[k.Kernel.Name]
+		k = &copy
+	}
 	out := *e
 	out.node.Children, out.node.Code = slices.Clone(children), k
 	if e.node.Application != nil {
@@ -42,8 +47,8 @@ func (tree) Rebuild(e *expression, children []*expression, k *exec.Code, m exec.
 	out.source, out.metrics = e, m
 	return &out
 }
-func (tree) Replace(m plan.Match[*expression], k *exec.Code, children []*expression) *expression {
-	return tree{}.Rebuild(m.Covered[0], children, k, exec.Metrics{})
+func (t tree) Replace(m plan.Match[*expression], k *exec.Code, children []*expression) *expression {
+	return t.Rebuild(m.Covered[0], children, k, exec.Metrics{})
 }
 func (tree) Simplify(e *expression, children []*expression) *expression {
 	if e.node.Code == nil && len(children) == 1 && e.node.Reference == nil {
@@ -90,23 +95,26 @@ func TestOverlappingRulesAndIndependentAdapter(t *testing.T) {
 	emitted := 0
 	times := plan.Pattern{Op: "*", Args: []plan.Pattern{{}, {}}}
 	fused := plan.Rule[*expression]{Name: "multiply-add", Pattern: plan.Pattern{Op: "+", Args: []plan.Pattern{times, {}}},
-		Build: func(m plan.Match[*expression]) (exec.CallFunc, error) {
+		Kernel: func(m plan.Match[*expression]) (lang.Kernel, error) {
 			emitted++
-			mul, add := m.Covered[1].node.Code, m.Covered[0].node.Code
-			return func(run *exec.Run, _ any, args []any) (any, error) {
-				x, err := mul.Eval(run, args[0], args[1])
-				if err != nil {
-					return nil, err
-				}
-				return add.Eval(run, x, args[2])
-			}, nil
+			return lang.Kernel{Name: "test.muladd"}, nil
 		},
 	}
 	losing := fused
 	losing.Name = "expensive"
 	losing.Metrics.Work = 100
-	losing.Build = func(plan.Match[*expression]) (exec.CallFunc, error) { t.Fatal("built a losing rule"); return nil, nil }
-	planner := plan.Planner[*expression]{Tree: tree{}, CodeSource: checker, Rules: []plan.Rule[*expression]{losing, fused}}
+	losing.Kernel = func(plan.Match[*expression]) (lang.Kernel, error) {
+		t.Fatal("bound a losing rule")
+		return lang.Kernel{}, nil
+	}
+	adapter := tree{kernels: map[string]exec.CallFunc{"test.muladd": func(run *exec.Run, _ any, args []any) (any, error) {
+		v, err := product.node.Code.Eval(run, args[0], args[1])
+		if err != nil {
+			return nil, err
+		}
+		return root.node.Code.Eval(run, v, args[2])
+	}}}
+	planner := plan.Planner[*expression]{Tree: adapter, CodeSource: checker, Rules: []plan.Rule[*expression]{losing, fused}}
 	out, cost, err := planner.Rewrite(root)
 	if err != nil {
 		t.Fatal(err)
@@ -159,18 +167,19 @@ func TestSelectedBuilderErrorsAndCustomEmission(t *testing.T) {
 	checker := exec.Registry{}.Checker()
 	root := binary(t, checker, "+", leaf(1), leaf(2))
 	failure := errors.New("cannot prepare")
-	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: "+"}, Build: func(plan.Match[*expression]) (exec.CallFunc, error) { return nil, failure }}
-	planner := plan.Planner[*expression]{Tree: tree{}, CodeSource: checker, Rules: []plan.Rule[*expression]{rule}}
+	rule := plan.Rule[*expression]{Name: "custom", Pattern: plan.Pattern{Op: "+"}, Kernel: func(plan.Match[*expression]) (lang.Kernel, error) { return lang.Kernel{}, failure }}
+	adapter := tree{kernels: map[string]exec.CallFunc{"test.three": func(*exec.Run, any, []any) (any, error) { return int64(3), nil }}}
+	planner := plan.Planner[*expression]{Tree: adapter, CodeSource: checker, Rules: []plan.Rule[*expression]{rule}}
 	if _, _, err := planner.Rewrite(root); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
 	emitted := 0
-	planner.Rules[0].Build = func(plan.Match[*expression]) (exec.CallFunc, error) {
-		return func(*exec.Run, any, []any) (any, error) { return int64(3), nil }, nil
+	planner.Rules[0].Kernel = func(plan.Match[*expression]) (lang.Kernel, error) {
+		return lang.Kernel{Name: "test.three"}, nil
 	}
 	planner.Rules[0].Emit = func(m plan.Match[*expression], k *exec.Code, args []*expression) *expression {
 		emitted++
-		return tree{}.Replace(m, k, args)
+		return adapter.Replace(m, k, args)
 	}
 	out, _, err := planner.Rewrite(root)
 	if err != nil || emitted != 1 || evaluate(t, out) != int64(3) {

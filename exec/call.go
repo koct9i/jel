@@ -193,7 +193,18 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, e
 		route, child = composed, child.Child
 	}
 	k := &Code{Op: child.Op, Form: "partial", Child: child, Route: route, Overload: Overload{Result: child.Result}}
-	k.Call = func(run *Run, callee Value, args []Value) (Value, error) {
+	k.Call = partialCall(p, route, child)
+	c.builders[k] = func(children []*Code) (*Code, error) {
+		out := *k
+		out.Child = children[0]
+		out.Call = partialCall(p, route, out.Child)
+		return &out, nil
+	}
+	return k, nil
+}
+
+func partialCall(p *types.PartialType, route []Input, child *Code) CallFunc {
+	return func(run *Run, callee Value, args []Value) (Value, error) {
 		var captures []Value
 		for schema := p; schema != nil; schema, _ = schema.Target().(*types.PartialType) {
 			v, ok := callee.(PartialValue)
@@ -220,7 +231,6 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, e
 		}
 		return child.Invoke(run, callee, values...)
 	}
-	return k, nil
 }
 
 func bindFunction(f *types.FunctionType, args []types.Type) (*Code, error) {

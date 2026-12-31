@@ -43,22 +43,34 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		}
 	case *expr.Ref:
 		sym := s.current
-		if n.Name != "" {
+		if n.Builtin {
+			var err error
+			sym, err = c.builtin(n.Name)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", n.Origin(), err)
+			}
+			if sym == nil {
+				return nil, fmt.Errorf("%s: unknown builtin %q", n.Origin(), n.Name)
+			}
+		} else if n.Name != "" {
 			sym = s.names[n.Name]
 			if sym == nil {
-				if v, ok := lang.Builtin(n.Name); ok {
-					sym = &symbol{name: "$" + n.Name, typ: v.Type(), builtin: true}
+				var err error
+				sym, err = c.builtin(n.Name)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", n.Origin(), err)
 				}
 			}
 		}
 		if sym == nil {
 			return nil, fmt.Errorf("%s: undefined $%s", n.Origin(), n.Name)
 		}
-		out, a.sym = &expr.Ref{Name: n.Name}, sym
+		out, a.sym = &expr.Ref{Name: n.Name, Builtin: n.Builtin}, sym
 	case *expr.Function:
 		s = s.nested()
 		fn := &expr.Function{}
 		seen := make(map[string]bool)
+		contexts := 0
 		for _, param := range n.Params {
 			if seen[param.Name] {
 				return nil, fmt.Errorf("%s: duplicate parameter $%s", n.Origin(), param.Name)
@@ -69,6 +81,13 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 				return nil, err
 			}
 			fn.Params, a.symbols = append(fn.Params, p), append(a.symbols, sym)
+			if p.Context {
+				contexts++
+				s.current = sym
+			}
+		}
+		if contexts > 1 {
+			return nil, fmt.Errorf("%s: multiple context parameters", n.Origin())
 		}
 		body, err := c.resolve(n.Body, s)
 		if err != nil {
@@ -80,6 +99,9 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		block := &expr.Block{}
 		a.views = make([]*lang.Code, len(n.Bindings))
 		for _, b := range n.Bindings {
+			if b.Context {
+				return nil, fmt.Errorf("a block binding cannot bind the context")
+			}
 			x, err := c.resolve(b.Value, s)
 			if err != nil {
 				return nil, err
@@ -125,7 +147,7 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
 		return t, nil
-	case *expr.Integer, *expr.String, *expr.Boolean, *expr.Null, *expr.OperatorRef, *expr.Blank,
+	case *expr.Integer, *expr.String, *expr.Boolean, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
 		*expr.ArrayExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Field, *expr.Call:
 		children := expr.Children(e)
 		for i, child := range children {

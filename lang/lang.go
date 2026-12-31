@@ -44,8 +44,10 @@ type Overload struct {
 type Code struct {
 	Op Op
 	Overload
-	Form    string
-	Metrics Metrics
+	Kernel     Kernel
+	Parameters []Value
+	Form       string
+	Metrics    Metrics
 	// ElementOps is the work per visited element. Zero uses the default of one.
 	ElementOps uint64
 	Child      *Code
@@ -92,6 +94,7 @@ func (k *Code) Clone() *Code {
 	copy.Child = k.Child.Clone()
 	copy.Args = slices.Clone(k.Args)
 	copy.Route = slices.Clone(k.Route)
+	copy.Parameters = slices.Clone(k.Parameters)
 	copy.Children = make([]*Code, len(k.Children))
 	for i, child := range k.Children {
 		copy.Children[i] = child.Clone()
@@ -110,6 +113,11 @@ type FunctionValue struct {
 	Signature *types.FunctionType
 	Apply     CallFunc
 	selected  *Code
+	target    Value
+	full      bool
+	origin    string
+	name      string
+	factory   bool
 }
 
 func (f FunctionValue) Type() types.Type { return f.Signature }
@@ -117,15 +125,105 @@ func (f FunctionValue) Type() types.Type { return f.Signature }
 // Code returns a copy of the selected callable contract when available.
 func (f FunctionValue) Code() *Code { return f.selected.Clone() }
 
+// KernelCode reports code whose callable is the first positional argument.
+// The returned inspection copy retains the exact child implementations.
+func (f FunctionValue) KernelCode() (*Code, bool) { return f.selected.Clone(), f.full }
+
+func (f FunctionValue) Named(name string) FunctionValue        { f.name = name; return f }
+func (f FunctionValue) IntrinsicName() string                  { return f.name }
+func (f FunctionValue) Factory() bool                          { return f.factory }
+func (f FunctionValue) WithFactory(factory bool) FunctionValue { f.factory = factory; return f }
+
 func (FunctionValue) MarshalJSON() ([]byte, error) {
 	return nil, fmt.Errorf("cannot serialize a function")
 }
 
 // View binds a particular callable to a checked function signature.
 func (k *Code) View(target Value, sig *types.FunctionType) FunctionValue {
-	return FunctionValue{Signature: sig, selected: k, Apply: func(r *Run, _ Value, args []Value) (Value, error) {
-		return k.Invoke(r, target, args...)
-	}}
+	return (FunctionValue{Signature: sig, selected: k, target: target}).bind(k)
+}
+
+// FunctionType includes the current callable as an explicit first argument.
+// Non-callable language forms use Unit in that position.
+func (k *Code) FunctionType() *types.FunctionType {
+	return types.Signature(append([]types.Type{k.Callable}, k.Args...), k.Result)
+}
+
+// Function exposes a checked implementation without capturing invocation data.
+func (k *Code) Function() FunctionValue {
+	return (FunctionValue{Signature: k.FunctionType(), selected: k, full: true}).bind(k)
+}
+
+func (f FunctionValue) bind(k *Code) FunctionValue {
+	f.selected = k
+	target, full, origin := f.target, f.full, f.origin
+	f.Apply = func(run *Run, _ Value, args []Value) (Value, error) {
+		callee := target
+		if full {
+			if len(args) == 0 {
+				return nil, fmt.Errorf("kernel requires a callable argument")
+			}
+			callee, args = args[0], args[1:]
+		}
+		value, err := k.Invoke(run, callee, args...)
+		if err != nil && origin != "" {
+			return nil, LocatedError{fmt.Errorf("%s: %w", origin, err)}
+		}
+		return value, err
+	}
+	return f
+}
+
+// At preserves an implementation's source attribution after lowering.
+func (f FunctionValue) At(origin string) FunctionValue {
+	if f.origin != "" {
+		return f
+	}
+	f.origin = origin
+	if f.selected != nil {
+		return f.bind(f.selected)
+	}
+	apply := f.Apply
+	f.Apply = func(run *Run, callee Value, args []Value) (Value, error) {
+		value, err := apply(run, callee, args)
+		if err != nil {
+			return nil, LocatedError{fmt.Errorf("%s: %w", origin, err)}
+		}
+		return value, nil
+	}
+	return f
+}
+
+// LocatedError prevents an enclosing application from replacing an explicitly
+// retained inner operation's source attribution.
+type LocatedError struct{ Err error }
+
+func (e LocatedError) Error() string { return e.Err.Error() }
+func (e LocatedError) Unwrap() error { return e.Err }
+
+// Preparation shares provider bindings across immutable code contracts.
+type Preparation struct {
+	Provider Provider
+	Calls    CallProvider
+	codes    map[*Code]*Code
+}
+
+func (p *Preparation) Function(f FunctionValue) (FunctionValue, error) {
+	if f.selected == nil || p.Provider == nil && p.Calls == nil {
+		return f, nil
+	}
+	if p.codes == nil {
+		p.codes = make(map[*Code]*Code)
+	}
+	if code := p.codes[f.selected]; code != nil {
+		return f.bind(code), nil
+	}
+	code, err := f.selected.Plan(p.Provider, p.Calls)
+	if err != nil {
+		return FunctionValue{}, err
+	}
+	p.codes[f.selected], p.codes[code] = code, code
+	return f.bind(code), nil
 }
 
 type PartialValue struct {
@@ -266,9 +364,8 @@ type Checker interface {
 	CodeSource
 }
 
-// Fusion describes an available equivalent composition. Preparation runs
-// only after the expression planner selects this implementation.
-type Fusion struct{ Build func() CallFunc }
+// Fusion names a constructor for an equivalent connected composition.
+type Fusion struct{ Kernel Kernel }
 
 // Check validates an exact native declaration before registry construction.
 func (o Overload) Check() error {

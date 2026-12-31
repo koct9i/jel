@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // elementType shares the structure of unary constructors while D distinguishes
@@ -195,16 +196,20 @@ type NominalType struct {
 	assignment[*NominalType]
 	name           string
 	representation Type
+	identity       uint64
 }
+
+var nominalIdentity atomic.Uint64
 
 // Nominal creates a new declaration. Aliases must reuse its descriptor.
 func Nominal(name string, representation Type) *NominalType {
-	return construct(&NominalType{name: name, representation: requireType(representation)}, KindNominal)
+	return construct(&NominalType{name: name, representation: requireType(representation), identity: nominalIdentity.Add(1)}, KindNominal)
 }
 func (t *NominalType) String() string { return t.name }
 func (t *NominalType) Equal(other Type) bool {
 	return t.descriptor.Equal(other) && t.self == other.(*NominalType).self
 }
+func (t *NominalType) Scalar() bool  { return t.Representation().Scalar() }
 func (t *NominalType) Keyable() bool { return t.Representation().Keyable() }
 func (t *NominalType) Representation() Type {
 	if t.kind == "" {
