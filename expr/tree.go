@@ -58,7 +58,7 @@ func Children(e Expr) []Expr {
 		return []Expr{n.Left, n.Right}
 	case *Logical:
 		return []Expr{n.Left, n.Right}
-	case *ArrayExpr:
+	case *ListExpr:
 		return append([]Expr(nil), n.Items...)
 	case *TupleExpr:
 		return slices.Clone(n.Items)
@@ -76,18 +76,13 @@ func Children(e Expr) []Expr {
 		return out
 	case *Call:
 		return append([]Expr{n.Callee}, n.Args...)
-	case *IntrinsicCall:
-		if n.Result != nil {
-			return append([]Expr{n.Result}, n.Args...)
-		}
-		return slices.Clone(n.Args)
 	case *Pipeline:
 		out := []Expr{n.Input}
 		for _, call := range n.Stages {
 			out = append(out, call)
 		}
 		return out
-	case *Function:
+	case *Func:
 		return []Expr{n.Body}
 	case *Block:
 		out := make([]Expr, 0, len(n.Bindings)+1)
@@ -170,16 +165,16 @@ func Rebuild(e Expr, children []Expr) Expr {
 		}
 		v.Then, v.Else = children[len(n.Checks)], children[len(n.Checks)+1]
 		return &v
-	case *Integer:
+	case *Int:
 		v := *n
 		return &v
 	case *Number:
 		v := *n
 		return &v
-	case *String:
+	case *Str:
 		v := *n
 		return &v
-	case *Boolean:
+	case *Bool:
 		v := *n
 		return &v
 	case *Null:
@@ -228,14 +223,7 @@ func Rebuild(e Expr, children []Expr) Expr {
 		v := *n
 		v.Callee, v.Args = children[0], slices.Clone(children[1:])
 		return &v
-	case *IntrinsicCall:
-		v := *n
-		if n.Result != nil {
-			v.Result, children = children[0].(TypeExpr), children[1:]
-		}
-		v.Args = slices.Clone(children)
-		return &v
-	case *ArrayExpr:
+	case *ListExpr:
 		v := *n
 		v.Items = slices.Clone(children)
 		return &v
@@ -262,7 +250,7 @@ func Rebuild(e Expr, children []Expr) Expr {
 		v.Input = children[0]
 		v.Stages = slices.Clone(children[1:])
 		return &v
-	case *Function:
+	case *Func:
 		v := *n
 		v.Params = slices.Clone(n.Params)
 		for i := range v.Params {

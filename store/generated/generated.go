@@ -18,13 +18,13 @@ func NewScalar[V any](schema types.Type, generate func(context.Context) (V, erro
 	return scalar.Generate(schema, generate)
 }
 
-// NewArray creates a positional Array with n elements and constant storage.
+// NewList creates a positional List with n elements and constant storage.
 // Each successful access invokes generate once and validates its result.
-func NewArray[V any](schema types.Type, n int, generate func(context.Context, int) (V, error)) (store.Array[V], error) {
+func NewList[V any](schema types.Type, n int, generate func(context.Context, int) (V, error)) (store.List[V], error) {
 	if generate == nil {
-		return nil, fmt.Errorf("missing array generator")
+		return nil, fmt.Errorf("missing list generator")
 	}
-	return collection.NewArray(schema, n, func(ctx context.Context, i int) (V, error) {
+	return collection.NewList(schema, n, func(ctx context.Context, i int) (V, error) {
 		item, err := generate(ctx, i)
 		if err != nil {
 			return item, err

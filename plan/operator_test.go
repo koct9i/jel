@@ -27,12 +27,12 @@ func TestOperators(t *testing.T) {
 		{`-(1.25) : float`, "float", "-1.25"},
 		{`-0`, "float", "-0"},
 		{`2.5 > 2 and 2 < 2.5 and 1.0 = 1`, "bool", "true"},
-		{`[1,2,3] * 0.5`, "array<float>", "[0.5,1,1.5]"},
-		{`2 - [1.25, 2.75]`, "array<float>", "[0.75,-0.75]"},
-		{`[1,2] + [0.5,1.5]`, "array<float>", "[1.5,3.5]"},
-		{`[1.0,2.5] = [1,2]`, "array<bool>", "[true,false]"},
-		{`[1,2,3][$ > 1.5].($ / 2.0)`, "array<float>", "[1,1.5]"},
-		{`-[1.0,2.25]`, "array<float>", "[-1,-2.25]"},
+		{`[1,2,3] * 0.5`, "list<float>", "[0.5,1,1.5]"},
+		{`2 - [1.25, 2.75]`, "list<float>", "[0.75,-0.75]"},
+		{`[1,2] + [0.5,1.5]`, "list<float>", "[1.5,3.5]"},
+		{`[1.0,2.5] = [1,2]`, "list<bool>", "[true,false]"},
+		{`[1,2,3][$ > 1.5].($ / 2.0)`, "list<float>", "[1,1.5]"},
+		{`-[1.0,2.25]`, "list<float>", "[-1,-2.25]"},
 		{`-7 % 3`, "int", "-1"},
 		{`-9223372036854775808 % -1`, "int", "0"},
 		{`-9223372036854775808 * 1`, "int", "-9223372036854775808"},
@@ -40,18 +40,18 @@ func TestOperators(t *testing.T) {
 		{`"a" < "b" and "c" = "c"`, "bool", "true"},
 		{`false != true and null = null`, "bool", "true"},
 		{`true or 1 / 0 > 0`, "bool", "true"},
-		{`[1,2,3,4][$ % 2 = 0].($ * $)`, "array<int>", "[4,16]"},
-		{`10 - [1,2,3] * [3,4,5]`, "array<int>", "[7,2,-5]"},
-		{`[9,6] / [3,2]`, "array<int>", "[3,3]"},
-		{`[1,2,3] + 2`, "array<int>", "[3,4,5]"},
-		{`-([1,2] - 2)`, "array<int>", "[1,0]"},
-		{`["abc","xyz"] >= "b"`, "array<bool>", "[false,true]"},
-		{`not ([1,2] < 2)`, "array<bool>", "[false,true]"},
-		{`[true,false] = false`, "array<bool>", "[false,true]"},
-		{`[null] != null`, "array<bool>", "[false]"},
-		{`[] + 1`, "array<int>", "[]"},
-		{`([] : array<int>) >= []`, "array<bool>", "[]"},
-		{`[[1,2],[3]].($ * 2)`, "array<array<int>>", "[[2,4],[6]]"},
+		{`[1,2,3,4][$ % 2 = 0].($ * $)`, "list<int>", "[4,16]"},
+		{`10 - [1,2,3] * [3,4,5]`, "list<int>", "[7,2,-5]"},
+		{`[9,6] / [3,2]`, "list<int>", "[3,3]"},
+		{`[1,2,3] + 2`, "list<int>", "[3,4,5]"},
+		{`-([1,2] - 2)`, "list<int>", "[1,0]"},
+		{`["abc","xyz"] >= "b"`, "list<bool>", "[false,true]"},
+		{`not ([1,2] < 2)`, "list<bool>", "[false,true]"},
+		{`[true,false] = false`, "list<bool>", "[false,true]"},
+		{`[null] != null`, "list<bool>", "[false]"},
+		{`[] + 1`, "list<int>", "[]"},
+		{`([] : list<int>) >= []`, "list<bool>", "[]"},
+		{`[[1,2],[3]].($ * 2)`, "list<list<int>>", "[[2,4],[6]]"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
@@ -95,9 +95,9 @@ func TestOperatorErrors(t *testing.T) {
 		{"1.5 % 0", "remainder by zero"},
 		{"1e308 * 2", "non-finite float result"},
 		{"1 % 0", "remainder by zero"},
-		{"[1,2] + [1]", "array lengths differ"},
-		{"[1] - [2,3]", "array lengths differ"},
-		{"1 / [1,0,2]", "array index 1"},
+		{"[1,2] + [1]", "list lengths differ"},
+		{"[1] - [2,3]", "list lengths differ"},
+		{"1 / [1,0,2]", "list index 1"},
 	} {
 		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, exec.Registry{})
 		if err != nil {
@@ -109,11 +109,11 @@ func TestOperatorErrors(t *testing.T) {
 	}
 }
 
-func TestStoredArrayOperators(t *testing.T) {
+func TestStoredListOperators(t *testing.T) {
 	ctx := t.Context()
-	schema := types.ArrayOf(types.IntType)
+	schema := types.ListOf(types.IntType)
 	calls := 0
-	a, err := generated.NewArray(schema, 3, func(got context.Context, i int) (int64, error) {
+	a, err := generated.NewList(schema, 3, func(got context.Context, i int) (int64, error) {
 		if got != ctx {
 			t.Fatal("lost context")
 		}
@@ -141,7 +141,7 @@ func TestStoredArrayOperators(t *testing.T) {
 		if calls != tc.reads {
 			t.Fatalf("%s made %d reads, want %d", tc.source, calls, tc.reads)
 		}
-		arr := out.(store.Array[any])
+		arr := out.(store.List[any])
 		if !arr.Type().Equal(schema) {
 			t.Fatal(arr.Type())
 		}
@@ -163,7 +163,7 @@ func TestStoredArrayOperators(t *testing.T) {
 		t.Fatal("length mismatch on a traversal-only view should stop at the first extra entry")
 	}
 	failure := errors.New("read failed")
-	right, err := generated.NewArray(schema, 3, func(ctx context.Context, i int) (int64, error) {
+	right, err := generated.NewList(schema, 3, func(ctx context.Context, i int) (int64, error) {
 		if i == 1 {
 			return 0, failure
 		}
@@ -183,8 +183,8 @@ func TestStoredArrayOperators(t *testing.T) {
 }
 
 func TestMixedStoredOperands(t *testing.T) {
-	schema := types.ArrayOf(types.IntType)
-	a, err := generated.NewArray(schema, 3, func(_ context.Context, i int) (int64, error) {
+	schema := types.ListOf(types.IntType)
+	a, err := generated.NewList(schema, 3, func(_ context.Context, i int) (int64, error) {
 		return int64(i + 1), nil
 	})
 	if err != nil {
@@ -206,8 +206,8 @@ func TestMixedStoredOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := v.(store.Array[any])
-	if !p.Type().Equal(types.ArrayOf(types.FloatType)) || !out.Type().Equal(p.Type()) || calls != 1 {
+	out := v.(store.List[any])
+	if !p.Type().Equal(types.ListOf(types.FloatType)) || !out.Type().Equal(p.Type()) || calls != 1 {
 		t.Fatal(p.Type(), out.Type(), calls)
 	}
 	for i, want := range []float64{0.5, 1, 1.5} {

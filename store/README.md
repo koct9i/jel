@@ -1,6 +1,6 @@
 # Jel value storage
 
-`github.com/koct9i/jel/store` defines `Scalar[V]`, `Array[V]` and
+`github.com/koct9i/jel/store` defines `Scalar[V]`, `List[V]` and
 `Map[K, V]`. The Go type parameters describe how keys and values are
 represented. The `types.Type` schema describes their Jel types, including
 for empty collections.
@@ -28,16 +28,16 @@ payload at construction. A generated scalar checks each result on demand.
 Each `Get(ctx)` makes a fresh read. To use a scalar with a dynamic consumer,
 `store.WrapScalar(minimum)` returns a `store.Scalar[any]` with the same schema.
 
-Scalar schemas include Bool, Int, Float, Decimal, Number, String, Timestamp,
+Scalar schemas include Bool, Int, Float, Decimal, Number, Str, Timestamp,
 Duration, Null, Unit, Type and nominal types with a scalar representation.
 Use `memory.NewScalar[any](types.NullType, nil)` for an explicit null.
 Map keys must be concrete values so the store can index them at construction.
 
-## Arrays
+## Lists
 
 ```go
-schema := types.ArrayOf(types.IntType)
-squares, err := generated.NewArray(schema, 1_000_000,
+schema := types.ListOf(types.IntType)
+squares, err := generated.NewList(schema, 1_000_000,
     func(ctx context.Context, i int) (int64, error) {
         return int64(i) * int64(i), nil
     })
@@ -47,15 +47,15 @@ if err != nil {
 v, err := squares.At(ctx, 12) // Computes only 144. v has type int64.
 ```
 
-`memory.NewArray(schema, []int64{0, 1, 4})` also returns a `store.Array[int64]`.
+`memory.NewList(schema, []int64{0, 1, 4})` also returns a `store.List[int64]`.
 `At` takes a Go `int` and reports an out-of-bounds error. `Lookup` takes a Jel
-Int (`int64`) and returns `None` for an absent index. Array entries have
+Int (`int64`) and returns `None` for an absent index. List entries have
 consecutive zero-based `int64` keys.
 
 ## Maps
 
 ```go
-schema := types.MapOf(types.StringType, types.IntType)
+schema := types.MapOf(types.StrType, types.IntType)
 counts, err := memory.NewMap(schema, []store.Entry[string, int64]{
     {Key: "a", Value: 2},
     {Key: "b", Value: 0},
@@ -86,7 +86,7 @@ The key schema determines identity. Record field order is immaterial, Tuple
 order matters, and timestamps compare by instant at nanosecond precision.
 Type-valued keys use descriptor equality, including structural equality and
 nominal declaration identity. They also work inside Record and Tuple keys;
-for example an intrinsic registry can use `{name: string, signature: type}`.
+for example an intrinsic registry can use `{name: str, signature: type}`.
 The Type descriptor itself must be a concrete value, like other Map keys.
 Keys can be Records or Tuples even though Go cannot compare them directly.
 Map construction rejects duplicate keys. Map traversal has no ordering

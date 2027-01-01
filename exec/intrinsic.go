@@ -19,21 +19,21 @@ func nativeIntrinsics(operations map[Op]Operation) []Intrinsic {
 			code := &Code{Op: op, intrinsic: op.Name(), Form: "native", Overload: overload,
 				Callable: op, Args: args, Metrics: Metrics{Work: 1}}
 			entries = append(entries, Intrinsic{Name: code.intrinsic,
-				Function: code.View(OperatorValue{Op: op}, signature)})
+				Func: code.View(OperatorValue{Op: op}, signature)})
 		}
 	}
 	return entries
 }
 
 func buildIntrinsicMap(intrinsics []Intrinsic) (types.CollectionView, error) {
-	entries := make([]store.Entry[any, FunctionValue], len(intrinsics))
+	entries := make([]store.Entry[any, FuncValue], len(intrinsics))
 	for i, intrinsic := range intrinsics {
-		function := intrinsic.Function
+		fn := intrinsic.Func
 		if err := intrinsic.Check(); err != nil {
 			return nil, err
 		}
-		entries[i] = store.Entry[any, FunctionValue]{Key: intrinsic.Key(),
-			Value: function.Named(intrinsic.Name).WithFactory(intrinsic.Factory)}
+		entries[i] = store.Entry[any, FuncValue]{Key: intrinsic.Key(),
+			Value: fn.Named(intrinsic.Name).WithFactory(intrinsic.Factory)}
 	}
 	table, err := memory.NewMap(lang.IntrinsicMapType, entries)
 	if err != nil {
@@ -64,6 +64,6 @@ func (r Registry) WithIntrinsics(intrinsics ...Intrinsic) (Registry, error) {
 	return r, nil
 }
 
-func (r Registry) BindIntrinsic(name string, signature *types.FunctionType) (Intrinsic, bool, error) {
+func (r Registry) BindIntrinsic(name string, signature *types.FuncType) (Intrinsic, bool, error) {
 	return r.Checker().BindIntrinsic(name, signature)
 }

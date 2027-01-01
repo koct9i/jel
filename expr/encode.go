@@ -107,7 +107,7 @@ func op(key string, payload any) map[string]any { return map[string]any{key: pay
 func (w *writer) expr(e Expr) (any, error) {
 	if t, ok := e.(TypeExpr); ok {
 		payload, err := w.typ(t)
-		return op("@type", payload), err
+		return op("type", payload), err
 	}
 	if err := w.enter(e); err != nil {
 		return nil, err
@@ -124,7 +124,7 @@ func (w *writer) expr(e Expr) (any, error) {
 			}
 			// A guard inspects references, including literal builtin names.
 			if ref.Builtin {
-				value = op("@builtin", ref.Name)
+				value = ref.Name
 			}
 			refs[i] = value
 		}
@@ -133,29 +133,29 @@ func (w *writer) expr(e Expr) (any, error) {
 			return nil, err
 		}
 		no, err := w.expr(n.Else)
-		return op("@guard", map[string]any{"checks": refs, "then": yes, "else": no}), err
-	case *Integer:
+		return op("guard", map[string]any{"checks": refs, "then": yes, "else": no}), err
+	case *Int:
 		return n.N, nil
 	case *Number:
 		if !validNumber(n.Text) {
 			return nil, syntax(pos, "invalid JSON number %q", n.Text)
 		}
 		return json.Number(n.Text), nil
-	case *String:
-		return n.Text, nil
-	case *Boolean:
+	case *Str:
+		return op("str", n.Text), nil
+	case *Bool:
 		return n.Value, nil
 	case *Null:
 		return nil, nil
 	case *None:
-		return op("@none", nil), nil
+		return op("none", nil), nil
 	case *Unit:
-		return op("@unit", nil), nil
+		return op("unit", nil), nil
 	case *OperatorRef:
 		if _, known := jsonOperatorNames[n.Op]; !known || !lang.StrictOperator(n.Op) {
 			return nil, syntax(pos, "invalid operator reference %q", n.Op)
 		}
-		return op("@operator", jsonOperatorNames[n.Op]), nil
+		return op("operator", jsonOperatorNames[n.Op]), nil
 	case *Blank:
 		return nil, syntax(pos, "blank outside call argument")
 	case *Ref:
@@ -170,10 +170,10 @@ func (w *writer) expr(e Expr) (any, error) {
 				case nil:
 					return nil, nil
 				case struct{}:
-					return op("@unit", nil), nil
+					return op("unit", nil), nil
 				}
 			}
-			return op("@builtin", n.Name), nil
+			return n.Name, nil
 		}
 		if n.Name == "" {
 			return op("$", nil), nil
@@ -216,13 +216,13 @@ func (w *writer) expr(e Expr) (any, error) {
 			return nil, syntax(pos, "invalid logical operator %q", n.Op)
 		}
 		return w.operation(jsonOperatorNames[n.Op], []Expr{n.Left, n.Right})
-	case *ArrayExpr:
+	case *ListExpr:
 		return w.list(n.Items)
 	case *TupleExpr:
 		if len(n.Items) == 0 {
 			return nil, syntax(pos, "a tuple requires at least one item; use unit for an empty argument list")
 		}
-		return w.operation("@tuple", n.Items)
+		return w.operation("tuple", n.Items)
 	case *RecordExpr:
 		fields := make(map[string]any, len(n.Fields))
 		for _, k := range sortedKeys(n.Fields) {
@@ -235,7 +235,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		if len(fields) == 1 {
 			for k := range fields {
 				if Reserved(k) {
-					return op("@record", fields), nil
+					return op("record", fields), nil
 				}
 			}
 		}
@@ -249,26 +249,18 @@ func (w *writer) expr(e Expr) (any, error) {
 			}
 			entries[i] = v
 		}
-		return op("@map", entries), nil
-	case *IntrinsicCall:
-		if n.Name == "" {
-			return nil, syntax(pos, "Ic requires a nonempty intrinsic name")
-		}
-		prefix := []any{n.Name}
-		if n.Result != nil {
-			typ, err := w.expr(n.Result)
-			if err != nil {
-				return nil, err
-			}
-			prefix = append(prefix, typ)
-		} else if len(n.Args) > 0 {
-			if _, typed := n.Args[0].(TypeExpr); typed {
-				return nil, syntax(pos, "Ic with a leading type argument requires an explicit result type")
-			}
-		}
-		args, err := w.list(n.Args)
-		return op("Ic", append(prefix, args...)), err
+		return op("map", entries), nil
 	case *Call:
+		if name, _, args, intrinsic := n.Intrinsic(); intrinsic {
+			if name == "" {
+				return nil, syntax(pos, "intrinsic call requires a nonempty name")
+			}
+			for _, arg := range args {
+				if _, blank := arg.(*Blank); blank {
+					return nil, syntax(pos, "intrinsic call requires value arguments")
+				}
+			}
+		}
 		callee, err := w.expr(n.Callee)
 		if err != nil {
 			return nil, err
@@ -276,7 +268,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		args := make([]any, len(n.Args))
 		for i, arg := range n.Args {
 			if blank, ok := arg.(*Blank); ok && blank != nil {
-				args[i] = op("@blank", nil)
+				args[i] = op("blank", nil)
 				continue
 			}
 			args[i], err = w.expr(arg)
@@ -287,7 +279,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		if ref, ok := n.Callee.(*Ref); ok && ref.Name != "" && !ref.Builtin {
 			return op("$"+ref.Name, args), nil
 		}
-		return op("()", append([]any{callee}, args...)), nil
+		return op(lang.OpCall.Source(), append([]any{callee}, args...)), nil
 	case *Pipeline:
 		if len(n.Stages) == 0 {
 			return nil, syntax(pos, "pipeline requires at least one stage")
@@ -311,7 +303,7 @@ func (w *writer) expr(e Expr) (any, error) {
 			args = append(args, stage)
 		}
 		return op("~>", args), nil
-	case *Function:
+	case *Func:
 		params := make([]any, len(n.Params))
 		contexts := 0
 		for i, p := range n.Params {
@@ -328,7 +320,7 @@ func (w *writer) expr(e Expr) (any, error) {
 			return nil, syntax(pos, "a function has at most one context parameter")
 		}
 		body, err := w.expr(n.Body)
-		return op("@function", map[string]any{"params": params, "body": body}), err
+		return op("func", map[string]any{"params": params, "body": body}), err
 	case *Block:
 		args := make([]any, 0, len(n.Bindings)+1)
 		for _, b := range n.Bindings {
@@ -346,7 +338,7 @@ func (w *writer) expr(e Expr) (any, error) {
 			args = append(args, op(":=", []any{decl, value}))
 		}
 		result, err := w.expr(n.Result)
-		return op("@block", append(args, result)), err
+		return op("block", append(args, result)), err
 	case *Ascription:
 		e, err := w.expr(n.Expr)
 		if err != nil {
@@ -417,7 +409,7 @@ func (w *writer) typ(t TypeExpr) (any, error) {
 			}
 			fields[k] = v
 		}
-		return op("@record", fields), nil
+		return op("record", fields), nil
 	case *TypeApply:
 		if n.Name != "->" && !ValidTypeName(n.Name) {
 			return nil, syntax("", "invalid type constructor %q", n.Name)
@@ -433,7 +425,7 @@ func (w *writer) typ(t TypeExpr) (any, error) {
 }
 
 func (w *writer) typeApplication(name string, types []TypeExpr) (any, error) {
-	if name == "function" {
+	if name == "func" {
 		name = "->"
 	}
 	if err := typeArity(name, len(types), len(types) != 1, ""); err != nil {
@@ -458,16 +450,12 @@ func validNumber(s string) bool {
 		bytes.Equal(bytes.TrimSpace([]byte(s)), []byte(s)) && json.Valid([]byte(s))
 }
 
-// JSON reserves explicit tags for logical forms; source spellings stay on the
-// descriptors. The codec maps contain only the declared syntax operators.
+// Text and JSON share the spellings declared by the language operators.
 var jsonOperatorNames = func() map[lang.Op]string {
 	names := make(map[lang.Op]string)
 	for _, op := range lang.Operations() {
 		names[op] = op.Source()
 	}
-	names[lang.OpNot] = "@not"
-	names[lang.OpAnd] = "@and"
-	names[lang.OpOr] = "@or"
 	return names
 }()
 

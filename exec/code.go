@@ -14,7 +14,7 @@ type (
 	Run           = lang.Run
 	CallFunc      = lang.CallFunc
 	OperatorValue = lang.OperatorValue
-	FunctionValue = lang.FunctionValue
+	FuncValue     = lang.FuncValue
 	PartialValue  = lang.PartialValue
 	Metrics       = lang.Metrics
 	Pattern       = lang.Pattern
@@ -103,9 +103,9 @@ func Var(name string) Pattern                          { return lang.Var(name) }
 func Any() Pattern                                     { return lang.Any() }
 func Blank() Pattern                                   { return lang.Blank() }
 func Args(args ...Pattern) []Pattern                   { return lang.Args(args...) }
-func Array(t Pattern) Pattern                          { return lang.Array(t) }
+func List(t Pattern) Pattern                           { return lang.List(t) }
 func Map(k, v Pattern) Pattern                         { return lang.Map(k, v) }
-func Function(a, r Pattern) Pattern                    { return lang.Function(a, r) }
+func Func(a, r Pattern) Pattern                        { return lang.Func(a, r) }
 func Tuple(items ...Pattern) Pattern                   { return lang.Tuple(items...) }
 func Option(t Pattern) Pattern                         { return lang.Option(t) }
 func Partial(target Pattern, slots ...Pattern) Pattern { return lang.Partial(target, slots...) }

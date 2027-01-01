@@ -8,8 +8,8 @@ import (
 
 func TestExecutableSyntaxRoundTrip(t *testing.T) {
 	for _, wire := range []string{
-		`{"@guard":{"checks":[{"$":"capture"}],"then":1,"else":null}}`,
-		`{"@function":{"params":[{"name":"item","context":true,"type":"int"}],"body":{"$":null}}}`,
+		`{"guard":{"checks":[{"$":"capture"}],"then":1,"else":null}}`,
+		`{"func":{"params":[{"name":"item","context":true,"type":"int"}],"body":{"$":null}}}`,
 	} {
 		tree, err := expr.DecodeJSON([]byte(wire))
 		if err != nil {
@@ -24,11 +24,11 @@ func TestExecutableSyntaxRoundTrip(t *testing.T) {
 		}
 	}
 	for _, wire := range []string{
-		`{"@guard":{"checks":[],"then":1,"typo":2}}`,
-		`{"@guard":{"checks":[],"typo":1,"else":2}}`,
-		`{"@guard":{"checks":[1],"then":1,"else":2}}`,
-		`{"@function":{"params":[{"name":"a","context":true},{"name":"b","context":true}],"body":1}}`,
-		`{"@block":[{":=":[{"name":"a","context":true},1]},2]}`,
+		`{"guard":{"checks":[],"then":1,"typo":2}}`,
+		`{"guard":{"checks":[],"typo":1,"else":2}}`,
+		`{"guard":{"checks":[1],"then":1,"else":2}}`,
+		`{"func":{"params":[{"name":"a","context":true},{"name":"b","context":true}],"body":1}}`,
+		`{"block":[{":=":[{"name":"a","context":true},1]},2]}`,
 	} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal("accepted malformed executable syntax", wire)

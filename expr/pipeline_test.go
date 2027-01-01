@@ -8,16 +8,16 @@ import (
 
 func TestTupleAndPipelineSyntax(t *testing.T) {
 	for _, tc := range []struct{ source, wire string }{
-		{`(1,2)`, `{"@tuple":[1,2]}`},
-		{`(1,)`, `{"@tuple":[1]}`},
-		{`()`, `{"@unit":null}`},
-		{`((1,2),)`, `{"@tuple":[{"@tuple":[1,2]}]}`},
-		{`(1,2) ~> $name`, `{"~>":[{"@tuple":[1,2]},{"$":"name"}]}`},
-		{`(1,2) ~> "Add" ~> int`, `{"~>":[{"@tuple":[1,2]},"Add",{"@builtin":"int"}]}`},
-		{`$ ~> array<int>`, `{"~>":[{"$":null},{"@type":{"array":"int"}}]}`},
-		{`$ ~> (int | string)`, `{"~>":[{"$":null},{"@type":{"|":["int","string"]}}]}`},
-		{`$ ~> {value: int}`, `{"~>":[{"$":null},{"@type":{"@record":{"value":"int"}}}]}`},
-		{`[1,2] ~> $reduce((+))`, `{"~>":[[1,2],{"$reduce":[{"@operator":"+"}]}]}`},
+		{`(1,2)`, `{"tuple":[1,2]}`},
+		{`(1,)`, `{"tuple":[1]}`},
+		{`()`, `{"unit":null}`},
+		{`((1,2),)`, `{"tuple":[{"tuple":[1,2]}]}`},
+		{`(1,2) ~> $name`, `{"~>":[{"tuple":[1,2]},{"$":"name"}]}`},
+		{`(1,2) ~> "Add" ~> int`, `{"~>":[{"tuple":[1,2]},{"str":"Add"},"int"]}`},
+		{`$ ~> list<int>`, `{"~>":[{"$":null},{"type":{"list":"int"}}]}`},
+		{`$ ~> (int | str)`, `{"~>":[{"$":null},{"type":{"|":["int","str"]}}]}`},
+		{`$ ~> {value: int}`, `{"~>":[{"$":null},{"type":{"record":{"value":"int"}}}]}`},
+		{`[1,2] ~> reduce((+))`, `{"~>":[[1,2],{"()":["reduce",{"operator":"+"}]}]}`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
@@ -45,7 +45,7 @@ func TestMalformedTupleAndPipelineSyntax(t *testing.T) {
 			t.Fatal("accepted", source)
 		}
 	}
-	for _, wire := range []string{`{"@tuple":[]}`, `{"@tuple":1}`, `{"~>":[1,""]}`, `{"~>":[1,true]}`} {
+	for _, wire := range []string{`{"tuple":[]}`, `{"tuple":1}`, `{"~>":[1,{"str":""}]}`, `{"~>":[1,true]}`} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal("accepted", wire)
 		}

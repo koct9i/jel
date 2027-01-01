@@ -22,25 +22,25 @@ type OperatorValue struct{ Op Op }
 
 func (v OperatorValue) Type() types.Type { return v.Op }
 
-// FunctionValue is a runtime function. Its implementation carries no parallel
+// FuncValue is a runtime function. Its implementation carries no parallel
 // code tree; portable selection and composition live in expressions.
-type FunctionValue struct {
-	Signature *types.FunctionType
+type FuncValue struct {
+	Signature *types.FuncType
 	Apply     CallFunc
 	name      string
 	factory   bool
 	origin    string
 }
 
-func (f FunctionValue) Type() types.Type                       { return f.Signature }
-func (f FunctionValue) Named(name string) FunctionValue        { f.name = name; return f }
-func (f FunctionValue) IntrinsicName() string                  { return f.name }
-func (f FunctionValue) Factory() bool                          { return f.factory }
-func (f FunctionValue) WithFactory(factory bool) FunctionValue { f.factory = factory; return f }
-func (FunctionValue) MarshalJSON() ([]byte, error) {
+func (f FuncValue) Type() types.Type                   { return f.Signature }
+func (f FuncValue) Named(name string) FuncValue        { f.name = name; return f }
+func (f FuncValue) IntrinsicName() string              { return f.name }
+func (f FuncValue) Factory() bool                      { return f.factory }
+func (f FuncValue) WithFactory(factory bool) FuncValue { f.factory = factory; return f }
+func (FuncValue) MarshalJSON() ([]byte, error) {
 	return nil, fmt.Errorf("cannot serialize a function")
 }
-func (f FunctionValue) At(origin string) FunctionValue {
+func (f FuncValue) At(origin string) FuncValue {
 	if f.origin != "" {
 		return f
 	}
@@ -83,7 +83,7 @@ func Read(ctx context.Context, v any) (any, error) {
 // ItemType returns the schema of the current value in a filter or projection.
 func ItemType(t types.Type) (types.Type, bool) {
 	switch t.Kind() {
-	case types.KindArray:
+	case types.KindList:
 		return t.Element(), true
 	case types.KindMap:
 		return t.Value(), true
@@ -102,11 +102,11 @@ type Implementation struct {
 }
 
 // Signature comes from the expression itself, keeping a single source of truth.
-func (i *Implementation) Signature() *types.FunctionType {
+func (i *Implementation) Signature() *types.FuncType {
 	if i == nil || i.Expr == nil {
 		return nil
 	}
-	sig, _ := i.Expr.Type().(*types.FunctionType)
+	sig, _ := i.Expr.Type().(*types.FuncType)
 	return sig
 }
 func (i *Implementation) Callable() types.Type {
@@ -148,7 +148,7 @@ func (i *Implementation) Check() error {
 // Provider can replace the function denoted by an executable expression.
 // Declining keeps the local function; preparation never receives runtime input.
 type Provider interface {
-	Prepare(Expr, FunctionValue) (FunctionValue, bool, error)
+	Prepare(Expr, FuncValue) (FuncValue, bool, error)
 }
 
 type Registry interface{ NewChecker(types.Resolver) Checker }

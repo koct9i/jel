@@ -12,13 +12,13 @@ func (c *compilation) constantValue(e expr.Expr) (any, bool) {
 		return c.constantValue(expanded)
 	}
 	switch n := e.(type) {
-	case *expr.Integer:
+	case *expr.Int:
 		return n.N, true
 	case *expr.Number:
 		return c.state(n).number, true
-	case *expr.String:
+	case *expr.Str:
 		return n.Text, true
-	case *expr.Boolean:
+	case *expr.Bool:
 		return n.Value, true
 	case *expr.Null:
 		return nil, true

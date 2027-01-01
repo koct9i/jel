@@ -80,11 +80,11 @@ func (c *compilation) schemaNames(input types.Type, names map[string]types.Type)
 			// generated aliases stable in the same declaration environment.
 			signatures := make(map[string]types.Type)
 			for _, entry := range c.intrinsics[name] {
-				key, err := types.KeyID(entry.Function.Signature)
+				key, err := types.KeyID(entry.Func.Signature)
 				if err != nil {
 					return err
 				}
-				signatures[key] = entry.Function.Signature
+				signatures[key] = entry.Func.Signature
 			}
 			for _, key := range sortedKeys(signatures) {
 				if err := visit(signatures[key]); err != nil {
@@ -101,11 +101,11 @@ func typed[E expr.Expr](e E, t types.Type) E { e.SetType(t); return e }
 func (c *compilation) literal(value any) (expr.Expr, error) {
 	switch v := value.(type) {
 	case string:
-		return typed(&expr.String{Text: v}, types.StringType), nil
+		return typed(&expr.Str{Text: v}, types.StrType), nil
 	case int64:
-		return typed(&expr.Integer{N: v}, types.IntType), nil
+		return typed(&expr.Int{N: v}, types.IntType), nil
 	case bool:
-		return typed(&expr.Boolean{Value: v}, types.BoolType), nil
+		return typed(&expr.Bool{Value: v}, types.BoolType), nil
 	case nil:
 		return typed(&expr.Null{}, types.NullType), nil
 	case struct{}:
@@ -117,7 +117,7 @@ func (c *compilation) literal(value any) (expr.Expr, error) {
 	}
 }
 
-func (c *compilation) constructor(name string, result *types.FunctionType, args ...expr.Expr) (expr.Expr, error) {
+func (c *compilation) constructor(name string, result *types.FuncType, args ...expr.Expr) (expr.Expr, error) {
 	params := make([]types.Type, len(args))
 	for i, arg := range args {
 		params[i] = arg.Type()
@@ -127,7 +127,7 @@ func (c *compilation) constructor(name string, result *types.FunctionType, args 
 
 // Generated calls retain their result selector in syntax. Parameterized families
 // and result overloads can then recover the complete key after JSON loading.
-func (c *compilation) intrinsicCall(name string, sig *types.FunctionType, args []expr.Expr) (*expr.IntrinsicCall, error) {
+func (c *compilation) intrinsicCall(name string, sig *types.FuncType, args []expr.Expr) (*expr.Call, error) {
 	entry, err := c.resolveIntrinsic(name, sig)
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (c *compilation) intrinsicCall(name string, sig *types.FunctionType, args [
 	if err != nil {
 		return nil, err
 	}
-	call := typed(&expr.IntrinsicCall{Name: name, Result: typ, Args: args}, sig.Result())
+	call := typed(namedCall(name, typ, args), sig.Result())
 	c.state(call).intrinsic = &entry
 	return call, nil
 }
@@ -198,27 +198,30 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 				}
 				value = v
 			}
-		case *expr.IntrinsicCall:
-			if entry := a.intrinsic; entry != nil && entry.Factory {
-				var err error
-				value, err = c.staticFactory(entry.Function, n.Args, n.Type(), n.Origin())
-				if err != nil {
-					return value, err
-				}
-			}
 		case *expr.Call:
+			if entry := a.intrinsic; entry != nil {
+				if entry.Factory {
+					_, _, args, _ := n.Intrinsic()
+					var err error
+					value, err = c.staticFactory(entry.Func, args, n.Type(), n.Origin())
+					if err != nil {
+						return value, err
+					}
+				}
+				break
+			}
 			if ref, ok := n.Callee.(*expr.Ref); ok && ref.Builtin && ref.Name == "require" && len(n.Args) == 2 {
 				if intr, ok := n.Args[0].(*expr.Ref); ok && intr.Builtin && intr.Name == "intr" {
 					if key, ok := n.Args[1].(*expr.RecordExpr); ok {
-						name, named := key.Fields["name"].(*expr.String)
+						name, named := key.Fields["name"].(*expr.Str)
 						typ, typed := key.Fields["signature"].(expr.TypeExpr)
 						if named && typed {
-							if sig, ok := typ.Resolved().(*types.FunctionType); ok {
+							if sig, ok := typ.Resolved().(*types.FuncType); ok {
 								entry, err := c.resolveIntrinsic(name.Text, sig)
 								if err != nil {
 									return value, err
 								}
-								value = staticValue{value: entry.Function, known: true, factory: entry.Factory, name: entry.Name}
+								value = staticValue{value: entry.Func, known: true, factory: entry.Factory, name: entry.Name}
 							}
 						}
 					}
@@ -230,7 +233,7 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 					return value, err
 				}
 				if callee.known && callee.factory {
-					value, err = c.staticFactory(callee.value.(lang.FunctionValue), n.Args, n.Type(), n.Origin())
+					value, err = c.staticFactory(callee.value.(lang.FuncValue), n.Args, n.Type(), n.Origin())
 					if err != nil {
 						return value, err
 					}
@@ -242,7 +245,7 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 	return value, nil
 }
 
-func (c *compilation) staticFactory(fn lang.FunctionValue, operands []expr.Expr, resultType types.Type, origin string) (staticValue, error) {
+func (c *compilation) staticFactory(fn lang.FuncValue, operands []expr.Expr, resultType types.Type, origin string) (staticValue, error) {
 	args := make([]any, len(operands))
 	for i, arg := range operands {
 		item, err := c.static(arg)
@@ -255,16 +258,16 @@ func (c *compilation) staticFactory(fn lang.FunctionValue, operands []expr.Expr,
 	if err != nil {
 		return staticValue{}, fmt.Errorf("%s: kernel constructor: %w", origin, err)
 	}
-	made, ok := result.(lang.FunctionValue)
+	made, ok := result.(lang.FuncValue)
 	if !ok || made.Apply == nil || !made.Type().Equal(resultType) {
 		return staticValue{}, fmt.Errorf("constructor returned an invalid kernel function")
 	}
 	return staticValue{value: made, known: true}, nil
 }
 
-func (c *compilation) contextFunction(body expr.Expr, item *symbol) *expr.Function {
+func (c *compilation) contextFunc(body expr.Expr, item *symbol) *expr.Func {
 	name := c.freshName("__jel_context_")
-	fn := &expr.Function{Params: []expr.Parameter{{Name: name, Context: true}}, Body: body}
+	fn := &expr.Func{Params: []expr.Parameter{{Name: name, Context: true}}, Body: body}
 	fn.SetType(types.Signature([]types.Type{item.typ}, body.Type()))
 	c.state(fn).symbols = []*symbol{item}
 	return fn
@@ -282,7 +285,7 @@ func (c *compilation) lowerView(e expr.Expr, view *lang.Implementation, want typ
 	if err != nil {
 		return nil, err
 	}
-	return c.constructor("jel.bind.v1", want.(*types.FunctionType), implementation, value)
+	return c.constructor("jel.bind.v1", want.(*types.FuncType), implementation, value)
 }
 
 func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
@@ -291,17 +294,17 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		return nil, err
 	}
 	if constant.known {
-		if _, ok := constant.value.(lang.FunctionValue); ok {
+		if _, ok := constant.value.(lang.FuncValue); ok {
 			return e, nil
 		}
 	}
 	a := c.state(e)
-	if n, ok := e.(*expr.Function); ok {
+	if n, ok := e.(*expr.Func); ok {
 		body, err := c.lower(n.Body)
 		if err != nil {
 			return nil, err
 		}
-		out := c.rebuild(e, []expr.Expr{body}).(*expr.Function)
+		out := c.rebuild(e, []expr.Expr{body}).(*expr.Func)
 		// Lowered call signatures must stand on their own. Inference through
 		// source applications may no longer be available after serialization.
 		for i := range out.Params {
@@ -341,10 +344,11 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		c.state(out).view = nil
 		return out, nil
 	}
-	if n, ok := e.(*expr.IntrinsicCall); ok {
-		args := make([]expr.Expr, len(n.Args))
-		params := a.intrinsic.Function.Signature.Parameters()
-		for i, arg := range n.Args {
+	if n, ok := e.(*expr.Call); ok && a.intrinsic != nil {
+		_, selector, operands, _ := n.Intrinsic()
+		args := make([]expr.Expr, len(operands))
+		params := a.intrinsic.Func.Signature.Parameters()
+		for i, arg := range operands {
 			var view *lang.Implementation
 			if len(a.views) > i {
 				view = a.views[i]
@@ -355,11 +359,11 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 			}
 			args[i] = value
 		}
-		children := args
-		if n.Result != nil {
-			children = append([]expr.Expr{n.Result}, args...)
+		children := []expr.Expr{n.Callee}
+		if selector != nil {
+			children = append(children, selector)
 		}
-		out := c.rebuild(e, children)
+		out := c.rebuild(e, append(children, args...))
 		c.state(out).views = nil
 		return out, nil
 	}
@@ -369,7 +373,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 			return nil, err
 		}
 		if callee.known {
-			if fn, ok := callee.value.(lang.FunctionValue); ok {
+			if fn, ok := callee.value.(lang.FuncValue); ok {
 				if name := callee.name; name != "" && n.Type().Kind() != types.KindPartial {
 					args := make([]expr.Expr, len(n.Args))
 					for i, arg := range n.Args {
@@ -458,7 +462,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		fn := typed(&expr.Function{Body: body}, types.Signature(nil, body.Type()))
+		fn := typed(&expr.Func{Body: body}, types.Signature(nil, body.Type()))
 		c.state(fn).symbols = nil
 		left, err := c.lower(n.Left)
 		if err != nil {
@@ -470,7 +474,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		fn := c.contextFunction(body, a.item)
+		fn := c.contextFunc(body, a.item)
 		base, err := c.lower(n.Base)
 		if err != nil {
 			return nil, err
@@ -481,7 +485,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		fn := c.contextFunction(body, a.item)
+		fn := c.contextFunc(body, a.item)
 		base, err := c.lower(n.Base)
 		if err != nil {
 			return nil, err
@@ -505,7 +509,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		return nil, fmt.Errorf("cannot lower executable %T", e)
 	}
 	if target == nil {
-		if selected.Expr.Type().(*types.FunctionType).Parameters()[0].Kind() == types.KindUnit {
+		if selected.Expr.Type().(*types.FuncType).Parameters()[0].Kind() == types.KindUnit {
 			target = typed(&expr.Unit{}, types.UnitType)
 		} else {
 			target = typed(&expr.OperatorRef{Op: selected.Callable().(*types.OperatorType)}, selected.Callable())
@@ -522,7 +526,7 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	fn, err = c.constructor("jel.at.v1", fn.Type().(*types.FunctionType), typed(&expr.String{Text: e.Origin()}, types.StringType), fn)
+	fn, err = c.constructor("jel.at.v1", fn.Type().(*types.FuncType), typed(&expr.Str{Text: e.Origin()}, types.StrType), fn)
 	if err != nil {
 		return nil, err
 	}

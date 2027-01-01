@@ -15,9 +15,9 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-type planner func(expr.Expr, lang.FunctionValue) (exec.BinaryFunc, bool)
+type planner func(expr.Expr, lang.FuncValue) (exec.BinaryFunc, bool)
 
-func (p planner) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+func (p planner) Prepare(e lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 	apply, ok := p(e.(expr.Expr), local)
 	if !ok {
 		return local, false, nil
@@ -46,17 +46,17 @@ func TestMixedCodeExpressions(t *testing.T) {
 }
 
 func TestCodePlanningAndFreshValues(t *testing.T) {
-	host := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
 	latency := types.MapOf(host, types.DurationType)
 	tree := parse(t, "$latency * 3")
 	plans := 0
-	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FunctionValue) (exec.BinaryFunc, bool) {
+	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
 		plans++
 		if !hasIntrinsic(e, "Mul") || selectedForm(e) != "map.left" || !local.Signature.Result().Equal(latency) {
 			t.Fatal(e)
 		}
 		// Providers receive a copy of the expression they inspect.
-		e.(*expr.IntrinsicCall).Args[0] = &expr.Null{}
+		e.(*expr.Call).Args[1] = &expr.Null{}
 		return nil, false
 	}), Operations: exec.Registry{}}
 	p, err := compiler.Compile(tree, types.NeverType, map[string]expr.Type{"latency": latency})
@@ -94,7 +94,7 @@ func TestCodeProvider(t *testing.T) {
 	failure := errors.New("provider failed")
 	ctx := t.Context()
 	calls := 0
-	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FunctionValue) (exec.BinaryFunc, bool) {
+	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
 		if !hasIntrinsic(e, "Gt") {
 			return nil, false
 		}
@@ -150,7 +150,7 @@ func TestCompilerOperationRegistry(t *testing.T) {
 
 func TestEvaluationOwnsRun(t *testing.T) {
 	var runs []*exec.Run
-	c := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FunctionValue) (exec.BinaryFunc, bool) {
+	c := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
 		return func(run *exec.Run, x, y any) (any, error) {
 			runs = append(runs, run)
 			return local.Apply(run, local, []any{lang.OperatorValue{Op: local.Signature.Parameters()[0].(*types.OperatorType)}, x, y})

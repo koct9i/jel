@@ -33,8 +33,8 @@ func TestDuplicateSignatures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.Left = types.ArrayOf(types.IntType)
-	b.Left = types.ArrayOf(types.IntType)
+	a.Left = types.ListOf(types.IntType)
+	b.Left = types.ListOf(types.IntType)
 	if _, err := exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: {Overloads: []exec.Overload{a, b}}}); err == nil {
 		t.Fatal("accepted structurally identical input types")
 	}
@@ -98,7 +98,7 @@ func TestRuleResolution(t *testing.T) {
 	}
 	reg := registry(matrixRule)
 	a, b, bad := matrix(3, 4), matrix(4, 5), matrix(6, 5)
-	host := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
 	m := types.MapOf(host, a)
 	for _, left := range []types.Type{a, m} {
 		if _, err := reg.Resolve(lang.OpMul, left, bad); err == nil || !strings.Contains(err.Error(), "inner dimensions 4 and 6") {
@@ -123,7 +123,7 @@ func TestRuleResolution(t *testing.T) {
 
 func TestMapScale(t *testing.T) {
 	ctx := t.Context()
-	host := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
 	m := types.MapOf(host, types.DurationType)
 	for _, entries := range [][]store.Entry[string, time.Duration]{nil, {{Key: "a", Value: 2 * time.Second}}} {
 		src := must(memory.NewMap(m, entries))
@@ -167,7 +167,7 @@ func TestMapScale(t *testing.T) {
 
 func TestExactSupport(t *testing.T) {
 	ctx := t.Context()
-	host := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
 	left := types.MapOf(host, types.IntType)
 	right := types.MapOf(host, types.FloatType)
 	e := lookup(t, lang.OpSub, left, right)
@@ -212,7 +212,7 @@ func TestExactSupport(t *testing.T) {
 			}
 		}
 	}
-	other := types.MapOf(types.Nominal("Host", types.StringType), types.FloatType)
+	other := types.MapOf(types.Nominal("Host", types.StrType), types.FloatType)
 	if _, err := exec.Lookup(lang.OpAdd, left, other); err == nil {
 		t.Fatal("aligned distinct nominal domains")
 	}
@@ -246,12 +246,12 @@ func TestExactCompositeKeysAndTraversalOnly(t *testing.T) {
 
 func TestMixedMapCodes(t *testing.T) {
 	ctx := t.Context()
-	m := types.MapOf(types.StringType, types.IntType)
+	m := types.MapOf(types.StrType, types.IntType)
 	input := must(memory.NewMap(m, []store.Entry[string, int64]{
 		{Key: "big", Value: 9007199254740993}, {Key: "small", Value: 3},
 	}))
 	gt := lookup(t, exec.OpGt, m, types.FloatType)
-	if !gt.Type().Equal(types.MapOf(types.StringType, types.BoolType)) {
+	if !gt.Type().Equal(types.MapOf(types.StrType, types.BoolType)) {
 		t.Fatal(gt.Type())
 	}
 	result := must(gt.Eval(ctx, input, 9007199254740992.0)).(store.Map[any, any])
@@ -271,7 +271,7 @@ func TestMixedMapCodes(t *testing.T) {
 
 func TestLiftPolicyAndRulePrecedence(t *testing.T) {
 	i := types.IntNative
-	m := types.MapOf(types.StringType, i.Type())
+	m := types.MapOf(types.StrType, i.Type())
 	op := exec.Operation{Overloads: []exec.Overload{exec.Binary(i, i, i, func(a, b int64) int64 { return a + b })}}
 	reg := must(exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: op}))
 	if _, err := reg.Resolve(lang.OpAdd, m, i.Type()); err == nil {
@@ -295,13 +295,13 @@ func TestLiftPolicyAndRulePrecedence(t *testing.T) {
 
 func TestFusionUsesPrivateEngineFacts(t *testing.T) {
 	c := exec.Registry{}.Checker()
-	inner := must(c.Resolve(lang.OpMul, types.ArrayOf(types.IntType), types.IntType))
+	inner := must(c.Resolve(lang.OpMul, types.ListOf(types.IntType), types.IntType))
 	outer := must(c.Resolve(lang.OpGt, inner.Result, types.IntType))
-	if c.Fusion("array.compare", outer, inner) == nil {
+	if c.Fusion("list.compare", outer, inner) == nil {
 		t.Fatal("lost the generated traversal facts")
 	}
 	other := exec.Registry{}.Checker()
-	if other.Fusion("array.compare", outer, inner) != nil || c.Fusion("array.compare", outer.Clone(), inner.Clone()) != nil {
+	if other.Fusion("list.compare", outer, inner) != nil || c.Fusion("list.compare", outer.Clone(), inner.Clone()) != nil {
 		t.Fatal("accepted code without facts in this engine session")
 	}
 }
@@ -319,7 +319,7 @@ func TestOperatorPointerDispatch(t *testing.T) {
 	if got := must(code.Invoke(&exec.Run{Context: t.Context()}, exec.OperatorValue{Op: alias}, int64(2), int64(3))); got != int64(5) {
 		t.Fatal(got)
 	}
-	lifted := must(checker.Resolve(alias, types.ArrayOf(types.IntType), types.IntType))
+	lifted := must(checker.Resolve(alias, types.ListOf(types.IntType), types.IntType))
 	if lifted.Op != declared || lifted.Child.Op != declared {
 		t.Fatal("lifted operation lost the declared pointer")
 	}

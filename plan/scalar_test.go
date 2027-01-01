@@ -39,7 +39,7 @@ func TestScalarExpressions(t *testing.T) {
 		input  any
 	}{
 		{"$ >= $minimum", types.IntType, age},
-		{"$.age >= $minimum", row, expr.Record{"age": age}},
+		{".age >= $minimum", row, expr.Record{"age": age}},
 		{"$ >= $minimum", types.IntType, store.WrapScalar(age)},
 	} {
 		p, err := plan.Compile(parse(t, tc.source), tc.schema, map[string]expr.Type{"minimum": types.IntType}, exec.Registry{})

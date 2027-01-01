@@ -18,7 +18,7 @@ func TestSubstituteChecksConstructorResults(t *testing.T) {
 		lang.Partial(lang.OperatorPattern(lang.OpMul), lang.Exact(types.IntType)),
 		lang.Partial(lang.Exact(types.UnresolvedType), lang.Blank()),
 		lang.Map(lang.Exact(types.FloatType), lang.Exact(types.IntType)),
-		lang.Array(lang.Exact(types.InvalidType)),
+		lang.List(lang.Exact(types.InvalidType)),
 	} {
 		if got, ok := pattern.Substitute(nil); ok || got != types.InvalidType {
 			t.Fatalf("accepted invalid constructor %s: %v, %v", pattern, got, ok)

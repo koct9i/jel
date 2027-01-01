@@ -47,21 +47,23 @@ func selectedForm(e expr.Expr) string {
 	case *expr.Ascription:
 		return selectedForm(n.Expr)
 	case *expr.Call:
-		return selectedForm(n.Callee)
-	case *expr.IntrinsicCall:
-		if n.Name == "jel.at.v1" {
-			return selectedForm(n.Args[1])
+		name, _, args, intrinsic := n.Intrinsic()
+		if !intrinsic {
+			return selectedForm(n.Callee)
 		}
-		if n.Name == "jel.code.operator.v1" {
-			ref := n.Args[0].(*expr.Call)
-			name := ref.Args[1].(*expr.RecordExpr).Fields["name"].(*expr.String).Text
+		if name == "jel.at.v1" {
+			return selectedForm(args[1])
+		}
+		if name == "jel.code.operator.v1" {
+			ref := args[0].(*expr.Call)
+			name := ref.Args[1].(*expr.RecordExpr).Fields["name"].(*expr.Str).Text
 			if _, err := lang.NamedOperator(name); err == nil {
 				return "native"
 			}
 			return name
 		}
-		if strings.HasPrefix(n.Name, "jel.code.") {
-			return strings.TrimSuffix(strings.TrimPrefix(n.Name, "jel.code."), ".v1")
+		if strings.HasPrefix(name, "jel.code.") {
+			return strings.TrimSuffix(strings.TrimPrefix(name, "jel.code."), ".v1")
 		}
 		return "native"
 	}
@@ -71,10 +73,11 @@ func hasIntrinsic(e expr.Expr, name string) bool {
 	found := false
 	_ = expr.Walk(e, func(e expr.Expr) error {
 		switch n := e.(type) {
-		case *expr.IntrinsicCall:
-			found = found || n.Name == name
+		case *expr.Call:
+			selected, _, _, named := n.Intrinsic()
+			found = found || named && selected == name
 		case *expr.RecordExpr:
-			if s, ok := n.Fields["name"].(*expr.String); ok {
+			if s, ok := n.Fields["name"].(*expr.Str); ok {
 				found = found || s.Text == name
 			}
 		}
@@ -100,9 +103,9 @@ func namedImplementation(name string, m plan.Match[expr.Expr]) (*lang.Implementa
 	return exec.NamedImplementation(name, target, args, root.Type(), types.Resolver{})
 }
 
-type callPlanner func(expr.Expr, lang.FunctionValue) (lang.CallFunc, bool)
+type callPlanner func(expr.Expr, lang.FuncValue) (lang.CallFunc, bool)
 
-func (p callPlanner) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+func (p callPlanner) Prepare(e lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 	apply, accepted := p(e.(expr.Expr), local)
 	if !accepted {
 		return local, false, nil

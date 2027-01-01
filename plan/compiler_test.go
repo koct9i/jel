@@ -18,7 +18,7 @@ type codeObserver struct {
 	called  map[string]int
 }
 
-func (p codeObserver) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+func (p codeObserver) Prepare(e lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 	form := selectedForm(e.(expr.Expr))
 	p.offered[form]++
 	fn := local
@@ -36,9 +36,9 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 		input, want  any
 	}{
 		{"-(1)", "-", types.NeverType, nil, int64(-1)},
-		{"$.x", "field", types.RecordOf(map[string]types.Type{"x": types.IntType}), types.Record{"x": int64(2)}, int64(2)},
-		{"$[true]", "[]", types.ArrayOf(types.IntType), types.Array{int64(1), int64(2)}, types.Array{int64(1), int64(2)}},
-		{"$.($ + 1)", ".()", types.ArrayOf(types.IntType), types.Array{int64(1), int64(2)}, types.Array{int64(2), int64(3)}},
+		{".x", "field", types.RecordOf(map[string]types.Type{"x": types.IntType}), types.Record{"x": int64(2)}, int64(2)},
+		{"$[true]", "[]", types.ListOf(types.IntType), types.List{int64(1), int64(2)}, types.List{int64(1), int64(2)}},
+		{"$.($ + 1)", ".()", types.ListOf(types.IntType), types.List{int64(1), int64(2)}, types.List{int64(2), int64(3)}},
 		{"$ and true", "and", types.BoolType, true, true},
 	} {
 		t.Run(tc.form, func(t *testing.T) {
@@ -81,8 +81,8 @@ func (c contractChecker) Resolve(target types.Type, args ...types.Type) (*lang.I
 		}
 		return v
 	}
-	body := &expr.IntrinsicCall{Name: "Add", Result: typ(types.IntType), Args: []expr.Expr{&expr.Ref{Name: "left"}, &expr.Ref{Name: "right"}}}
-	fn := &expr.Function{Params: []expr.Parameter{{Name: "op", Type: typ(target)}, {Name: "left", Type: typ(args[0])}, {Name: "right", Type: typ(args[1])}}, Body: body}
+	body := &expr.Call{Callee: &expr.Str{Text: "Add"}, Args: []expr.Expr{typ(types.IntType), &expr.Ref{Name: "left"}, &expr.Ref{Name: "right"}}}
+	fn := &expr.Func{Params: []expr.Parameter{{Name: "op", Type: typ(target)}, {Name: "left", Type: typ(args[0])}, {Name: "right", Type: typ(args[1])}}, Body: body}
 	fn.SetType(sig)
 	return &lang.Implementation{Expr: fn, Form: "contract.add", Metrics: lang.Metrics{Work: 1}}, nil
 }
@@ -143,9 +143,9 @@ func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 	}
 }
 
-type expressionProvider func(lang.Expr, lang.FunctionValue) (lang.FunctionValue, bool, error)
+type expressionProvider func(lang.Expr, lang.FuncValue) (lang.FuncValue, bool, error)
 
-func (p expressionProvider) Prepare(e lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+func (p expressionProvider) Prepare(e lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 	return p(e, local)
 }
 
@@ -156,20 +156,20 @@ func TestExpressionProviderPreservesSignature(t *testing.T) {
 		provider expressionProvider
 		want     error
 	}{
-		{"missing implementation", func(_ lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
+		{"missing implementation", func(_ lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 			local.Apply = nil
 			return local, true, nil
 		}, nil},
-		{"changed signature", func(_ lang.Expr, local lang.FunctionValue) (lang.FunctionValue, bool, error) {
-			local.Signature = types.Signature(nil, types.StringType)
+		{"changed signature", func(_ lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
+			local.Signature = types.Signature(nil, types.StrType)
 			return local, true, nil
 		}, nil},
-		{"provider error", func(lang.Expr, lang.FunctionValue) (lang.FunctionValue, bool, error) {
-			return lang.FunctionValue{}, false, failure
+		{"provider error", func(lang.Expr, lang.FuncValue) (lang.FuncValue, bool, error) {
+			return lang.FuncValue{}, false, failure
 		}, failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (plan.Compiler{Operations: exec.Registry{}, Provider: tc.provider}).Compile(parse(t, `Ic("Add",1,2)`), types.NeverType, nil)
+			_, err := (plan.Compiler{Operations: exec.Registry{}, Provider: tc.provider}).Compile(parse(t, `"Add"(1,2)`), types.NeverType, nil)
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatal(err)
 			}

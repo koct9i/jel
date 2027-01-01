@@ -58,7 +58,7 @@ func (c *compilation) intrinsicSelector(e expr.Expr) (*expr.Call, string, bool) 
 	if !ok || len(call.Args) != 1 || !c.intrinsicMap(call.Callee) {
 		return nil, "", false
 	}
-	name, ok := call.Args[0].(*expr.String)
+	name, ok := call.Args[0].(*expr.Str)
 	if !ok {
 		return nil, "", false
 	}
@@ -83,16 +83,16 @@ func (c *compilation) intrinsicEntries(name string) ([]lang.Intrinsic, error) {
 			return nil, fmt.Errorf("invalid intrinsic key %T", entry.Key)
 		}
 		entryName, named := key["name"].(string)
-		signature, typed := key["signature"].(*types.FunctionType)
-		function, callable := entry.Value.(lang.FunctionValue)
+		signature, typed := key["signature"].(*types.FuncType)
+		fn, callable := entry.Value.(lang.FuncValue)
 		if !named || !typed || signature == nil || !callable {
 			return nil, fmt.Errorf("invalid intrinsic entry %q", entryName)
 		}
-		intrinsic := lang.Intrinsic{Name: entryName, Function: function, Factory: function.Factory()}
+		intrinsic := lang.Intrinsic{Name: entryName, Func: fn, Factory: fn.Factory()}
 		if err := intrinsic.Check(); err != nil {
 			return nil, err
 		}
-		if !signature.Equal(function.Signature) {
+		if !signature.Equal(fn.Signature) {
 			return nil, fmt.Errorf("invalid intrinsic entry %q", entryName)
 		}
 		entries[entryName] = append(entries[entryName], intrinsic)
@@ -101,13 +101,13 @@ func (c *compilation) intrinsicEntries(name string) ([]lang.Intrinsic, error) {
 	return entries[name], nil
 }
 
-func (c *compilation) resolveIntrinsic(name string, sig *types.FunctionType) (lang.Intrinsic, error) {
+func (c *compilation) resolveIntrinsic(name string, sig *types.FuncType) (lang.Intrinsic, error) {
 	entries, err := c.intrinsicEntries(name)
 	if err != nil {
 		return lang.Intrinsic{}, err
 	}
 	for _, entry := range entries {
-		if entry.Function.Type().Equal(sig) {
+		if entry.Func.Type().Equal(sig) {
 			return entry, nil
 		}
 	}
@@ -124,10 +124,10 @@ func (c *compilation) resolveIntrinsic(name string, sig *types.FunctionType) (la
 			if err := entry.Check(); err != nil {
 				return lang.Intrinsic{}, fmt.Errorf("invalid intrinsic binding %q: %w", name, err)
 			}
-			if entry.Name != name || !entry.Function.Type().Equal(sig) {
+			if entry.Name != name || !entry.Func.Type().Equal(sig) {
 				return lang.Intrinsic{}, fmt.Errorf("invalid intrinsic binding %q", name)
 			}
-			entry.Function = entry.Function.Named(name).WithFactory(entry.Factory)
+			entry.Func = entry.Func.Named(name).WithFactory(entry.Factory)
 			c.intrinsics[name] = append(c.intrinsics[name], entry)
 			return entry, nil
 		}
@@ -139,10 +139,10 @@ func (c *compilation) freezeIntrinsics() error {
 	if c.intrinsics == nil {
 		return nil
 	}
-	var rows []store.Entry[any, lang.FunctionValue]
+	var rows []store.Entry[any, lang.FuncValue]
 	for _, name := range sortedKeys(c.intrinsics) {
 		for _, entry := range c.intrinsics[name] {
-			rows = append(rows, store.Entry[any, lang.FunctionValue]{Key: entry.Key(), Value: entry.Function})
+			rows = append(rows, store.Entry[any, lang.FuncValue]{Key: entry.Key(), Value: entry.Func})
 		}
 	}
 	table, err := memory.NewMap(lang.IntrinsicMapType, rows)
@@ -170,12 +170,12 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, imp
 	if !ok {
 		return implementation, nil
 	}
-	name, named := record.Fields["name"].(*expr.String)
+	name, named := record.Fields["name"].(*expr.Str)
 	typ, typed := record.Fields["signature"].(expr.TypeExpr)
 	if !named || !typed {
 		return implementation, nil
 	}
-	signature, ok := typ.Resolved().(*types.FunctionType)
+	signature, ok := typ.Resolved().(*types.FuncType)
 	if !ok {
 		if !strict {
 			return implementation, nil
@@ -208,7 +208,7 @@ func (c *compilation) matchIntrinsic(name string, inputs []types.Type, result ty
 	}
 	var matches []lang.Intrinsic
 	for _, entry := range entries {
-		sig := entry.Function.Signature
+		sig := entry.Func.Signature
 		if contextual && !slices.EqualFunc(sig.Parameters(), inputs, func(want, got types.Type) bool {
 			return got == types.BlankType || want.Equal(got)
 		}) {
@@ -236,12 +236,49 @@ func (c *compilation) matchIntrinsic(name string, inputs []types.Type, result ty
 	return matches[0], nil
 }
 
-func (c *compilation) checkIntrinsicCall(n *expr.IntrinsicCall, result types.Type) (types.Type, error) {
-	if n.Result != nil {
-		result = n.Result.Resolved()
+// namedCall represents the intrinsic name and optional result selector as
+// ordinary call operands, followed by the actual kernel arguments.
+func namedCall(name string, result expr.TypeExpr, args []expr.Expr) *expr.Call {
+	if result != nil {
+		args = append([]expr.Expr{result}, args...)
 	}
-	inputs := make([]types.Type, len(n.Args))
-	for i, arg := range n.Args {
+	return &expr.Call{Callee: typed(&expr.Str{Text: name}, types.StrType), Args: args}
+}
+
+// namedTarget recognizes only immutable string callees. Applications are never
+// evaluated to discover a name; runtime overload selection is unsupported.
+func (c *compilation) namedTarget(e expr.Expr) (string, bool) {
+	n, ok := e.(*expr.Call)
+	if !ok {
+		return "", false
+	}
+	value, known := c.constantValue(n.Callee)
+	name, ok := value.(string)
+	return name, known && ok
+}
+
+func (c *compilation) checkIntrinsicCall(n *expr.Call, result types.Type) (types.Type, error) {
+	name, _ := c.namedTarget(n)
+	callee := typed(&expr.Str{Text: name}, types.StrType)
+	callee.SetOrigin(n.Callee.Origin())
+	callee.SetOriginal(n.Callee.Original())
+	n.Callee = callee
+	_, selector, args, _ := n.Intrinsic()
+	return c.checkNamedCall(n, name, selector, args, result)
+}
+
+func (c *compilation) checkNamedCall(n *expr.Call, name string, selector expr.TypeExpr, args []expr.Expr, result types.Type) (types.Type, error) {
+	if name == "" {
+		return types.InvalidType, fmt.Errorf("intrinsic call requires a nonempty name")
+	}
+	if selector != nil {
+		result = selector.Resolved()
+	}
+	inputs := make([]types.Type, len(args))
+	for i, arg := range args {
+		if _, blank := arg.(*expr.Blank); blank {
+			return types.InvalidType, fmt.Errorf("intrinsic call requires value arguments")
+		}
 		if c.needsInputs(arg) {
 			inputs[i] = types.BlankType // inference hint, never a runtime blank
 			continue
@@ -252,18 +289,18 @@ func (c *compilation) checkIntrinsicCall(n *expr.IntrinsicCall, result types.Typ
 		}
 		inputs[i] = t
 	}
-	entry, err := c.matchIntrinsic(n.Name, inputs, result, true)
+	entry, err := c.matchIntrinsic(name, inputs, result, true)
 	if err != nil {
 		return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 	}
-	params := entry.Function.Signature.Parameters()
+	params := entry.Func.Signature.Parameters()
 	a := c.state(n)
-	a.views = make([]*lang.Implementation, len(n.Args))
-	for i, arg := range n.Args {
+	a.views = make([]*lang.Implementation, len(args))
+	for i, arg := range args {
 		if inputs[i] != types.BlankType {
 			continue
 		}
-		if params[i].Kind() != types.KindFunction {
+		if params[i].Kind() != types.KindFunc {
 			return types.InvalidType, fmt.Errorf("%s: cannot infer intrinsic argument %d", n.Origin(), i+1)
 		}
 		a.views[i], err = c.ascribe(arg, params[i])
@@ -272,13 +309,14 @@ func (c *compilation) checkIntrinsicCall(n *expr.IntrinsicCall, result types.Typ
 		}
 	}
 	a.intrinsic = &entry
-	n.SetType(entry.Function.Signature.Result())
-	if n.Result == nil {
-		n.Result, err = c.typeSyntax(n.Type(), n.Origin())
+	n.SetType(entry.Func.Signature.Result())
+	if selector == nil {
+		selector, err = c.typeSyntax(n.Type(), n.Origin())
 		if err != nil {
 			return types.InvalidType, err
 		}
 	}
+	n.Args = append([]expr.Expr{selector}, args...)
 	return n.Type(), nil
 }
 
@@ -288,7 +326,7 @@ func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result 
 	if err != nil {
 		return types.InvalidType, err
 	}
-	signature := entry.Function.Signature
+	signature := entry.Func.Signature
 	typ, err := c.typeSyntax(signature, n.Origin())
 	if err != nil {
 		return types.InvalidType, err
@@ -302,7 +340,7 @@ func (c *compilation) selectIntrinsic(n *expr.Call, inputs []types.Type, result 
 		return types.InvalidType, err
 	}
 	expanded := &expr.Call{Callee: require, Args: []expr.Expr{intr, &expr.RecordExpr{Fields: map[string]expr.Expr{
-		"name": &expr.String{Text: name}, "signature": typ,
+		"name": &expr.Str{Text: name}, "signature": typ,
 	}}}}
 	expanded.SetOrigin(n.Origin())
 	expanded.SetOriginal(n.Original())

@@ -68,10 +68,10 @@ Jel retains JSONata-inspired syntax but does not promise source or semantic comp
 | Feature | Jel direction |
 | --- | --- |
 | Path navigation | Shape-preserving projection; no automatic flattening or singleton unwrapping. |
-| Predicate evaluation | Boolean predicates, without implicit truthiness. |
+| Predicate evaluation | Bool predicates, without implicit truthiness. |
 | Empty result | Explicit absence or an empty collection, according to the operation. |
 | JSON objects | Records by default; Maps have distinct semantics. |
-| Function composition | First-class functions and pipeline expressions, extended to callable Maps. |
+| Func composition | First-class functions and pipeline expressions, extended to callable Maps. |
 | Grouping and joining | Explicit collection operations with typed key transformations. |
 | Type checking | Structural inference, nominal identities where needed, runtime validation at dynamic boundaries. |
 
@@ -84,22 +84,22 @@ Jel retains JSONata-inspired syntax but does not promise source or semantic comp
 | `bool` | Logical value. |
 | `int`, `float`, `decimal` | Proposed numeric families, with distinct arithmetic semantics. |
 | `number` | Abstract numeric type covering the supported numeric families. |
-| `string` | Text. |
+| `str` | Text. |
 | `null` | Explicit JSON null; its sole value is `null`. |
 | `unit` | Exactly one value, `unit`; useful for representing presence without payload. |
 | `timestamp`, `duration` | Time coordinates and displacements. |
 | `record` | Named fields with potentially heterogeneous types. |
 | `tuple<A, B, ...>` | Fixed-length heterogeneous product. |
-| `array<V>` | Ordered, positional collection of values. |
+| `list<V>` | Ordered, positional collection of values. |
 | `bag<V>` | Unordered collection retaining multiplicity. |
 | `map<K, V>` | Finite collection with unique keys of type `K` and associated values of type `V`. |
 | `option<V>` | A present value or explicit absence. |
-| `function<A, R>` | Callable mapping defined for arguments of type `A`, subject to ordinary evaluation errors. |
+| `func<A, R>` | Callable mapping defined for arguments of type `A`, subject to ordinary evaluation errors. |
 | `type` | First-class descriptor of a semantic type. |
 | `any`, `never` | Broad unknown/top type and uninhabited bottom type, respectively. |
 
 The exact numeric representations and the status of `bag` as a primitive or library abstraction remain open.
-`array`, `record` and `map` have distinct public semantics even when they can be encoded in terms of one another.
+`list`, `record` and `map` have distinct public semantics even when they can be encoded in terms of one another.
 
 ### 2.2 Records versus Maps
 
@@ -127,7 +127,7 @@ A Map can use non-string keys and need not be representable as a JSON object.
 | --- | --- |
 | `none` | No value of the expected type is present. |
 | `Some(null)` | A value is present, and that value is null. |
-| `[]` | An empty Array. |
+| `[]` | An empty List. |
 | `map {}` | An empty Map, with types inferred from context or explicitly provided. |
 | `unit` | A present value carrying no information. |
 | `0` | A numeric value. |
@@ -136,7 +136,7 @@ A Map can use non-string keys and need not be representable as a JSON object.
 
 For `map<K, option<V>>`, looking up a missing key yields `None`; looking up an existing key with value `None` yields `Some(None)`. Neither mapping nor serialization may silently erase this distinction.
 
-Options are not implicitly unwrapped or lifted through arbitrary operators in the initial design. A program must handle absence explicitly, using matching, `$unwrap`, `$orElse`, or another operation with a declared missing-value policy.
+Options are not implicitly unwrapped or lifted through arbitrary operators in the initial design. A program must handle absence explicitly, using matching, `unwrap`, `orElse`, or another operation with a declared missing-value policy.
 
 ### 2.4 Collection semantics
 
@@ -144,7 +144,7 @@ Options are not implicitly unwrapped or lifted through arbitrary operators in th
 | --- | --- | --- | --- |
 | Record | Field name | Not semantically significant | Unique field names |
 | Tuple | Fixed position | Defined | Values may repeat |
-| Array | Position | Defined | Values may repeat |
+| List | Position | Defined | Values may repeat |
 | Bag | No individual key | Unspecified | Values may repeat |
 | Map | Explicit key | Unspecified unless guaranteed | Keys unique; values may repeat |
 
@@ -159,8 +159,8 @@ Jel inherits JSONata-style variables, path expressions, predicates, function lit
 
 ```jel
 (
-    $active := $.users[$.active = true];
-    $active.{id: $.id, name: $.name}
+    $active := .users[.active = true];
+    $active.{id: .id, name: .name}
 )
 ```
 
@@ -171,26 +171,26 @@ first-class values, and `true`, `false`, `null` and `unit` are immutable builtin
 constants. `$name` refers to a lexical or external variable, with the existing
 builtin fallback when that variable is unbound. Bare names bypass lexical
 shadowing. `$` denotes the current input or collection item; its fields always
-use an explicit path, such as `$.map` or `$.age`. A leading `.field` is shorthand
-for `$.field`, including quoted labels such as `."two words"`. A dot after an
+use an explicit path, such as `.map` or `.age`. A leading dot selects a current
+context field, including quoted labels such as `."two words"`. A dot after an
 expression continues that expression's path. Filters and projections rebind
 `$` without changing builtin name resolution. An unknown bare name is an
 error, even when the input has a field with that name.
 
 ```jel
-map($.users, function($user) { $user.name })
-$mapper := map; $mapper($.users, function($user) { $user.name })
-$T := int; $T($.value)
-$.users[$.age >= 18].name
+map(.users, func($user) { $user.name })
+$mapper := map; $mapper(.users, func($user) { $user.name })
+$T := int; $T(.value)
+.users[.age >= 18].name
 ```
 
-The JSON AST distinguishes builtin references (`{"@builtin":"map"}`),
+The JSON AST distinguishes builtin references (`"map"`),
 lexical references (`{"$":"map"}`) and input fields (`{".":"map"}`).
 Builtin literal constants retain their compact JSON literal encodings.
 
 ### 3.2 Shape-preserving navigation
 
-Field projection over a Record accesses a field. Field projection over an Array or Map applies the field access to each immediate member, preserving the outer collection structure.
+Field projection over a Record accesses a field. Field projection over a List or Map applies the field access to each immediate member, preserving the outer collection structure.
 
 ```jel
 [{name: "Alice"}, {name: "Bob"}].name
@@ -199,39 +199,39 @@ Field projection over a Record accesses a field. Field projection over an Array 
 [{name: "Alice"}].name
 // ["Alice"]
 
-([] : array<{name: string}>).name
-// [] : array<string>
+([] : list<{name: str}>).name
+// [] : list<str>
 ```
 
 For a Map:
 
 ```jel
-$users : map<UserID, {name: string, age: int}>
+$users : map<UserID, {name: str, age: int}>
 $users.name
-// map<UserID, string>
+// map<UserID, str>
 ```
 
 Rules:
 
 - A required Record field has its declared type. An optional field access returns `option<T>`.
 - An unknown field of a closed Record is a type error; access to an open or dynamic Record may require a runtime check or a dynamic field-access operation.
-- Projection over an Array preserves the length and positions. Projection over a Map preserves its support, key type and any traversal order.
+- Projection over a List preserves the length and positions. Projection over a Map preserves its support, key type and any traversal order.
 - Optional projected values remain explicit options, rather than disappearing from the collection.
 - Nested collections do not implicitly flatten or recursively descend through arbitrary levels. Explicit transformations express changes in nesting.
 
 ### 3.3 Predicates and construction
 
-A collection predicate MUST evaluate to `bool`. Filtering a Map retains the keys of matching entries. Filtering an Array preserves relative order and produces a new positional collection.
+A collection predicate MUST evaluate to `bool`. Filtering a Map retains the keys of matching entries. Filtering a List preserves relative order and produces a new positional collection.
 
 ```jel
 .users[.age >= 18]
 $cpu[$ > 0.8]
 ```
 
-The latter predicate tests each Map value. A key-dependent predicate can use the explicit two-argument `$filter(m, function($v, $k) {...})` form.
+The latter predicate tests each Map value. A key-dependent predicate can use the explicit two-argument `filter(m, func($v, $k) {...})` form.
 
-Record and Array construction use JSON-like syntax. A Tuple is an ordered
-product written `(a, b)`, distinct from an Array. A singleton uses `(a,)`;
+Record and List construction use JSON-like syntax. A Tuple is an ordered
+product written `(a, b)`, distinct from a List. A singleton uses `(a,)`;
 `()` denotes Unit. Map construction uses provisional `map {key => value, ...}` syntax. Duplicate Record fields and duplicate Map keys are errors unless an explicitly defined construction operation resolves them.
 
 No ordinary navigation, construction or filter operation unwraps a singleton collection. Flattening, positional indexing and selection by coordinate are separate operations.
@@ -239,20 +239,20 @@ No ordinary navigation, construction or filter operation unwraps a singleton col
 ### 3.4 Composition and pipelines
 
 ```jel
-$.orders[$.status = "completed"]
-    .($.quantity * $.price)
-    ~> $sum()
+.orders[.status = "completed"]
+    .(.quantity * .price)
+    ~> sum()
 ```
 
 The pipeline passes the preceding value as the first argument of a call stage.
 It evaluates that value before the stage callee and its written arguments.
-A String target invokes a named intrinsic with the preceding Tuple spread
+A Str target invokes a named intrinsic with the preceding Tuple spread
 into positional arguments. A type target performs a checked cast or supplies
 a missing type during inference:
 
 ```jel
 (1, 2) ~> "Add" ~> int
-function($x) { $x } ~> function<int, int>
+func($x) { $x } ~> func<int, int>
 ```
 
 A type immediately following an intrinsic name supplies the expected result
@@ -260,9 +260,9 @@ type for overload matching. A result that is already determined is checked
 for cast compatibility instead. The compiler resolves the complete signature before
 invoking the intrinsic; values are not evaluated for matching. General Tuples
 are evaluated once before their elements are passed. A pipeline is not
-function composition: `$compose(f, g)` constructs a new callable.
+function composition: `compose(f, g)` constructs a new callable.
 
-Operators are type-directed. In particular, logical operators require Boolean operands, and numeric operators do not coerce strings to numbers. Map and function operator lifting is specified in §§7 and 10.
+Operators are type-directed. In particular, logical operators require Bool operands, and numeric operators do not coerce strings to numbers. Map and function operator lifting is specified in §§7 and 10.
 
 ## 4. Maps
 
@@ -293,9 +293,9 @@ Typical key types include strings, integers, nominal identifiers, timestamps, im
 Type descriptor values are also keyable. Their key equality is type equality:
 structural descriptors compare structurally, union and intersection member
 order is insignificant, and nominal descriptors preserve declaration identity.
-The descriptor `array<float>` is a valid Type key regardless of whether Array
+The descriptor `list<float>` is a valid Type key regardless of whether List
 or Float values are admissible keys. A compound key such as
-`{name: string, signature: type}` can identify an intrinsic implementation and
+`{name: str, signature: type}` can identify an intrinsic implementation and
 its complete argument/result signature. Internal indexes need not be portable;
 serialized type expressions resolve nominal references in their environment.
 
@@ -317,18 +317,18 @@ containsKey<K, V>(map<K, V>, K)  -> bool
 
 Here `set<K> = map<K, unit>` is an alias, not a separate keyed collection type.
 Enumeration of an unordered Map carries no positional guarantee.
-`entries` may expose a key-preserving Map of entry records; conversion to an ordered Array requires an order or an explicitly selected enumeration policy.
+`entries` may expose a key-preserving Map of entry records; conversion to an ordered List requires an order or an explicitly selected enumeration policy.
 
-A complete Map application `m(k)` is equivalent to `$lookup(m, k)`. Missing keys yield `None`, rather than a key error or a fabricated default.
-`$require(m, k)` may provide strict lookup, returning `V` or reporting a missing-key error.
+A complete Map application `m(k)` is equivalent to `lookup(m, k)`. Missing keys yield `None`, rather than a key error or a fabricated default.
+`require(m, k)` may provide strict lookup, returning `V` or reporting a missing-key error.
 
 ### 4.4 Common specializations
 
 | Concept | Representation |
 | --- | --- |
-| Dictionary | `map<string, V>` |
+| Dictionary | `map<str, V>` |
 | Set | `map<K, unit>` |
-| Multimap | `map<K, bag<V>>` or `map<K, array<V>>` |
+| Multimap | `map<K, bag<V>>` or `map<K, list<V>>` |
 | Indexed table | `map<PrimaryKey, record>` |
 | Time series | `map<timestamp, V>` |
 | Labeled metric vector | `map<Labels, float>` |
@@ -348,7 +348,7 @@ A dimension identifies a coordinate role in a key schema. A dimension has an ide
 
 | Layer | Example |
 | --- | --- |
-| Representation | `string` |
+| Representation | `str` |
 | Coordinate type/domain | `Hostname` |
 | Dimension identity | `sourceHost` or `destinationHost` |
 
@@ -411,7 +411,7 @@ A proper metric is symmetric, nonnegative, satisfies the triangle inequality, an
 | --- | --- | --- | --- | --- | --- |
 | Hostname | — | — | — | — | Nominal identity |
 | Severity | Total | Yes | Not inherent | — | Finite ordinal domain |
-| Integer index | Total | Yes | Yes | Yes | Potential bounds |
+| Int index | Total | Yes | Yes | Yes | Potential bounds |
 | Timestamp | Total | Representation-dependent | Yes | Yes | Duration displacement |
 | Calendar date | Total | Yes | Calendar-day metric | With day displacement | Calendar semantics |
 | Temperature | Total | Representation-dependent | Yes | Yes | Units, origin |
@@ -477,7 +477,7 @@ exclude<K, V>(map<K, V>, set<K>) -> map<K, V>
 rekey<K, L: Key, V>(map<K, V>, (K, V) -> L) -> map<L, V>
 ```
 
-A value transformation returning `option<R>` produces `map<K, option<R>>`, not a smaller Map. Removing absent results is a distinct operation, for example `$compact(m)`, which retains only `Some` entries and unwraps their values.
+A value transformation returning `option<R>` produces `map<K, option<R>>`, not a smaller Map. Removing absent results is a distinct operation, for example `compact(m)`, which retains only `Some` entries and unwraps their values.
 
 ### 6.2 Rekeying and collisions
 
@@ -499,7 +499,7 @@ Here `A + B` denotes the union of disjoint dimension schemas, not value arithmet
 
 ```jel
 $cpu : map<{region: Region, host: Hostname, time: timestamp}, float>
-$grouped := $group($cpu, ["region", "host"])
+$grouped := group($cpu, ["region", "host"])
 // map<{region: Region, host: Hostname}, map<{time: timestamp}, float>>
 ```
 
@@ -512,10 +512,10 @@ Grouping by a value-derived key is also supported conceptually, but it does not 
 An ordinary reduction eliminates collection identity and returns an aggregate. A dimensional reduction groups by the remaining dimensions and aggregates each group.
 
 ```jel
-$sum($cpu)
+sum($cpu)
 // float
 
-$sumOver($cpu, ["host"])
+sumOver($cpu, ["host"])
 // map<{region: Region, time: timestamp}, float>
 ```
 
@@ -583,11 +583,11 @@ Exact alignment fails. Left alignment retains `a`, `b`, `c` with optional B valu
 `align` returns a Map of pairs. `zipWith` aligns and invokes a combining function on each pair. The combining function's signature depends on the alignment policy.
 
 ```jel
-$zipWith($a, $b, "inner", function($x, $y) { $x + $y })
+zipWith($a, $b, "inner", func($x, $y) { $x + $y })
 // map {"b" => 22, "c" => 33}
 
-$zipWith($a, $b, "outer", function($x, $y) {
-    $orElse($x, 0) + $orElse($y, 0)
+zipWith($a, $b, "outer", func($x, $y) {
+    orElse($x, 0) + orElse($y, 0)
 })
 // map {"a" => 10, "b" => 22, "c" => 33, "d" => 4}
 ```
@@ -615,9 +615,9 @@ $cpu > 0.8          // map<K, bool>
 $used / $capacity   // exact support alignment if key schemas agree
 ```
 
-Comparison and logical operators also lift where their operand types support the corresponding scalar operation. A lifted comparison yields a Map of Booleans, not a single Boolean. Whole-Map structural equality is a separate operation, `$equal(A, B)`, available when payloads support structural equality.
+Comparison and logical operators also lift where their operand types support the corresponding scalar operation. A lifted comparison yields a Map of Booleans, not a single Bool. Whole-Map structural equality is a separate operation, `equal(A, B)`, available when payloads support structural equality.
 
-A Map-valued Boolean expression is not implicitly reduced to a scalar predicate. Use `$all`, `$any`, filtering, or another explicit reduction.
+A Map-valued Bool expression is not implicitly reduced to a scalar predicate. Use an explicit Bool reduction or filtering.
 
 Lifting initially acts on one outer collection layer; additional lifting inside nested collection values requires an explicit transformation. Operator overloading must not reinterpret a nested Map operand as a scalar merely to bypass key alignment.
 
@@ -679,7 +679,7 @@ $capacity := map {
     {region: "eu"} => 200.0,
     {region: "us"} => 100.0
 };
-$used / $broadcast($capacity, $keys($used))
+$used / broadcast($capacity, keys($used))
 // {eu,a}: 0.1; {eu,b}: 0.2; {us,c}: 0.3
 ```
 
@@ -698,12 +698,12 @@ Under fixed schemas and compatible exact equality, each compatible pair determin
 ```jel
 $hosts    : map<{region: Region, host: Hostname}, HostInfo>
 $services : map<{region: Region, service: Service}, ServiceInfo>
-$join($hosts, $services)
+join($hosts, $services)
 // map<{region: Region, host: Hostname, service: Service},
 //     tuple<HostInfo, ServiceInfo>>
 ```
 
-For identical schemas, a natural inner join reduces to inner alignment. If one schema is a subset of the other, it reduces to an inner broadcast. If schemas are disjoint, the equivalent operation is a Cartesian product; Jel requires an explicit `$product` rather than silently permitting a disjoint natural join.
+For identical schemas, a natural inner join reduces to inner alignment. If one schema is a subset of the other, it reduces to an inner broadcast. If schemas are disjoint, the equivalent operation is a Cartesian product; Jel requires an explicit `product` rather than silently permitting a disjoint natural join.
 
 Many-to-many joins can expand support substantially. Cardinality restrictions such as one-to-one or many-to-one should be available as checked contracts. Outer joins over incomparable schemas are deferred: an unmatched entry does not necessarily provide enough coordinates to construct a valid result key. A future design must represent unmatched dimensions explicitly or use another result shape.
 
@@ -748,8 +748,8 @@ These notations describe proposed type refinements, not distinct collection fami
 An ordered Map has the same associations as an ordinary Map, plus a permutation of its support. Every existing key occurs exactly once in the traversal sequence. A sorted Map has a traversal sequence satisfying a comparator.
 
 ```jel
-$hosts ~> $sortByKey()
-$hosts ~> $sortBy(function($v, $k) { $v.cpu })
+$hosts ~> sortByKey()
+$hosts ~> sortBy(func($v, $k) { $v.cpu })
 ```
 
 `sortByKey` requires a total semantic key order or an explicitly supplied comparator. Sorting a composite key requires a declared lexicographic dimension priority or another full-key comparator; the existence of an ordered time dimension does not order the entire key schema.
@@ -797,23 +797,23 @@ A window operation should specify its boundaries (inclusive/exclusive), directio
 A Map is a callable value with a finite, known, enumerable support. An ordinary function need not expose an enumerable support. The distinction is semantic, not eager versus lazy evaluation or lookup versus computation.
 
 ```text
-function<K, V>  implements Callable<K, V>
+func<K, V>  implements Callable<K, V>
 map<K, V>       implements Callable<K, option<V>> and Enumerable
 ```
 
 A total function is total at the level of its declared application contract; ordinary evaluation errors, divergence and resource limits are not ruled out merely by its type.
 
-A partial mapping from `K` to `V` can be represented by `function<K, option<V>>`. The operation using the function specifies whether `None` means an undefined mapping or an absent payload. A Map with optional payloads returns `option<option<V>>` on lookup, with the outer option indicating key presence.
+A partial mapping from `K` to `V` can be represented by `func<K, option<V>>`. The operation using the function specifies whether `None` means an undefined mapping or an absent payload. A Map with optional payloads returns `option<option<V>>` on lookup, with the outer option indicating key presence.
 
 ```jel
-$population("Amsterdam")      // option<int> for a map<string, int>
+$population("Amsterdam")      // option<int> for a map<str, int>
 $temperature($t)              // option<float> for a map<timestamp, float>
 $f(3)                         // value of a regular function
 ```
 
 A Map can participate in higher-order operations that accept its callable signature. It cannot automatically substitute for a callable returning an unwrapped `V` unless totality over the relevant domain has been checked or a fallback is provided.
 
-### 10.2 Function composition and value transformation
+### 10.2 Func composition and value transformation
 
 Composition is ordinary application in succession:
 
@@ -826,7 +826,7 @@ For partial mappings, composition is defined only when both applications are def
 ```jel
 $regionOfHost : map<Hostname, Region>
 $capacity     : map<Region, float>
-$hostCapacity := $compose($capacity, $regionOfHost)
+$hostCapacity := compose($capacity, $regionOfHost)
 // map<Hostname, float>, restricted to hosts with a known capacity
 ```
 
@@ -838,8 +838,10 @@ For a Map `m` and a total function `f : V -> R`, `compose(f, m)` equals value ma
 
 For `m : map<K, V>` and `g : J -> K`, precomposition `compose(m, g)` defines a partial mapping from `J` to `V`. Its domain is the preimage of the support of `m` under `g`.
 
+Given a duration `$offset` of one hour:
+
 ```jel
-$shifted := $compose($temperature, function($t) { $t - $duration("1h") })
+$shifted := compose($temperature, func($t) { $t - $offset })
 ```
 
 This is a coordinate pullback, not a forward rekey. The preimage may contain more coordinates than the original support or may not be enumerable. The result is a general partial function unless a finite enumerable domain can be established.
@@ -847,10 +849,10 @@ This is a coordinate pullback, not a forward rekey. The preimage may contain mor
 Sampling or tabulation converts a callable into a Map on a specified finite target support:
 
 ```text
-sample(set<K>, function<K,V>) -> map<K,V>
+sample(set<K>, func<K,V>) -> map<K,V>
 ```
 
-Sampling a `function<K, option<V>>` preserves the optional payload at each coordinate. A strict sampling policy requires every requested coordinate to yield `Some` and unwraps the values into a `map<K, V>`. An inner sampling policy drops undefined coordinates.
+Sampling a `func<K, option<V>>` preserves the optional payload at each coordinate. A strict sampling policy requires every requested coordinate to yield `Some` and unwraps the values into a `map<K, V>`. An inner sampling policy drops undefined coordinates.
 
 ### 10.4 Dimensional slicing and currying
 
@@ -863,7 +865,7 @@ $cpu({host: $h})           // map<{time: timestamp}, float>
 $cpu({time: $t})           // map<{host: Hostname}, float>
 ```
 
-The proposed shorthand is valid when the compiler can identify a proper subset of the declared dimensions. A field not present in the schema is an error. A slice with no matching entries is an empty Map of the residual key type. The explicit `$slice(m, coordinates)` operation is available when a partial binding is dynamic or when application would be ambiguous; `$lookup` always requires a complete key. Open label-set keys use exact lookup unless a slicing contract is declared.
+The proposed shorthand is valid when the compiler can identify a proper subset of the declared dimensions. A field not present in the schema is an error. A slice with no matching entries is an empty Map of the residual key type. The explicit `slice(m, coordinates)` operation is available when a partial binding is dynamic or when application would be ambiguous; `lookup` always requires a complete key. Open label-set keys use exact lookup unless a slicing contract is declared.
 
 Partial application of a composite-key Map is closely related to grouping/currying. A nested Map represents a family of mappings over the remaining coordinates. Currying and flattening are equivalent on observed nonempty groups under disjoint schemas, not necessarily on arbitrary nested Maps containing empty groups.
 
@@ -876,8 +878,8 @@ For compatible total functions `f` and `g`, a lifted operator constructs a new f
 ```
 
 ```jel
-$f := function($x: int) { $x * $x };
-$g := function($x: int) { $x + 1 };
+$f := func($x: int) { $x * $x };
+$g := func($x: int) { $x + 1 };
 $h := $f + $g;
 $h(3)  // 13
 ```
@@ -888,7 +890,7 @@ For a Map and a total function on its key type, the function is evaluated at the
 
 ```jel
 $observed - $expectedModel
-// map<K, float> when $expectedModel : function<K, float>
+// map<K, float> when $expectedModel : func<K, float>
 ```
 
 A scalar can be viewed as a constant function for pointwise operations. Overloads distinguish Map/Map alignment, Map/function application and ordinary scalar broadcasting by operand type. The grammar and generic overload resolution are not finalized.
@@ -898,7 +900,7 @@ A scalar can be viewed as a constant function for pointwise operations. Overload
 An interpolation operator constructs a partial function defined on an explicitly described region of a coordinate domain:
 
 ```text
-interpolate(map<K,V>, Strategy) -> function<K, option<V>>
+interpolate(map<K,V>, Strategy) -> func<K, option<V>>
 ```
 
 The function's behavior at sample coordinates, between sample coordinates, at boundaries, in gaps, and outside its supported region must be specified. Extrapolation is not an implicit consequence of interpolation.
@@ -906,7 +908,7 @@ The function's behavior at sample coordinates, between sample coordinates, at bo
 A fallback operation evaluates a primary partial mapping and, when undefined, an alternative mapping. The presence of an explicitly stored `None` payload does not trigger a missing-key fallback unless the caller chooses an operation that treats such payloads as missing.
 
 ```jel
-$lookupWithDefault := $fallback($overrides, $defaults)
+$lookupWithDefault := fallback($overrides, $defaults)
 ```
 
 Fallback to a general function can produce a mapping defined outside the original finite support, so it need not return a Map. A fallback between two finite Maps can retain enumerable support equal to their union.
@@ -932,7 +934,7 @@ The shared callable abstraction is useful precisely because it does not erase th
 ## 11. First-class operators and partial application
 
 
-In Jel, `(+)` is a value. Its type, `operator<Add>`, tells the checker which operation the caller chose. The argument types tell the checker which overload to bind. That distinction lets the engine recognize addition inside `$reduce` and still use the ordinary call machinery for functions, Maps and partial applications.
+In Jel, `(+)` is a value. Its type, `operator<Add>`, tells the checker which operation the caller chose. The argument types tell the checker which overload to bind. That distinction lets the engine recognize addition inside `reduce` and still use the ordinary call machinery for functions, Maps and partial applications.
 
 ```jel
 $add := (+);
@@ -940,8 +942,8 @@ $double := (*)(_, 2);
 
 $add(2, 3)                     // 5
 $add(2, 3.5)                   // 5.5
-$reduce([1, 2, 3], $add)       // 6
-$map([1.5, 3.5], $double)      // [3.0, 7.0]
+reduce([1, 2, 3], $add)        // 6
+map([1.5, 3.5], $double)       // [3.0, 7.0]
 ```
 
 ### 11.1 Operator values
@@ -955,14 +957,14 @@ Parentheses around a binary operator produce a reference to that operation. Ordi
 | `1 + 2` | The same computation in infix form |
 | `$gt := (>)` | Bind an operator to a lexical name |
 | `$gt(3, 2)` | Call the bound operator |
-| `$reduce([2, 3, 4], (*))` | Pass multiplication as the callback, producing `24` |
-| `$zipWith($a, $b, "exact", (+))` | Add corresponding values after exact key alignment |
+| `reduce([2, 3, 4], (*))` | Pass multiplication as the callback, producing `24` |
+| `zipWith($a, $b, "exact", (+))` | Add corresponding values after exact key alignment |
 
 An operator may be stored in a Record, passed as an argument or returned from a function. These operations preserve its identity whenever the inferred type carries it.
 
 ```jel
 $ops := {combine: (+), test: (>)};
-$chooseCombine := function() { $ops.combine };
+$chooseCombine := func() { $ops.combine };
 
 $chooseCombine()(2, 5)         // 7
 $ops.test(7, 5)               // true
@@ -977,11 +979,11 @@ This draft covers strict binary arithmetic and comparison operators. `(-)` denot
 | Question | Answer for integer addition |
 |---|---|
 | Which operation did the program name? | `operator<Add>` |
-| What callable contract does this use require? | `function<(int, int), int>` |
+| What callable contract does this use require? | `func<(int, int), int>` |
 | What did the checker bind? | `Add(int, int) → int` |
 | Which code will run? | The selected local code or an equivalent provider implementation |
 
-Use `function<(A, B), R>` for the general two-argument contract. This draft reserves `operator<Op>` for identity. Addition and multiplication have distinct types even when their callable signatures coincide.
+Use `func<(A, B), R>` for the general two-argument contract. This draft reserves `operator<Op>` for identity. Addition and multiplication have distinct types even when their callable signatures coincide.
 
 #### Infer at the use site
 
@@ -994,24 +996,24 @@ $add(1, 2.5)                  // Add(int, float) → float
 $add($latency, $offset)       // resolved from the declared operand types
 ```
 
-In a higher-order call, the expected callback signature can supply the missing input types. For `$reduce([1, 2, 3], (+))`, the two inputs and required result are `int`. The checker binds integer addition before evaluating any element. For `$reduce([1, 2, 3], (>))`, the result would be `bool`, so checking fails.
+In a higher-order call, the expected callback signature can supply the missing input types. For `reduce([1, 2, 3], (+))`, the two inputs and required result are `int`. The checker binds integer addition before evaluating any element. For `reduce([1, 2, 3], (>))`, the result would be `bool`, so checking fails.
 
 #### Select one signature explicitly
 
 A function ascription supplies the input types and checks the result. It produces a callable view exposing the chosen signature. The checker can retain the known operation in the bound expression for execution and reflection.
 
 ```jel
-$addInt := (+) : function<(int, int), int>;
-$gtMixed := (>) : function<(int, float), bool>;
+$addInt := (+) : func<(int, int), int>;
+$gtMixed := (>) : func<(int, float), bool>;
 
 $addInt(1, 2)                 // 3
 $gtMixed(3, 2.5)              // true
 $addInt(1, 2.5)               // type error, second argument must be int
 ```
 
-Check the result after resolving the operands. For example, `(+) : function<(int, int), float>` fails if integer addition returns `int`. The requested output type cannot silently insert a cast.
+Check the result after resolving the operands. For example, `(+) : func<(int, int), float>` fails if integer addition returns `int`. The requested output type cannot silently insert a cast.
 
-A parameter declared only as `function<(int, int), int>` can receive addition, multiplication or an ordinary function satisfying that contract. Inside that scope the signature alone cannot justify a sum optimization. A generic parameter `F` with a callable constraint can retain the actual `operator<Add>` identity. The implementation uses this distinction when resolving [callable constraints](impl.md#63-resolve-callable-constraints).
+A parameter declared only as `func<(int, int), int>` can receive addition, multiplication or an ordinary function satisfying that contract. Inside that scope the signature alone cannot justify a sum optimization. A generic parameter `F` with a callable constraint can retain the actual `operator<Add>` identity. The implementation uses this distinction when resolving [callable constraints](impl.md#63-resolve-callable-constraints).
 
 #### One call model
 
@@ -1022,24 +1024,24 @@ A parameter declared only as `function<(int, int), int>` can receive addition, m
 | `(>)(1, 2.5)` | `operator<Gt>` | `int, float` | `bool` |
 | `$double(3.5)` | `partial<operator<Mul>, _, int>` | `float` | `float` |
 | `$prices($sku)` | `map<SKU, Price>` | `SKU` | `option<Price>` |
-| `$f($x)` | `function<A, R>` | `A` | `R` |
+| `$f($x)` | `func<A, R>` | `A` | `R` |
 
 Operator application inherits the operation's existing rules. In particular, `(+)($a, $b)` and `$a + $b` for two Maps require the same key compatibility and exact support checks. For an Int and a Float, `(>)($i, $f)` uses the same exact mixed comparison as `$i > $f`.
 
 ### 11.3 Partial application
 
-A bare `_` occupying a complete argument slot creates a blank. Each blank is an independent parameter, filled from left to right. Functions, operators and Maps support blanks. Type calls require a value argument; use a function such as `function($x: any) { int($x) }` to defer a cast.
+A bare `_` occupying a complete argument slot creates a blank. Each blank is an independent parameter, filled from left to right. Functions, operators and Maps support blanks. Type calls require a value argument; use a function such as `func($x: any) { int($x) }` to defer a cast.
 
 ```jel
 $double     := (*)(_, 2);
 $half       := (/)(_, 2);
 $reciprocal := (/)(1, _);
 $positive   := (>)(_, 0);
-$round2     := $round(_, 2);
-$getUser    := $lookup($users, _);
+$round2     := round(_, 2);
+$getUser    := lookup($users, _);
 $bySKU      := $prices(_);
 
-$map([1, 2, 3], $double)       // [2, 4, 6]
+map([1, 2, 3], $double)        // [2, 4, 6]
 $values[$positive($)]          // retain positive entries
 $withSeven := $f(_, 7, _);
 $withSeven(3, 5)               // equivalent to $f(3, 7, 5)
@@ -1047,7 +1049,7 @@ $withSeven(3, 5)               // equivalent to $f(3, 7, 5)
 
 `(*)(_, 2)` has type `partial<operator<Mul>, _, int>`. The type records the target type, slot order and captured types. The value carries the actual target and captures. This gives `(*)(_, 2)` and `(*)(_, 100)` the same type, while `(/)(_, 2)` and `(/)(2, _)` have different types.
 
-Supply a complete argument list when forming a partial. `(+)(1)` is an arity error. `(+)(1, _)` requests a partial. The parser rejects `(* 2)`. To refer to a field literally named `_` in an argument position, use an explicit projection such as `$._`.
+Supply a complete argument list when forming a partial. `(+)(1)` is an arity error. `(+)(1, _)` requests a partial. The parser rejects `(* 2)`. To refer to a field literally named `_` in an argument position, use an explicit projection such as `._`.
 
 Only choices that depend on the missing arguments need to wait. For example, `$positive` can compare an `int` or a `float` against the captured integer. Its uses can bind different child code. `$prices(_)` captures the Map and waits for a key. Binding some dimensions of a Map, as in `$cpu({host: $h})`, uses Jel’s separate slicing rules.
 
@@ -1056,17 +1058,17 @@ Only choices that depend on the missing arguments need to wait. For example, `$p
 Reflection distinguishes an operation family from a selected signature.
 
 ```jel
-$type((+))                    // operator<Add>
-$type((*))                    // operator<Mul>
-$type($double)                // partial<operator<Mul>, _, int>
-$describe((+)).overloads        // finite declared overloads
-$describe((+)).rules            // parameterized signature rules
-$signature($addInt)             // (int, int) → int
-$describe($addInt).commutative
-$describe($addInt).associative
+type((+))                    // operator<Add>
+type((*))                    // operator<Mul>
+type($double)                // partial<operator<Mul>, _, int>
+describe((+)).overloads       // finite declared overloads
+describe((+)).rules           // parameterized signature rules
+signature($addInt)            // (int, int) → int
+describe($addInt).commutative
+describe($addInt).associative
 ```
 
-The proposed value form of `$describe` exposes the operation's public descriptor. For an explicitly selected operator view it also exposes the selected signature and its declared laws. For an unresolved family, `$signature` requires further specialization when several signatures remain possible. A partial descriptor can show the target and slot types without exposing captures or closure state.
+The proposed value form of `describe` exposes the operation's public descriptor. For an explicitly selected operator view it also exposes the selected signature and its declared laws. For an unresolved family, `signature` requires further specialization when several signatures remain possible. A partial descriptor can show the target and slot types without exposing captures or closure state.
 
 | Metadata | Meaning for planning |
 |---|---|
@@ -1106,10 +1108,12 @@ The standard library should distinguish operations that often appear together in
 
 A generic `rate` must not silently assume counter reset behavior, interpolate gaps or extrapolate endpoints. Counter-specific and gauge-specific rate functions may have distinct contracts.
 
-```jel
-$cpu ~> $window("time", $duration("5m")) ~> $map($mean)
+Given a duration `$period` of five minutes:
 
-$traffic ~> $interpolate("time", "linear") ~> $sample($grid)
+```jel
+$cpu ~> window("time", $period) ~> map(mean)
+
+$traffic ~> interpolate("time", "linear") ~> sample($grid)
 ```
 
 These are illustrative compositions. The library must ultimately define precise window, aggregation, interpolation and sampling policies. In the first example, the result can contain options if the chosen mean operation does not define a value for some windows. In the second, the grid supplies complete output coordinates, including partition dimensions when the series is multidimensional.
@@ -1140,13 +1144,13 @@ The compiler infers types when possible. A declaration may supply an explicit ty
 
 ```jel
 type User = {
-    id: string,
-    name: string,
+    id: str,
+    name: str,
     age: int,
-    email?: string
+    email?: str
 };
 
-$users : map<string, User> := ...;
+$users : map<str, User> := ...;
 ```
 
 A field marked `?` may be absent. An optional field and a required field whose value is `option<T>` are not necessarily equivalent: the latter carries an explicit option value even when its payload is absent.
@@ -1164,8 +1168,8 @@ The compiler must not infer the result shape from the number of matching entries
 Structural Record types compare independently of field declaration order. Nominal types are not interchangeable merely because their representations agree:
 
 ```jel
-type Hostname = nominal string;
-type Username = nominal string;
+type Hostname = nominal str;
+type Username = nominal str;
 ```
 
 `map<Hostname, float>` and `map<Username, float>` have incompatible key domains absent an explicit conversion or matching contract.
@@ -1223,7 +1227,7 @@ Jel prefers explicit conversions to broad implicit coercion.
 1 + "2"          // type error
 1 = "1"          // type error under strict scalar equality
 true and 1       // type error
-$int("42")       // 42, or a conversion error for invalid input
+int(42)         // 42, checked cast
 ```
 
 Where multiple numeric types participate, the implementation must define promotion, result type, rounding and exceptional behavior. Until those rules are settled, examples use homogeneous numeric operands.
@@ -1234,8 +1238,8 @@ Runtime type checks may narrow a value only when the necessary guarantee is alre
 
 ### 14.1 Type values and type constructors
 
-Built-in type names use lower camel case: `int`, `string`, `array<int>`,
-`map<string, int>` and `function<int, int>`. The types of `null`, `unit` and
+Built-in type names use lower camel case: `int`, `str`, `list<int>`,
+`map<str, int>` and `func<int, int>`. The types of `null`, `unit` and
 type descriptors are named `null`, `unit` and `type`. Declared
 nominal names and aliases retain their supplied spelling.
 
@@ -1247,19 +1251,19 @@ the descriptor, for example `type<null>(x)` or `x ~> type<unit>`.
 
 The parser distinguishes constructors by their type arguments: bare `map` is
 the builtin function, `map(values, callback)` calls it, and `map<K, V>` is a
-type value. `function(...) { ... }` constructs a function, while
-`function<A, R>` denotes a function type. `type<T>` remains the explicit
+type value. `func(...) { ... }` constructs a function, while
+`func<A, R>` denotes a function type. `type<T>` remains the explicit
 embedding of type syntax and does not conflict with `type(value)`.
 
 `type` is the semantic runtime type of type descriptors. Named types such as
-`int` and parameterized descriptors such as `array<int>` are first-class values.
+`int` and parameterized descriptors such as `list<int>` are first-class values.
 `type<T>` explicitly embeds type syntax. Type values can be assigned, passed to functions,
 stored in collections and returned from computations.
 
 ```jel
 type(42)             // int
-type("hello")        // string
-type([1, 2, 3])      // array<int>, if inferred with that element type
+type("hello")        // str
+type([1, 2, 3])      // list<int>, if inferred with that element type
 type(null)           // type<null>
 type(unit)           // type<unit>
 type(type<null>)     // type
@@ -1267,8 +1271,8 @@ type(type<unit>)     // type
 type(int)            // type
 type(type)           // type
 
-$t := type<map<string, int>>;
-$t.key                  // string
+$t := type<map<str, int>>;
+$t.key                  // str
 $t.value                // int
 ```
 
@@ -1279,7 +1283,7 @@ argument. Calling the meta-type, `type(x)`, performs reflection. Other
 descriptors use the checked cast and expected-type inference of `x ~> T`.
 Casts can supply missing function parameter types or an intrinsic's result
 type. They validate runtime narrowing; impossible casts are compilation errors.
-Default casts do not coerce `int` to `float` or `string`. Additional conversions
+Default casts do not coerce `int` to `float` or `str`. Additional conversions
 require registered `Cast` intrinsics. Blanks and runtime-dependent type callees
 are rejected. Arguments evaluate once and propagate errors in both cases.
 
@@ -1291,20 +1295,20 @@ reflects a record whose field contains the `int` descriptor, returning
 
 ```jel
 int($value)
-array<number>([1, 2])
-function<int, int>(function($x) { $x })
+list<number>([1, 2])
+func<int, int>(func($x) { $x })
 $T := int; $T($value)
-type<{name: string}>($record)
+type<{name: str}>($record)
 ```
 
 Named types are ordinary values in the builtin namespace, regardless of
 capitalization. This includes declarations supplied by the type resolver,
 such as `app.ID`, `app.id` and `lower`. Structural descriptors and names that
 conflict with grammar keywords can use `type<T>(value)`. Context fields remain
-callable through explicit paths such as `.int(value)` or `$.app.ID(value)`.
+callable through explicit paths such as `.int(value)` or `.app.ID(value)`.
 
 Parameterized descriptors require their type arguments, for example
-`array<int>` or `map<string, int>`. Constructor application checks structural
+`list<int>` or `map<str, int>`. Constructor application checks structural
 requirements such as keyability: `map<any, float>` is rejected because `any`
 does not guarantee a key contract. First-class generic constructor values and
 higher-kinded type support remain open.
@@ -1323,8 +1327,8 @@ Reflection distinguishes several layers of information:
 Proposed operations:
 
 ```text
-staticType(expression)  -> type        // compiler intrinsic
-type(value)          -> type        // runtime descriptor
+staticType(expression) -> type        // compiler intrinsic
+type(value)            -> type        // runtime descriptor
 inferType(value)       -> type        // may inspect values
 schema(value)          -> Schema      // proposed descriptor; possibly absent
 inspect(value)         -> record      // observed properties
@@ -1343,11 +1347,11 @@ Type values expose a recursive semantic description. The core representation may
 | Descriptor kind | Typical properties |
 | --- | --- |
 | Primitive | `name`, `capabilities` |
-| Array / Bag | `element` |
+| List / Bag | `element` |
 | Map | `key`, `value`, `dimensions`, `guarantees` |
 | Record | `fields`, `open` |
 | Tuple | `elements` |
-| Function | `parameters`, `result`, `typeParameters`, `constraints`, `effects` |
+| Func | `parameters`, `result`, `typeParameters`, `constraints`, `effects` |
 | Union / intersection | `members` |
 | Nominal | `identity`, `representation` |
 | Refinement | `base`, `constraints` |
@@ -1359,11 +1363,11 @@ Properties are kind-specific: `Map.key` is not a property of all types. A dynami
 $t := map<{host: Hostname, time: timestamp}, float>;
 $t.kind                    // "map"
 $t.key.kind                // "record"
-$require($t.key.fields, "host").type  // Hostname
+require($t.key.fields, "host").type  // Hostname
 $t.value                   // float
 ```
 
-Descriptor fields contain actual `type` values, not strings encoding their names. The reflective model can itself use Records, Arrays, Maps, options and callable signatures.
+Descriptor fields contain actual `type` values, not strings encoding their names. The reflective model can itself use Records, Lists, Maps, options and callable signatures.
 
 ### 14.4 Record reflection
 
@@ -1371,9 +1375,9 @@ Given a Record type:
 
 ```jel
 type User = {
-    id: string,
-    name: string,
-    email?: string,
+    id: str,
+    name: str,
+    email?: str,
     age: int
 };
 ```
@@ -1385,30 +1389,30 @@ A descriptor may expose the following structure (shown as Jel data, not JSON):
     kind: "record",
     open: false,
     fields: map {
-        "id"    => {type: string, required: true},
-        "name"  => {type: string, required: true},
-        "email" => {type: string, required: false},
+        "id"    => {type: str, required: true},
+        "name"  => {type: str, required: true},
+        "email" => {type: str, required: false},
         "age"   => {type: int, required: true}
     }
 }
 ```
 
-The field collection has type `map<string, FieldDescriptor>`. Ordinary Map operations query this schema:
+The field collection has type `map<str, FieldDescriptor>`. Ordinary Map operations query this schema:
 
 ```jel
-User.fields[required = true]
-User.fields[type = string]
+User.fields[.required = true]
+User.fields[.type = str]
 User.fields.type
 ```
 
-A named transparent alias may have display metadata or a source-level name, but that does not make it semantically different from its target type. `$describe` must distinguish semantic identity from presentation metadata.
+A named transparent alias may have display metadata or a source-level name, but that does not make it semantically different from its target type. `describe` must distinguish semantic identity from presentation metadata.
 
 ### 14.5 Dimension and capability reflection
 
 A Map descriptor exposes its known dimensions as a Map of descriptors, indexed by local dimension name or another declared identifier. Each descriptor provides dimension identity, coordinate type, and semantic capabilities, plus applicable domain metadata.
 
 ```jel
-$type($cpu).dimensions
+type($cpu).dimensions
 ```
 
 Illustrative description:
@@ -1431,10 +1435,10 @@ map {
 Dimension identity strings are illustrative serialized identifiers; the in-language identity may be an opaque value. Capability descriptors, including parameterized instances, are first-class immutable values or a dedicated descriptor kind. Bare names may serve as capability queries rather than concrete instances.
 
 ```jel
-$supports(timestamp, Ordered)          // true
-$supports(timestamp, Metric<duration>) // true
+supports(timestamp, Ordered)          // true
+supports(timestamp, Metric<duration>) // true
 
-$type($cpu).dimensions[$supports($, Ordered)]
+type($cpu).dimensions[supports($, Ordered)]
 ```
 
 The final expression queries dimension-level semantics. A coordinate representation that supports a comparison does not imply every dimension using it declares semantic ordering. The `supports` operation therefore accepts an appropriate type or dimension descriptor; those cases must be distinguished by its contract.
@@ -1444,8 +1448,8 @@ The final expression queries dimension-level semantics. A coordinate representat
 A common application descriptor exposes the argument and result contracts of Maps and functions.
 
 ```jel
-$signature($population)   // string -> option<int>
-$signature($sqrt)         // float -> float (if defined with NaN semantics)
+signature($population)   // str -> option<int>
+signature(sqrt)         // float -> float (if defined with NaN semantics)
 ```
 
 The callable descriptor should include parameter names and types, arity, generic parameters, capability constraints, result type, partiality and declared effects. A Map can additionally expose its finite-support guarantee and named coordinate schema. Partiality metadata distinguishes an optional payload from an undefined application even when their return types look similar.
@@ -1456,35 +1460,35 @@ Reflection exposes public semantic signatures, not arbitrary closure contents, i
 
 | Operation | Meaning |
 | --- | --- |
-| `$type(v)` | Retrieve the reified runtime type descriptor. |
-| `$staticType(expr)` | Retrieve the static type without evaluating `expr`. |
-| `$describe(T)` | Return a structured public descriptor. |
-| `$equalType(A, B)` | Compare semantic type identities. |
-| `$isSubtype(A, B)` | Check a supported type relationship. |
-| `$isAssignable(A, B)` | Check assignment compatibility, where distinct from subtyping. |
-| `$is(v, T)` | Test whether the value's existing runtime type guarantee establishes membership in `T`. |
-| `$validate(v, T)` | Check actual data against `T`, returning validation diagnostics. |
-| `$as(v, T)` | Establish a checked narrower type, or fail; not a conversion. |
-| `$inferType(v)` | Infer a candidate structural type by inspecting data. |
-| `$supports(T, C)` | Test a declared capability or capability constraint. |
-| `$signature(f)` | Obtain the callable application descriptor. |
-| `$schema(v)` / `$inspect(v)` | Obtain declared schema information / observed properties. |
+| `type(v)` | Retrieve the reified runtime type descriptor. |
+| `staticType(expr)` | Retrieve the static type without evaluating `expr`. |
+| `describe(T)` | Return a structured public descriptor. |
+| `equalType(A, B)` | Compare semantic type identities. |
+| `isSubtype(A, B)` | Check a supported type relationship. |
+| `isAssignable(A, B)` | Check assignment compatibility, where distinct from subtyping. |
+| `is(v, T)` | Test whether the value's existing runtime type guarantee establishes membership in `T`. |
+| `validate(v, T)` | Check actual data against `T`, returning validation diagnostics. |
+| `as(v, T)` | Establish a checked narrower type, or fail; not a conversion. |
+| `inferType(v)` | Infer a candidate structural type by inspecting data. |
+| `supports(T, C)` | Test a declared capability or capability constraint. |
+| `signature(f)` | Obtain the callable application descriptor. |
+| `schema(v)` / `inspect(v)` | Obtain declared schema information / observed properties. |
 
-The initial distinction between `$is` and `$validate` is important: an `array<any>` whose current elements are integers may pass actual-content validation against `array<int>` even when its existing runtime descriptor does not establish that guarantee. A successful checked narrowing may return a value with a refined descriptor. The exact return type of validation diagnostics and behavior on unevaluated data remain open.
+The initial distinction between `is` and `validate` is important: an `list<any>` whose current elements are integers may pass actual-content validation against `list<int>` even when its existing runtime descriptor does not establish that guarantee. A successful checked narrowing may return a value with a refined descriptor. The exact return type of validation diagnostics and behavior on unevaluated data remain open.
 
-The initial API should be small; field selection and descriptor traversal are ordinary Jel operations. `=` on scalar Type values may be defined as semantic type equality, while `$equalType` exposes the explicit operation.
+The initial API should be small; field selection and descriptor traversal are ordinary Jel operations. `=` on scalar Type values may be defined as semantic type equality, while `equalType` exposes the explicit operation.
 
 ### 14.8 Type transformations
 
 Types admit their own algebra and can be manipulated by library functions:
 
 ```jel
-$union(int, string)
-$intersection(A, B)
-$optional(User)
-$pick(User, ["id", "name"])
-$omit(User, ["email"])
-$removeDimensions($type($cpu), ["time"])
+union(int, str)
+intersection(A, B)
+optional(User)
+pick(User, ["id", "name"])
+omit(User, ["email"])
+removeDimensions(type($cpu), ["time"])
 ```
 
 A type transformation does not transform a value. Removing `time` from a type descriptor constructs a descriptor with a smaller key schema; transforming a particular Map to that schema requires grouping, reduction, collision handling or another valid operation.
@@ -1522,15 +1526,15 @@ Absence is not an error by itself. A caller chooses when an absent value is acce
 
 ### 15.3 JSON interoperability
 
-Ordinary JSON import produces Records, Arrays, strings, numbers, Booleans and nulls. The JSON numeric import policy and handling of duplicate object member names must be specified; a strict importer should reject ambiguous duplicate names rather than choose an undocumented value.
+Ordinary JSON import produces Records, Lists, strings, numbers, Booleans and nulls. The JSON numeric import policy and handling of duplicate object member names must be specified; a strict importer should reject ambiguous duplicate names rather than choose an undocumented value.
 
 A Map with string keys and JSON-compatible values can be explicitly encoded as an ordinary JSON object when that encoding preserves the intended key associations. Other Maps need a structured encoding, for example:
 
 ```json
 {
   "entries": [
-    {"key": {"host": "a", "time": "2026-12-25T10:00:00Z"}, "value": 0.4},
-    {"key": {"host": "b", "time": "2026-12-25T10:00:00Z"}, "value": 0.8}
+    {"key":{"host":"a","time":"2026-12-25T10:00:00Z"},"value":0.4},
+    {"key":{"host":"b","time":"2026-12-25T10:00:00Z"},"value":0.8}
   ]
 }
 ```
@@ -1549,10 +1553,10 @@ The design favors compact JSONata-like expressions and library functions before 
 | --- | --- |
 | `$x := expr` | Immutable binding in a block. |
 | `expr.field` | Field projection, possibly lifted over a collection. |
-| `expr[predicate]` | Boolean filtering of a collection. |
+| `expr[predicate]` | Bool filtering of a collection. |
 | `expr.(body)` | Contextual mapping, preserving collection shape. |
 | `{field: value}` | Record construction. |
-| `[a, b]` | Array construction. |
+| `[a, b]` | List construction. |
 | `map {k => v}` | Map construction. |
 | `$m(k)` | Complete key application; returns `option<V>`. |
 | `$m({host: h})` | Partial dimension binding for a suitable fixed key schema. |
@@ -1561,7 +1565,7 @@ The design favors compact JSONata-like expressions and library functions before 
 | `x ~> T` | Checked cast or expected type for inference. |
 | `T(x)` | Reflect with `type(x)`; other type values perform checked casts. |
 | `type<T>` | First-class type value. |
-| `function($x) { expr }` | Function literal. |
+| `func($x) { expr }` | Func literal. |
 | `map<K, V>` | Parameterized type expression. |
 | `expr : T` | Type annotation or ascription (not an unchecked cast). |
 
@@ -1653,8 +1657,8 @@ $errors := map {
 $perService := $errors / $requests;
 
 // Aggregate numerator and denominator independently before dividing.
-$byRegion := $sumOver($errors, ["service"])
-           / $sumOver($requests, ["service"]);
+$byRegion := sumOver($errors, ["service"])
+           / sumOver($requests, ["service"]);
 
 // Keep only regions above the threshold, preserving their region keys.
 $alerting := $byRegion[$ > 0.02];
@@ -1665,7 +1669,7 @@ $alerting := $byRegion[$ > 0.02];
 | `eu` | 300 | 10 | ≈ 0.03333 |
 | `us` | 500 | 5 | 0.01 |
 
-The alerting Map contains only `eu`. Its type is still `map<{region: string}, float>`; neither the number of regions nor the numeric observations change that type.
+The alerting Map contains only `eu`. Its type is still `map<{region: str}, float>`; neither the number of regions nor the numeric observations change that type.
 
 If a request coordinate is missing from the errors Map, the original pointwise division fails. A user who wants to interpret absent error counters as zero must choose an explicit alignment/fill policy. Division by zero follows the eventual numeric contract, not the alignment policy.
 
@@ -1674,16 +1678,11 @@ If a request coordinate is missing from the errors Map, the original pointwise d
 Jel expressions have a text form and a JSON form. The text form uses operators and paths. The JSON form represents the same syntax tree with ordinary JSON values and operator names as object keys.
 
 ```jel
-$.users[$.age >= 18].name
+.users[.age >= 18].name
 ```
 
 ```json
-{
-  ".": [
-    {"[]": [{".": "users"}, {">=": [{".": "age"}, 18]}]},
-    "name"
-  ]
-}
+{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}
 ```
 
 Read the outermost key first. The expression selects `name` from the result of filtering `users`. The predicate compares the current user's `age` with the literal number `18`.
@@ -1696,30 +1695,33 @@ An ordinary JSON document becomes a Jel expression only when passed to an expres
 
 | JSON in an expression position | Meaning |
 |---|---|
-| Number, string, Boolean or `null` | Literal value |
-| Array | Array construction. Each item is an expression. |
+| Number, Bool or `null` | Literal value |
+| Str | Builtin reference, such as `"map"` or `"str"` |
+| `{"str":"value"}` | Str literal |
+| JSON array | List construction. Each item is an expression. |
 | Object with exactly one reserved key and no other keys | Operation. The key determines the payload grammar. |
 | Any other object | Record construction. Field names are literal strings and field values are expressions. |
 
 For example, the following Record mixes constant data, field access and computation.
 
 ```jel
-{label: "age", value: $.age, adult: $.age >= 18}
+{label: "age", value: .age, adult: .age >= 18}
 ```
 
 ```json
-{
-  "label": "age",
-  "value": {".": "age"},
-  "adult": {">=": [{".": "age"}, 18]}
-}
+{"label":{"str":"age"},"value":{".":"age"},"adult":{">=":[{".":"age"},18]}}
 ```
 
-The string `"age"` is data. The expression `{".":"age"}` reads a field. Similarly, `"$limit"` is a string and `{"$":"limit"}` reads a variable.
+`{"str":"age"}` constructs a Str value. The expression `{".":"age"}`
+reads a field: path labels are metadata and stay plain strings. Similarly,
+`{"str":"$limit"}` is a Str value and `{"$":"limit"}` reads a variable.
+The builtin type `str` is referenced by `"str"`; its explicit type literal is
+`{"type":"str"}`. Source Str literals keep their quoted spelling.
 
 #### Reserved keys
 
-A key is reserved if it is `Ic`, begins with `$` or `@`, or is a nonempty string made entirely of characters from this fixed alphabet.
+A key is reserved if it is one of the fixed form names below, begins with `$`,
+or is a nonempty string made entirely of characters from this fixed alphabet.
 
 ```text
 ! % & ( ) * + - . / : ; < = > ? [ ] ^ { | } ~
@@ -1730,33 +1732,37 @@ Spaces separate characters in the display. They are outside the alphabet.
 | Key family | Purpose | Examples |
 |---|---|---|
 | Punctuation | Symbolic operators | `+`, `>=`, `.`, `[]`, `()`, `~>` |
-| `Ic` | Named intrinsic call | `{"Ic":["Add",1,2]}` |
 | `$` | Context or variable reference | `{"$":null}`, `{"$":"limit"}` |
 | `$name` | Call a named variable | `{"$sum":[[1,2,3]]}` |
-| `@name` | Language form | `@map`, `@function`, `@literal` |
+| Fixed names | Language form | `str`, `type`, `map`, `func`, `literal` |
 
-In expression positions, an unknown symbolic operator or `@` form is a syntax error. A well-formed `$name` call is resolved later. This keeps recognition independent of the installed standard library. Ordinary field names such as `map`, `function` and `type` remain available.
+The complete fixed set is `str`, `type`, `tuple`, `guard`, `none`, `unit`,
+`operator`, `blank`, `literal`, `record`, `func`, `block`, `map`, `and`,
+`or` and `not`. An unknown symbolic operator is a syntax error. A well-formed
+`$name` call or bare builtin reference is resolved later. Recognition is
+independent of the installed standard library. A single-field Record with a
+reserved name uses an escape, such as `{"record":{"type":"str"}}`.
 
 Reject duplicate JSON object keys before interpreting the tree. Member order carries no meaning. Sequences whose order matters use arrays.
 
 ### 17.2 Operators and paths
 
-In the tables, `E` stands for an expression, `s` for a literal string and `T` for a type expression. An operand list belongs to its operator. An array **inside an operand position** constructs an Array.
+In the tables, `E` stands for an expression, `s` for a literal string and `T` for a type expression. An operand list belongs to its operator. An array **inside an operand position** constructs a List.
 
 | Jel | JSON AST | Meaning |
 |---|---|---|
 | `$` | `{"$":null}` | Current context |
 | `$x` | `{"$":"x"}` | Lexically bound variable |
-| `map` | `{"@builtin":"map"}` | Builtin function value |
-| `int` | `{"@builtin":"int"}` | Builtin type value |
-| `.age` or `$.age` | `{".":"age"}` | Field of the current context |
+| `map` | `"map"` | Builtin function value |
+| `int` | `"int"` | Builtin type value |
+| `.age` | `{".":"age"}` | Field of the current context |
 | `$user.name` | `{".":[{"$":"user"},"name"]}` | Field projection |
-| `.users[.active]` | `{"[]":[{".":"users"},{".":"active"}]}` | Boolean filter |
+| `.users[.active]` | `{"[]":[{".":"users"},{".":"active"}]}` | Bool filter |
 | `.users.(.age * 2)` | `{".()":[{".":"users"},{"*":[{".":"age"},2]}]}` | Contextual projection |
 | `-.x` | `{"-":[{".":"x"}]}` | Unary minus |
 | `.a - .b` | `{"-":[{".":"a"},{".":"b"}]}` | Subtraction |
-| `none` | `{"@none":null}` | Absent option |
-| `unit` | `{"@unit":null}` | Unit value |
+| `none` | `{"none":null}` | Absent option |
+| `unit` | `{"unit":null}` | Unit value |
 
 #### Operand shapes
 
@@ -1765,29 +1771,23 @@ In the tables, `E` stands for an expression, `s` for a literal string and `T` fo
 | `+`, `*`, `/`, `%` | `[E, E]` | Binary arithmetic |
 | `-` | `[E]` or `[E, E]` | Arity selects negation or subtraction |
 | `=`, `!=`, `<`, `<=`, `>`, `>=` | `[E, E]` | Comparison |
-| `@and`, `@or` | `[E, E]` | Logical operators |
-| `@not` | `[E]` | Logical negation |
+| `and`, `or` | `[E, E]` | Logical operators |
+| `not` | `[E]` | Logical negation |
 | `.` | `s` or `[E, s, ...]` | Current field or one or more successive field projections |
 | `[]`, `.()` | `[E, E]` | Collection followed by predicate or projection body |
-| `()` | `[E, ...]` | Callee followed by zero or more arguments |
-| `Ic` | `[s, ...E]` or `[s, {"@type":T}, ...E]` | Intrinsic name, optional result type, then arguments |
+| `()` | `[E, ...]` | Str, Type or callable callee, followed by arguments; a Str callee may take a leading result type selector |
 | `~>` | `[E, Stage, ...]` | Input followed by calls, intrinsic names or type values |
-| `@tuple` | `[E, ...]` | Nonempty Tuple, preserving element order |
+| `tuple` | `[E, ...]` | Nonempty Tuple, preserving element order |
 | `:` | `[E, T]` | Type ascription |
 
 Nesting determines grouping. Preserve the grouping of binary operators even if the operation appears associative. The checker selects scalar arithmetic, Map alignment or callable lifting from operand types.
 
 ```jel
-($.age >= $minimum and $.active) or $override
+(.age >= $minimum and .active) or $override
 ```
 
 ```json
-{
-  "@or": [
-    {"@and": [{">=": [{".": "age"}, {"$": "minimum"}]}, {".": "active"}]},
-    {"$": "override"}
-  ]
-}
+{"or":[{"and":[{">=":[{".":"age"},{"$":"minimum"}]},{".":"active"}]},{"$":"override"}]}
 ```
 
 #### Context and paths
@@ -1795,11 +1795,11 @@ Nesting determines grouping. Preserve the grouping of binary operators even if t
 In a path array, the first item is always an expression. Every following item is a literal field name. Start with `{".":"account"}` to read `account` from the current context.
 
 ```jel
-$.account.owner.address.city
+.account.owner.address.city
 ```
 
 ```json
-{".": [{".": "account"}, "owner", "address", "city"]}
+{".":[{".":"account"},"owner","address","city"]}
 ```
 
 Each filter or contextual projection binds `$` to the current member while evaluating its second operand. A named variable retains its lexical binding. These two trees place the filter in different scopes.
@@ -1809,11 +1809,11 @@ Each filter or contextual projection binds `$` to the current member while evalu
 | `.users.orders[.active]` | `{"[]":[{".":[{".":"users"},"orders"]},{".":"active"}]}` |
 | `.users.(.orders[.active])` | `{".()":[{".":"users"},{"[]":[{".":"orders"},{".":"active"}]}]}` |
 
-The first filters the projected collection. The second filters each user's orders separately. Jel preserves collection shape, so the first expression may fail type checking when each member of the projected collection is itself an Array.
+The first filters the projected collection. The second filters each user's orders separately. Jel preserves collection shape, so the first expression may fail type checking when each member of the projected collection is itself a List.
 
 ### 17.3 Application and pipelines
 
-A named call such as `$sum()` is shorthand for applying a variable. This is why the logical operator `and` uses `@and`. The spelling `$and` would refer to a variable. Its payload is always the argument list, even for one argument.
+A named call such as `$sum()` is shorthand for applying a variable. This is why the logical operator `and` uses `and`. The spelling `$and` would refer to a variable. Its payload is always the argument list, even for one argument.
 
 | Source | Compact JSON | Equivalent general application |
 |---|---|---|
@@ -1822,12 +1822,13 @@ A named call such as `$sum()` is shorthand for applying a variable. This is why 
 | `$sum([1, 2])` | `{"$sum":[[1,2]]}` | `{"()":[{"$":"sum"},[1,2]]}` |
 | `$cpu({host: $h})` | `{"$cpu":[{"host":{"$":"h"}}]}` | `{"()":[{"$":"cpu"},{"host":{"$":"h"}}]}` |
 
-A computed callee uses `()` directly. For example, `$factory(1)(2)` becomes `{"()":[{"$factory":[1]},2]}`. The checker decides whether application invokes a function, looks up a complete Map key, binds a subset of dimensions or applies a known type value as a checked cast. `int($value)` is `{"()":[{"@builtin":"int"},{"$":"value"}]}` and has the same cast semantics as `$value ~> int`.
+A computed callee uses `()` directly. For example, `$factory(1)(2)` becomes `{"()":[{"$factory":[1]},2]}`. The checker decides whether application selects a named intrinsic, invokes a function or operator, looks up a complete Map key, binds a subset of dimensions or applies a known Type value. `int($value)` is `{"()":["int",{"$":"value"}]}` and has the same cast semantics as `$value ~> int`. Calling `type` reflects the argument instead.
 
 A pipeline keeps stages in source order. A call stage receives the preceding
-value as its first argument; its encoded argument list contains only the
+value as its first value argument, after any intrinsic result selector;
+its encoded argument list contains only the
 arguments written explicitly. The input is evaluated once before that callee
-and those arguments. A String stage, including a lexical constant with a compile-time String value,
+and those arguments. A Str stage, including a lexical constant with a compile-time Str value,
 requires a Tuple or Unit and invokes
 the named intrinsic with the Tuple elements, or no arguments for Unit. A type
 value stage is a checked cast; a lexical constant containing that Type value
@@ -1837,8 +1838,8 @@ also supplies a result hint during matching. A known result may still be
 cast when no overload returns exactly the requested target type.
 
 ```jel
-$.orders[$.status = "completed"]
-    .($.quantity * $.price)
+.orders[.status = "completed"]
+    .(.quantity * .price)
     ~> $sum()
 ```
 
@@ -1847,11 +1848,11 @@ $.orders[$.status = "completed"]
   "~>": [
     {
       ".()": [
-        {"[]": [{".": "orders"}, {"=": [{".": "status"}, "completed"]}]},
-        {"*": [{".": "quantity"}, {".": "price"}]}
+        {"[]":[{".":"orders"},{"=":[{".":"status"},{"str":"completed"}]}]},
+        {"*":[{".":"quantity"},{".":"price"}]}
       ]
     },
-    {"$sum": []}
+    {"$sum":[]}
   ]
 }
 ```
@@ -1859,7 +1860,7 @@ $.orders[$.status = "completed"]
 Here `{"$sum":[]}` receives the projected collection. A checker processes the pipeline before checking the arity of its stages.
 
 ```json
-{"~>":[{"@tuple":[1,2]},"Add",{"@type":"int"}]}
+{"~>":[{"tuple":[1,2]},{"str":"Add"},{"type":"int"}]}
 ```
 
 This matches `Add` at `(int, int) -> int` and passes only `1, 2`. A type
@@ -1872,53 +1873,56 @@ evaluation error. Casts with other conversion semantics require a registered
 
 ### 17.4 Operator references and blank arguments
 
-Preserve the distinction between an operator reference, a direct infix expression and a call. The JSON syntax includes two reserved forms, `@operator` for a value and `@blank` for an argument slot. General calls keep the existing `()` payload. A named call keeps its compact `$name` form.
+Preserve the distinction between an operator reference, a direct infix expression and a call. The JSON syntax includes two reserved forms, `operator` for a value and `blank` for an argument slot. General calls keep the existing `()` payload. A lexical variable call keeps its compact `$name` form.
 
 | Source | JSON AST |
 |---|---|
-| `(+)` | `{"@operator":"+"}` |
+| `(+)` | `{"operator":"+"}` |
 | `1 + 2` | `{"+":[1,2]}` |
-| `(+)(1, 2)` | `{"()":[{"@operator":"+"},1,2]}` |
-| `(*)(_, 2)` | `{"()":[{"@operator":"*"},{"@blank":null},2]}` |
-| `$reduce([1, 2, 3], (+))` | `{"$reduce":[[1,2,3],{"@operator":"+"}]}` |
-| `$f(_, 7, _)` | `{"$f":[{"@blank":null},7,{"@blank":null}]}` |
+| `(+)(1, 2)` | `{"()":[{"operator":"+"},1,2]}` |
+| `(*)(_, 2)` | `{"()":[{"operator":"*"},{"blank":null},2]}` |
+| `reduce([1, 2, 3], (+))` | `{"()":["reduce",[1,2,3],{"operator":"+"}]}` |
+| `$f(_, 7, _)` | `{"$f":[{"blank":null},7,{"blank":null}]}` |
 | `operator<Add>` in a type position | `{"operator":"Add"}` |
 
-The parser accepts an operator token such as `+` as the payload of `@operator` when Jel allows it as a value. It resolves the token to the declared operator descriptor. The type form uses the declaration name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `@literal` remains data.
+The parser accepts an operator token such as `+` as the payload of `operator` when Jel allows it as a value. It resolves the token to the declared operator descriptor. The type form uses the declaration name. Unknown tokens, malformed payloads and blanks outside direct argument slots are errors. An expression under `literal` remains data.
 
 AST serialization records expression structure, including explicit intrinsic applications in compiled expressions. Runtime bindings, captures and host function bodies are not encoded. The implementation resolves strict infix nodes and equivalent explicit calls through the same [call machinery](impl.md#6-callable-matching-and-binding).
 
-Intrinsic implementations are named through the builtin Map `$intr`. Its keys
-are `{name: string, signature: type}`, including both argument and result types.
-The special operator `Ic` selects and calls an entry by its name and static
-argument types:
+Intrinsic implementations are named through the builtin Map `intr`. Its keys
+are `{name: str, signature: type}`, including both argument and result types.
+The generic call operator `()` selects and calls an entry when its callee is a
+Str naming an intrinsic. A Type callee performs a checked cast (or reflection
+for `type`); function, operator and Map values follow their application contracts.
+For an intrinsic call, static argument types complete the key:
 
 ```jel
-Ic("Add", 1, 2)
+"Add"(1, 2)
 ```
 
 ```json
-{"Ic":["Add",1,2]}
+{"()":[{"str":"Add"},1,2]}
 ```
 
-The first operand must be a nonempty literal String. An optional second operand
-is a type value selecting the result:
+The intrinsic callee must be a nonempty compile-time Str; a lexical alias of
+a constant Str is also supported. An optional second operand is an explicit
+type value selecting the result:
 
 ```json
-{"Ic":["test.result",{"@type":"string"},1]}
+{"()":[{"str":"test.result"},{"type":"str"},1]}
 ```
 
 In text, the result selector uses a type value:
 
 ```jel
-Ic("test.result", type<string>, 1)
+"test.result"(type<str>, 1)
 ```
 
 The result type participates in matching and is not passed to the kernel.
 The remaining argument types match the signature's parameters exactly.
 Only these arguments are evaluated, once from left to right, stopping on error.
 Selection happens during compilation and bypasses lexical shadowing of `$intr`.
-Blanks are invalid in `Ic`; a lexical function can defer or partially apply it.
+Blanks are invalid in named intrinsic calls; a lexical function can defer or partially apply one.
 The result selector disambiguates entries with equal parameters and different
 result types. An enclosing result ascription can also supply this context.
 Explicit result selectors use type syntax, written `type<T>` in text. When the first kernel
@@ -1930,32 +1934,38 @@ matching, and there is no runtime overload selection.
 An explicit strict Map lookup followed by a function call is also supported:
 
 ```json
-{"()":[
-  {"$require":[
-    {"$":"intr"},
-    {"name":"Add","signature":{"@type":{"->":[{"tuple":["int","int"]},"int"]}}}
-  ]},
-  1, 2
-]}
+{
+  "()": [
+    {
+      "()": [
+        "require",
+        "intr",
+        {"name":{"str":"Add"},"signature":{"type":{"->":[{"tuple":["int","int"]},"int"]}}}
+      ]
+    },
+    1,
+    2
+  ]
+}
 ```
 
-`$require(m, key)` returns a present value or reports a missing-key error;
-ordinary Map application and `$lookup` continue to return Options. Literal
+`require(m, key)` returns a present value or reports a missing-key error;
+ordinary Map application and `lookup` continue to return Options. Literal
 intrinsic signature keys determine the selected function's static type.
-`$intr("Add")(1, 2)` is convenience syntax that uses static call
+`intr("Add")(1, 2)` is convenience syntax that uses static call
 argument types to complete the key. A function ascription can supply an exact
 signature when the result type is needed to disambiguate an overload.
-Lowering emits `Ic` for direct applications of these references. Generated
-calls retain second-operand result selectors, making the complete key recoverable from
+Lowering emits calls with Str callees for direct applications of these
+references. Generated calls retain second-operand result selectors, making the complete key recoverable from
 syntax when loading compiled JSON.
 
-`{"@builtin":"name"}` explicitly references a predefined binding, bypassing
-local declarations. Compilers use this form for generated `$intr` and
-`$require` references. Source `$name` references continue to resolve lexically.
+`"name"` explicitly references a predefined binding, bypassing
+local declarations. Bare builtin names and compiler-generated references use
+this form. Source `$name` references continue to resolve lexically.
 
 Optimization emits calls to selected named kernels. Parameterized kernels use
-named, pure constructors invoked through `Ic`, receiving child kernel functions
-and immutable parameters. Their output is an ordinary function value. A complete name and
+named, pure constructors invoked with Str callees, receiving child kernel
+functions and immutable parameters. Their output is an ordinary function value. A complete name and
 signature key identifies each concrete entry. Reconstructing an executable
 expression requires the same intrinsic contracts and type environment.
 Kernel selection and runtime inputs remain separate; loading never needs
@@ -1963,7 +1973,7 @@ serialized Go functions or live captures.
 
 ### 17.5 Records, Maps and literal data
 
-Use an ordinary object for a Record and `@map` for a Map. Each Map entry is an ordered pair of expressions. This allows computed keys, composite coordinates and duplicate-key diagnostics.
+Use an ordinary object for a Record and `map` for a Map. Each Map entry is an ordered pair of expressions. This allows computed keys, composite coordinates and duplicate-key diagnostics.
 
 ```jel
 map {
@@ -1974,9 +1984,9 @@ map {
 
 ```json
 {
-  "@map": [
-    [{"host": "a", "region": "eu"}, 10],
-    [{"host": "b", "region": "eu"}, {"$": "load"}]
+  "map": [
+    [{"host":{"str":"a"},"region":{"str":"eu"}},10],
+    [{"host":{"str":"b"},"region":{"str":"eu"}},{"$":"load"}]
   ]
 }
 ```
@@ -1985,31 +1995,28 @@ The entry list preserves construction syntax. It gives the resulting Map no trav
 
 #### Escaping operator-shaped data
 
-`@literal` quotes an entire JSON subtree. `@record` treats only its immediate keys as field names and evaluates the field values as expressions.
+`literal` quotes an entire JSON subtree. `record` treats only its immediate keys as field names and evaluates the field values as expressions.
 
 | JSON AST | Result as plain JSON |
 |---|---|
 | `{"+":[1,2]}` | `3` |
-| `{"@literal":{"+":[1,2]}}` | `{"+":[1,2]}` |
-| `{"@record":{"+":{"+":[1,2]}}}` | `{"+":3}` |
-| `{"@literal":{"$":"x"}}` | `{"$":"x"}` |
+| `{"literal":{"+":[1,2]}}` | `{"+":[1,2]}` |
+| `{"record":{"+":{"+":[1,2]}}}` | `{"+":3}` |
+| `{"literal":{"$":"x"}}` | `{"$":"x"}` |
 
-The distinction matters when a transformation removes fields from a Record. An encoder can always use `@record` to prevent a Record with one remaining field from turning into an operation.
+The distinction matters when a transformation removes fields from a Record. An encoder can always use `record` to prevent a Record with one remaining field from turning into an operation.
 
 ### 17.6 Functions and bindings
 
 A parameter is a name without its leading `$`, or an object with `name` and `type`. A function contains an ordered parameter list and one body expression.
 
 ```jel
-function($x: int, $factor) { $x * $factor }
+func($x: int, $factor) { $x * $factor }
 ```
 
 ```json
 {
-  "@function": {
-    "params": [{"name": "x", "type": "int"}, "factor"],
-    "body": {"*": [{"$": "x"}, {"$": "factor"}]}
-  }
+  "func": {"params":[{"name":"x","type":"int"},"factor"],"body":{"*":[{"$":"x"},{"$":"factor"}]}}
 }
 ```
 
@@ -2024,17 +2031,17 @@ A block contains zero or more bindings followed by one result expression. Each `
 ```jel
 (
     $minimum : int := 18;
-    $adults := $.users[$.age >= $minimum];
-    $adults.{id: $.id, name: $.name}
+    $adults := .users[.age >= $minimum];
+    $adults.{id: .id, name: .name}
 )
 ```
 
 ```json
 {
-  "@block": [
-    {":=": [{"name": "minimum", "type": "int"}, 18]},
-    {":=": ["adults", {"[]": [{".": "users"}, {">=": [{".": "age"}, {"$": "minimum"}]}]}]},
-    {".()": [{"$": "adults"}, {"id": {".": "id"}, "name": {".": "name"}}]}
+  "block": [
+    {":=":[{"name":"minimum","type":"int"},18]},
+    {":=":["adults",{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]}]},
+    {".()":[{"$":"adults"},{"id":{".":"id"},"name":{".":"name"}}]}
   ]
 }
 ```
@@ -2043,7 +2050,7 @@ A binding is valid only in a binding position and cannot declare a contextual
 parameter. Parentheses used solely for grouping disappear into the tree structure.
 
 An executable guard has the form
-`{"@guard":{"checks":[refs...],"then":expr,"else":expr}}`. Every check is a
+`{"guard":{"checks":[refs...],"then":expr,"else":expr}}`. Every check is a
 reference to a raw binding. The fast branch runs when every binding is a native
 Int or a partial with one native Int capture; otherwise the fallback runs.
 Checks never fetch stored scalar values. Exactly one branch is evaluated.
@@ -2052,16 +2059,18 @@ This JSON-only form preserves the fallback required by capture-sensitive fusion.
 
 ### 17.7 Type expressions
 
-Type positions have their own grammar. A bare string names a type in that grammar. In an ordinary expression position the same string is a literal. Use `@type` to embed a type expression as a value.
+Type positions have their own grammar. A bare string names a type in that
+grammar; in an expression position it references a builtin value. Use `type`
+to embed a complete type expression as a value, and `str` for a Str literal.
 
 | Jel | JSON in a type position |
 |---|---|
 | `int` | `"int"` |
-| `array<int>` | `{"array":"int"}` |
-| `option<string>` | `{"option":"string"}` |
-| `map<string, int>` | `{"map":["string","int"]}` |
-| `{host: Hostname, time: timestamp}` | `{"@record":{"host":"Hostname","time":"timestamp"}}` |
-| `function<int, bool>` | `{"->":["int","bool"]}` |
+| `list<int>` | `{"list":"int"}` |
+| `option<str>` | `{"option":"str"}` |
+| `map<str, int>` | `{"map":["str","int"]}` |
+| `{host: Hostname, time: timestamp}` | `{"record":{"host":"Hostname","time":"timestamp"}}` |
+| `func<int, bool>` | `{"->":["int","bool"]}` |
 | `partial<operator<Add>, _, int>` | `{"partial":[{"operator":"Add"},"_","int"]}` |
 | `A \| B` | `{"\|":["A","B"]}` |
 | `A & B` | `{"&":["A","B"]}` |
@@ -2075,18 +2084,13 @@ map {} : map<{host: Hostname, time: timestamp}, float>
 ```
 
 ```json
-{
-  ":": [
-    {"@map": []},
-    {"map": [{"@record": {"host": "Hostname", "time": "timestamp"}}, "float"]}
-  ]
-}
+{":":[{"map":[]},{"map":[{"record":{"host":"Hostname","time":"timestamp"}},"float"]}]}
 ```
 
 Use **a type as a value** when an expression needs a type descriptor.
 
 ```json
-{"@type": {"map": ["string", "int"]}}
+{"type":{"map":["str","int"]}}
 ```
 
 `_` is a type placeholder only inside a `partial` slot. Partial types retain
@@ -2101,7 +2105,7 @@ An expression reader can validate the tree without an input schema or a function
 1. Parse JSON while detecting duplicate object keys and retaining numeric precision.
 2. In each expression position, apply the classification in [section 17.1](#171-reading-an-expression).
 3. Check each reserved form's payload, arity and allowed position.
-4. Recurse according to the payload grammar. Skip raw data under `@literal`.
+4. Recurse according to the payload grammar. Skip raw data under `literal`.
 5. Resolve names, check types and select operations in a separate pass.
 
 | Input | Expected outcome |
@@ -2109,15 +2113,15 @@ An expression reader can validate the tree without an input schema or a function
 | `{"+":[1]}` | Syntax error. Addition requires two operands. |
 | `{"()":[]}` | Syntax error. The callee is missing. |
 | `{"$sum":42}` | Syntax error. A named call requires an argument list. |
-| `{"@map":[[1]]}` | Syntax error. An entry requires a key and a value. |
-| `{"@unknown":[]}` | Syntax error. Unknown language form. |
+| `{"map":[[1]]}` | Syntax error. An entry requires a key and a value. |
+| `{"!?":[]}` | Syntax error. Unknown symbolic operator. |
 | `{"$unknown":[]}` | Valid syntax. Resolve the name in the environment. |
 | `{"[]":[[1,2],0]}` | Valid syntax. Type checking rejects a numeric predicate. |
-| `{"@literal":{"@unknown":[]}}` | Valid literal data. No operator lookup inside the payload. |
+| `{"literal":{"type":"str"}}` | Valid literal data. No operator lookup inside the payload. |
 
-A tree walker should use the same operand rules as the validator. In `{".":[{"$":"user"},"name"]}`, the base is an expression and `"name"` is a field label. In `{"$f":[[1,2]]}`, the call has one argument and the Array has two elements.
+A tree walker should use the same operand rules as the validator. In `{".":[{"$":"user"},"name"]}`, the base is an expression and `"name"` is a field label. In `{"$f":[[1,2]]}`, the call has one argument and the List has two elements.
 
-Possible library operations include `$parse`, `$format`, `$operator`, `$children`, `$walk` and `$rewrite`. A rewrite must preserve the distinction between expression positions, names, types and raw data.
+Possible library operations include `parse`, `format`, `operator`, `children`, `walk` and `rewrite`. A rewrite must preserve the distinction between expression positions, names, types and raw data.
 
 ### 17.9 Normalization and round trips
 
@@ -2126,18 +2130,18 @@ Two accepted JSON trees can describe the same syntax. A canonical writer uses th
 - Prefer `{"$f":[42]}` over `{"()":[{"$":"f"},42]}` when the callee is a variable.
 - Combine consecutive field projections into one path array. Keep the initial context access as `{".":"name"}`. Preserve filter and contextual projection boundaries.
 - Combine consecutive left-associated pipeline stages in one `~>` list. Keep the pipeline itself in the syntax tree.
-- Emit Records as plain objects unless the single-key rule requires `@record`.
-- Expand `@literal` into constant expressions recursively, escaping every operator-shaped Record with `@record`. Never evaluate the quoted subtree during expansion.
+- Emit Records as plain objects unless the single-key rule requires `record`.
+- Expand `literal` into constant expressions recursively, escaping every operator-shaped Record with `record`. Never evaluate the quoted subtree during expansion.
 - Preserve binary grouping, argument order, binding order and Map entry order. Leave algebraic simplification to later passes.
 
 For example, the following input and canonical output describe the same call.
 
 ```json
-{"()": [{"$": "f"}, {".": [{".": [{".": "user"}, "address"]}, "city"]}]}
+{"()":[{"$":"f"},{".":[{".":[{".":"user"},"address"]},"city"]}]}
 ```
 
 ```json
-{"$f": [{".": [{".": "user"}, "address", "city"]}]}
+{"$f":[{".":[{".":"user"},"address","city"]}]}
 ```
 
 For a valid tree `e`, normalization should be idempotent. Where the text grammar can express the tree, formatting and parsing should reproduce its canonical form.
@@ -2171,7 +2175,7 @@ The following principles consolidate the direction of the language discussed so 
 - Use **Map** as the universal keyed collection name.
 - Treat a Map as a finite partial function with unique keys, a stable enumerable support and typed values.
 - Preserve collection shape, nesting and key identity by default.
-- Distinguish Records, Arrays, Maps, absence and explicit null.
+- Distinguish Records, Lists, Maps, absence and explicit null.
 - Separate coordinate capabilities from entry ordering and physical storage.
 - Make matching, alignment and value combination independent concepts.
 - Support explicit dimensional projection, grouping, reduction, broadcasting and joining.
@@ -2191,7 +2195,7 @@ To make the specification coherent, this document chooses the following candidat
 | Options | Explicit tagged absence, including nested options; no general automatic option lifting. |
 | Partial call syntax | Proper subsets of a known fixed coordinate schema produce slices; dynamic ambiguity uses an explicit operation. |
 | Map/function arithmetic | Evaluate functions on the Map support; require partial functions to cover that support by default. |
-| Function composition | Partial composition restricts the domain; strict and option-preserving alternatives are separate. |
+| Func composition | Partial composition restricts the domain; strict and option-preserving alternatives are separate. |
 | Nested arithmetic | Lift one outer layer initially; additional nested lifting explicit. |
 | Map ordering | Unordered by default; unary operations preserve valid guarantees; ambiguous binary results do not promise order. |
 | All-dimension aggregation | Returns a `map<unit,R>`; an empty input produces no observed group. |
@@ -2208,7 +2212,7 @@ To make the specification coherent, this document chooses the following candidat
 | Grammar | Path evaluation scope, key context, predicates versus indexing, partial application, pattern matching, declarations, imports and operator precedence. |
 | Type foundations | Exact structural subtyping rules, open records, union/intersection normalization, nominal identity and recursive types. |
 | Generics | Dimension-polymorphic signatures, static schema transformations, generic constraints, overload resolution and variance. |
-| Numeric semantics | Integer precision, decimal and float representations, JSON number import, numeric promotion, division, overflow, NaN and key canonicalization. |
+| Numeric semantics | Int precision, decimal and float representations, JSON number import, numeric promotion, division, overflow, NaN and key canonicalization. |
 | Dimensions | Namespace/identity model, whether dimension declarations are first-class, custom capabilities, units and domain constraints. |
 | Open label schemas | Missing-label semantics, heterogeneous coordinate sets, on/ignoring matching and cardinality checks. |
 | Ordering | Exact refinement syntax, sort tie-breaks, propagation across joins and stable enumeration policies. |
@@ -2216,7 +2220,7 @@ To make the specification coherent, this document chooses the following candidat
 | Temporal library | Timestamp precision, time zones, calendar durations, interpolation, window boundaries and counter-reset semantics. |
 | Reflection | Public descriptor schema, capability-instance representation, type equality normalization and recursive descriptor serialization. |
 | Validation | Diagnostics, validation of lazy/remote values, trusted versus checked schemas and checked narrowing API. |
-| Collection model | Whether Bag and Tuple are primitives or library abstractions; nested Map and Array lifting rules. |
+| Collection model | Whether Bag and Tuple are primitives or library abstractions; nested Map and List lifting rules. |
 | Errors and effects | Error propagation and recovery, effects system, external sources and resource-limit semantics. |
 | Interchange | Lossless encoding for typed Maps, options, nominal types and descriptors; JSON compatibility policy. |
 | Implementation | See the separate [implementation design](impl.md) for the architecture, planning and host integration. |

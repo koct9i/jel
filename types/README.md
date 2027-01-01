@@ -6,27 +6,36 @@ assignability and host schema validation. Type expression syntax belongs to
 [expr](../expr/README.md). [plan](../plan/README.md#type-resolution) resolves that
 syntax into runtime descriptors.
 
-Language names use lower camel case, including `int`, `array<int>` and
-`map<string, int>`. The descriptors for null, unit and type values are named
+The text type is named `str` in Jel and uses Go `string` values. Its Go
+descriptor and kind identifiers are `types.StrType` and `types.KindStr`.
+
+Ordered collections use `list<T>` and callable signatures use `func<A, R>`.
+Their Go APIs use `types.ListOf`, `types.ListType`, `types.FuncOf` and
+`types.FuncType`.
+
+Project identifiers follow the language names: use `List`, `Func`, `Str`,
+`Int` and `Bool` consistently in descriptors, AST nodes, stores and kernel helpers.
+
+Language names use lower camel case, including `int`, `list<int>` and
+`map<str, int>`. The descriptors for null, unit and type values are named
 `null`, `unit` and `type`. Bare `null` and `unit` denote literal values;
 `type<null>` and `type<unit>` denote their descriptors in expressions.
 Annotations and type arguments use `null` and `unit` directly. These
-spellings are shared by the resolver, descriptor display and serialized type
-syntax. Go API identifiers such as `types.IntType` and `types.Type` retain
-their exported names. Nominal declarations and aliases preserve their supplied
-names.
+spellings are shared by the resolver, descriptor display, serialized type
+syntax and the exported Go type families. Nominal declarations and aliases
+preserve their supplied names.
 
 Use the `types.Type` interface directly for schema fields, arguments and
 results. The concrete descriptor identifies the exact Jel type. For example,
-`types.IntType` holds a `*types.Int`, `types.ArrayOf(types.IntType)` returns
-a `*types.ArrayType`, and `types.FunctionOf` returns a `*types.FunctionType`
+`types.IntType` holds a `*types.Int`, `types.ListOf(types.IntType)` returns
+a `*types.ListType`, and `types.FuncOf` returns a `*types.FuncType`
 with `Argument()` and `Result()` methods. Unions and intersections may simplify
 to a single member, so their constructors return `types.Type`.
 
 Generic mixins share operations across descriptors. The assignment mixin
 checks both schemas once and defaults to exact equality. Numeric scalars
-add widening to `number`. Array, Bag and Option share element covariance.
-Function arguments are contravariant and results are covariant.
+add widening to `number`. List, Bag and Option share element covariance.
+Func arguments are contravariant and results are covariant.
 
 Use the shared primitive descriptors and constructors to obtain initialized
 descriptors. Copy the interface when passing a descriptor around. A zero
@@ -60,7 +69,7 @@ descriptor in that environment. Compilers use it when emitting type values,
 including nominal declarations whose display name differs from their alias.
 
 ```go
-host := types.Nominal("infra.Host", types.StringType)
+host := types.Nominal("infra.Host", types.StrType)
 env, err := types.NewResolver(map[string]types.Type{
     "infra.Host": host,
     "Sample":     types.FloatType,
@@ -88,17 +97,17 @@ under multiple names. Binding a name to an existing descriptor creates a
 transparent alias. Built-in names are reserved.
 
 Use `Resolve(name, args...)` for checked constructor application. Direct
-constructors such as `ArrayOf` and `MapOf` build descriptors for Go callers.
+constructors such as `ListOf` and `MapOf` build descriptors for Go callers.
 Call `Check()` on a directly constructed schema to catch invalid arguments
 and inadmissible keys. Compilation and `Validate` also check schemas.
 
 | Form | Rule |
 | --- | --- |
-| `array`, `bag`, `option` | One element type |
+| `list`, `bag`, `option` | One element type |
 | `tuple` | One or more ordered types |
 | `map` | A keyable key type and a value type |
 | `set<K>` | Alias for `map<K, unit>` |
-| `function` or `->` | Argument type and result type |
+| `func` or `->` | Argument type and result type |
 | `RecordOf` | A closed set of named fields |
 | `\|`, `&` | Two or more members in source syntax |
 
@@ -110,10 +119,10 @@ numeric types under `number`. Record fields must match by name. Map keys are
 invariant, Map values covariant and function arguments contravariant.
 Union and intersection checks are conservative.
 
-The initial key policy admits `bool`, `int`, `string`, `timestamp`, `duration`,
+The initial key policy admits `bool`, `int`, `str`, `timestamp`, `duration`,
 `null`, `unit`, `type`, nominal types with keyable representations,
-and Records and Tuples of keyable components. A Type key is a descriptor value: `array<float>` and
-function descriptors can be keys even though Array and function values cannot.
+and Records and Tuples of keyable components. A Type key is a descriptor value: `list<float>` and
+function descriptors can be keys even though List and function values cannot.
 
 `types.KeyID(t)` returns an opaque process-local identity key for a checked
 descriptor. Two keys are equal exactly when the descriptors are `Equal`.
@@ -124,7 +133,7 @@ serialized type expressions resolve declarations through the supplied resolver.
 
 ## Callable descriptors
 
-Use `function<K, option<V>>` for a function that can return no value
+Use `func<K, option<V>>` for a function that can return no value
 for a key. A `map<K, V>` has the same lookup result and also supports
 enumerating its entries.
 
@@ -149,7 +158,7 @@ instances and indexes their names, source spellings and lexical builtin names.
 location and type of each capture. Use `BlankType` for a missing argument.
 A blank is invalid as a standalone schema.
 
-`Signature(params, result)` builds a Function descriptor and
+`Signature(params, result)` builds a Func descriptor and
 `Parameters()` recovers the positional types. Multiple parameters use
 a Tuple and zero parameters use Unit. A single Tuple or Unit parameter
 uses a one-slot Tuple to preserve arity. The [language contracts](../lang/README.md) supply the runtime operator,
@@ -169,13 +178,13 @@ schema declaring a nominal type establishes its identity at the boundary.
 
 | Jel type | Go representation |
 | --- | --- |
-| Bool, Int, String | `bool`, `int64`, `string` |
+| Bool, Int, Str | `bool`, `int64`, `string` |
 | Float, Decimal | `float64`, a valid numeric `json.number` |
 | Number | Any of the Int, Float or Decimal representations |
 | Null, Unit | `nil`, `struct{}{}` |
 | Timestamp, Duration | `time.Time`, `time.duration` |
 | Record | `types.Record` or `map[string]any` |
-| Array | `types.Array`, `[]any` or a typed `store.Array[V]` |
+| List | `types.List`, `[]any` or a typed `store.List[V]` |
 | Map | A typed `store.Map[K, V]` |
 | Tuple, Option | `types.Tuple`, `store.Option[V]` |
 | Type | A checked `types.Type` |

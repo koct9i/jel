@@ -127,11 +127,11 @@ func (c *expressionChecker) typeSyntax(t types.Type) (expr.TypeExpr, error) {
 func (c *expressionChecker) literal(value Value) (expr.Expr, error) {
 	switch v := value.(type) {
 	case string:
-		return typedExpression(&expr.String{Text: v}, types.StringType), nil
+		return typedExpression(&expr.Str{Text: v}, types.StrType), nil
 	case int64:
-		return typedExpression(&expr.Integer{N: v}, types.IntType), nil
+		return typedExpression(&expr.Int{N: v}, types.IntType), nil
 	case bool:
-		return typedExpression(&expr.Boolean{Value: v}, types.BoolType), nil
+		return typedExpression(&expr.Bool{Value: v}, types.BoolType), nil
 	case types.Type:
 		return c.typeSyntax(v)
 	case nil:
@@ -141,20 +141,20 @@ func (c *expressionChecker) literal(value Value) (expr.Expr, error) {
 	}
 	return nil, fmt.Errorf("unserializable intrinsic parameter %T", value)
 }
-func (c *expressionChecker) intrinsicRef(name string, sig *types.FunctionType) (expr.Expr, error) {
+func (c *expressionChecker) intrinsicRef(name string, sig *types.FuncType) (expr.Expr, error) {
 	typ, err := c.typeSyntax(sig)
 	if err != nil {
 		return nil, err
 	}
-	key := typedExpression(&expr.RecordExpr{Fields: map[string]expr.Expr{"name": typedExpression(&expr.String{Text: name}, types.StringType), "signature": typ}}, lang.IntrinsicKeyType)
+	key := typedExpression(&expr.RecordExpr{Fields: map[string]expr.Expr{"name": typedExpression(&expr.Str{Text: name}, types.StrType), "signature": typ}}, lang.IntrinsicKeyType)
 	return typedExpression(&expr.Call{Callee: &expr.Ref{Name: "require", Builtin: true}, Args: []expr.Expr{&expr.Ref{Name: "intr", Builtin: true}, key}}, sig), nil
 }
-func (c *expressionChecker) constructor(name string, result *types.FunctionType, args ...expr.Expr) (expr.Expr, error) {
+func (c *expressionChecker) constructor(name string, result *types.FuncType, args ...expr.Expr) (expr.Expr, error) {
 	typ, err := c.typeSyntax(result)
 	if err != nil {
 		return nil, err
 	}
-	return typedExpression(&expr.IntrinsicCall{Name: name, Result: typ, Args: args}, result), nil
+	return typedExpression(&expr.Call{Callee: typedExpression(&expr.Str{Text: name}, types.StrType), Args: append([]expr.Expr{typ}, args...)}, result), nil
 }
 func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
 	if k.intrinsic == "" {
@@ -166,15 +166,15 @@ func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			return c.constructor("jel.code.operator.v1", k.FunctionType(), ref)
+			return c.constructor("jel.code.operator.v1", k.FuncType(), ref)
 		}
-		return c.intrinsicRef(k.intrinsic, k.FunctionType())
+		return c.intrinsicRef(k.intrinsic, k.FuncType())
 	}
 	children := codeChildren(k)
 	if k.Form == "ScaleShift" {
 		children = []*Code{k.Children[1].Children[0].Child, k.Children[0].Children[0].Child}
 	}
-	if k.Form == "array.compare" {
+	if k.Form == "list.compare" {
 		children = []*Code{k.Children[1].Child, k.Children[0].Child}
 	}
 	args := make([]expr.Expr, 0, len(children)+len(k.parameters))
@@ -192,5 +192,5 @@ func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
 		}
 		args = append(args, v)
 	}
-	return c.constructor(k.intrinsic, k.FunctionType(), args...)
+	return c.constructor(k.intrinsic, k.FuncType(), args...)
 }

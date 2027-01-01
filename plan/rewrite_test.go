@@ -31,15 +31,15 @@ func TestRewriteFusion(t *testing.T) {
 	source := tree.Root().(*expr.Binary)
 	input := source.Left.(*expr.Binary).Left
 	wire := canonical(t, tree)
-	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, tree, types.ArrayOf(types.IntType))
+	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, tree, types.ListOf(types.IntType))
 	plan, ok := p.Root().(*expr.Call)
 	if !ok {
 		t.Fatalf("expected fused call, got %T", p.Root())
 	}
-	if selectedForm(plan) != "array.compare" || !hasIntrinsic(plan, "Gt") || !hasIntrinsic(plan, "Mul") || len(plan.Args) != 4 {
+	if selectedForm(plan) != "list.compare" || !hasIntrinsic(plan, "Gt") || !hasIntrinsic(plan, "Mul") || len(plan.Args) != 4 {
 		t.Fatal("missing fused expression")
 	}
-	if !plan.Type().Equal(types.ArrayOf(types.BoolType)) || plan.Origin() != source.Origin() ||
+	if !plan.Type().Equal(types.ListOf(types.BoolType)) || plan.Origin() != source.Origin() ||
 		plan.Original() != source || plan.Args[1].Original() != input || plan.Args[3].Original() != source.Right {
 		t.Fatal("lost source or result type")
 	}
@@ -51,9 +51,9 @@ func TestRewriteFusion(t *testing.T) {
 	}
 	// Editing either the inspection tree or the source cannot modify a program.
 	plan.Args[0] = &expr.Null{}
-	source.Right.(*expr.Integer).N = 99
-	got, err := p.Eval(expr.Array{int64(1), int64(2)}, nil)
-	if err != nil || !reflect.DeepEqual(got, expr.Array{false, true}) {
+	source.Right.(*expr.Int).N = 99
+	got, err := p.Eval(expr.List{int64(1), int64(2)}, nil)
+	if err != nil || !reflect.DeepEqual(got, expr.List{false, true}) {
 		t.Fatal(got, err)
 	}
 	if data := p.SourceJSON(); canonical(t, decode(t, string(data))) != wire {
@@ -62,14 +62,14 @@ func TestRewriteFusion(t *testing.T) {
 }
 
 func preferUnfused(c plan.Candidate[expr.Expr]) plan.Cost {
-	if c.Form == "array.compare" {
+	if c.Form == "list.compare" {
 		c.Local.Traversals = 3
 	}
 	return c.Local
 }
 
-func TestRewriteStoredArray(t *testing.T) {
-	schema := types.ArrayOf(types.IntType)
+func TestRewriteStoredList(t *testing.T) {
+	schema := types.ListOf(types.IntType)
 	for _, source := range []string{"($ * 2) > 3", "(>)((*)($,2),3)"} {
 		tree := parse(t, source)
 		fused := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, tree, schema)
@@ -81,13 +81,13 @@ func TestRewriteStoredArray(t *testing.T) {
 			var previous string
 			for _, p := range []*plan.Program{regular, fused} {
 				reads := 0
-				src, err := generated.NewArray(schema, len(values), func(_ context.Context, i int) (int64, error) { reads++; return values[i], nil })
+				src, err := generated.NewList(schema, len(values), func(_ context.Context, i int) (int64, error) { reads++; return values[i], nil })
 				if err != nil {
 					t.Fatal(err)
 				}
 				got, err := p.Eval(src, nil)
 				if len(values) == 3 {
-					if err == nil || !strings.Contains(err.Error(), "array index 1") || reads != 2 {
+					if err == nil || !strings.Contains(err.Error(), "list index 1") || reads != 2 {
 						t.Fatal(got, err, reads)
 					}
 					if previous != "" && err.Error() != previous {
@@ -99,7 +99,7 @@ func TestRewriteStoredArray(t *testing.T) {
 				if err != nil || reads != len(values) {
 					t.Fatal(got, err, reads)
 				}
-				out := got.(store.Array[any])
+				out := got.(store.List[any])
 				if !out.Type().Equal(fused.Type()) {
 					t.Fatal(out.Type())
 				}
@@ -114,13 +114,13 @@ func TestRewriteStoredArray(t *testing.T) {
 }
 
 func TestRewriteSafety(t *testing.T) {
-	schema := types.ArrayOf(types.IntType)
+	schema := types.ListOf(types.IntType)
 	// The outer division can fail before an earlier pass would reach its error.
 	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, "($ * 2) / 0"), schema)
 	if p.Metrics().Traversals != 2 {
 		t.Fatal(p.Metrics())
 	}
-	if _, err := p.Eval(expr.Array{int64(1), int64(math.MaxInt64)}, nil); err == nil || !strings.Contains(err.Error(), "overflows") {
+	if _, err := p.Eval(expr.List{int64(1), int64(math.MaxInt64)}, nil); err == nil || !strings.Contains(err.Error(), "overflows") {
 		t.Fatal(err)
 	}
 	tree := parse(t, "($ * 2) > $threshold")
@@ -133,25 +133,25 @@ func TestRewriteSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Eval(expr.Array{int64(math.MaxInt64)}, expr.Record{"threshold": threshold}); err == nil || read {
+	if _, err := p.Eval(expr.List{int64(math.MaxInt64)}, expr.Record{"threshold": threshold}); err == nil || read {
 		t.Fatal(read, err)
 	}
 	p = compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, "($ + 0) > 9007199254740992.0"), schema)
-	if v, err := p.Eval(expr.Array{int64(9007199254740993)}, nil); err != nil || !reflect.DeepEqual(v, expr.Array{true}) {
+	if v, err := p.Eval(expr.List{int64(9007199254740993)}, nil); err != nil || !reflect.DeepEqual(v, expr.List{true}) {
 		t.Fatal(v, err)
 	}
 }
 
 func TestRewriteLocalChoice(t *testing.T) {
-	tree := parse(t, `[$reduce([1,2],(+)), $reduce([1,2,3],(+)), $map([1.5],(*)(_,2))]`)
+	tree := parse(t, `[reduce([1,2],(+)), reduce([1,2,3],(+)), map([1.5],(*)(_,2))]`)
 	c := plan.Compiler{Estimate: func(candidate plan.Candidate[expr.Expr]) plan.Cost {
 		n, ok := candidate.Expr.(*expr.Call)
 		if ok {
 			switch candidate.Form {
-			case "ScaleArray":
+			case "ScaleList":
 				candidate.Local.Traversals = 2
 			case "SumInt":
-				if len(n.Args[0].(*expr.ArrayExpr).Items) == 2 {
+				if len(n.Args[0].(*expr.ListExpr).Items) == 2 {
 					candidate.Local.Traversals = 2
 				}
 			}
@@ -159,12 +159,12 @@ func TestRewriteLocalChoice(t *testing.T) {
 		return candidate.Local
 	}, Operations: exec.Registry{}}
 	p := compilePlan(t, c, tree, types.NeverType)
-	for i, n := range p.Root().(*expr.ArrayExpr).Items {
+	for i, n := range p.Root().(*expr.ListExpr).Items {
 		if got := selectedForm(n); got != []string{"Reduce", "SumInt", "MapEach"}[i] {
 			t.Fatal(i, got)
 		}
 	}
-	if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, expr.Array{int64(3), int64(6), expr.Array{3.0}}) {
+	if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, expr.List{int64(3), int64(6), expr.List{3.0}}) {
 		t.Fatal(got, err)
 	}
 }
@@ -187,7 +187,7 @@ func TestRewriteTreeCover(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry, err := (exec.Registry{}).WithIntrinsics(
-		exec.Intrinsic{Name: "test.A.v1", Function: lang.FunctionValue{Signature: types.Signature([]types.Type{types.IntType, types.IntType, types.IntType}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
+		exec.Intrinsic{Name: "test.A.v1", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType, types.IntType, types.IntType}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 			calls++
 			v, err := multiply.Eval(run, args[0], args[1])
 			if err != nil {
@@ -195,7 +195,7 @@ func TestRewriteTreeCover(t *testing.T) {
 			}
 			return add.Eval(run, v, args[2])
 		}}},
-		exec.Intrinsic{Name: "test.B.v1", Function: lang.FunctionValue{Signature: types.Signature([]types.Type{types.IntType, types.IntType, types.IntType}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
+		exec.Intrinsic{Name: "test.B.v1", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType, types.IntType, types.IntType}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 			calls++
 			v, err := multiply.Eval(run, args[0], args[1])
 			if err != nil {
@@ -203,7 +203,7 @@ func TestRewriteTreeCover(t *testing.T) {
 			}
 			return add.Eval(run, v, args[2])
 		}}},
-		exec.Intrinsic{Name: "test.times.v1", Function: multiply.View(lang.OperatorValue{Op: exec.OpMul}, types.Signature(multiply.Args, multiply.Result))},
+		exec.Intrinsic{Name: "test.times.v1", Func: multiply.View(lang.OperatorValue{Op: exec.OpMul}, types.Signature(multiply.Args, multiply.Result))},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestRewriteTreeCover(t *testing.T) {
 	b := plan.Rule[expr.Expr]{Name: "B", Pattern: fused, Select: selectKernel("test.B.v1")}
 	for index, rules := range [][]plan.Rule[expr.Expr]{{a, b, cheap}, {cheap, b, a}} {
 		seen := []string{}
-		c := plan.Compiler{Rewrites: rules, Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+		c := plan.Compiler{Rewrites: rules, Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
 			form := selectedForm(e)
 			seen = append(seen, form)
 			return nil, false
@@ -232,11 +232,11 @@ func TestRewriteTreeCover(t *testing.T) {
 		if !reflect.DeepEqual(seen, []string{[]string{"test.A.v1", "test.B.v1"}[index], "test.times.v1", "native", "test.times.v1"}) {
 			t.Fatal(seen)
 		}
-		items := p.Root().(*expr.ArrayExpr).Items
+		items := p.Root().(*expr.ListExpr).Items
 		if items[0].Metrics().Work != 3 || selectedForm(items[2]) != "native" {
 			t.Fatal(items[0].Metrics())
 		}
-		if got, err := p.Eval(int64(4), nil); err != nil || !reflect.DeepEqual(got, expr.Array{int64(11), int64(8), 11.5}) {
+		if got, err := p.Eval(int64(4), nil); err != nil || !reflect.DeepEqual(got, expr.List{int64(11), int64(8), 11.5}) {
 			t.Fatal(got, err)
 		}
 	}
@@ -260,7 +260,7 @@ func TestRewriteErrorsAndBoundaries(t *testing.T) {
 	rule.Pattern = plan.Pattern{Args: []plan.Pattern{{Args: []plan.Pattern{{}, {}}}, {}}}
 	c.Rewrites = []plan.Rule[expr.Expr]{rule}
 	// A rule cannot absorb a logical expression or a dynamic callee.
-	for _, source := range []string{`$flag:=false; ($flag and (0=1/0)) = false`, `$f:=function($a,$b){$a+$b}; $f(1,2)+3`} {
+	for _, source := range []string{`$flag:=false; ($flag and (0=1/0)) = false`, `$f:=func($a,$b){$a+$b}; $f(1,2)+3`} {
 		p := compilePlan(t, c, parse(t, source), types.NeverType)
 		if _, err := p.Eval(nil, nil); err != nil {
 			t.Fatal(err)
@@ -275,7 +275,7 @@ func TestRewritePartialIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.partial.v1", Function: code.Function()})
+	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.partial.v1", Func: code.Func()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,25 +296,25 @@ func TestRewritePartialIdentity(t *testing.T) {
 		}},
 	}, Operations: registry}
 	p := compilePlan(t, c, parse(t, "[(+)(_,2)(4), (+)(_,2)(4.5)]"), types.NeverType)
-	if v, err := p.Eval(nil, nil); err != nil || matched != 1 || !reflect.DeepEqual(v, expr.Array{int64(6), 6.5}) {
+	if v, err := p.Eval(nil, nil); err != nil || matched != 1 || !reflect.DeepEqual(v, expr.List{int64(6), 6.5}) {
 		t.Fatal(v, matched, err)
 	}
 }
 
 func TestRewriteInsideScopes(t *testing.T) {
-	tree := parse(t, `$f := function($a: array<int>){($a * 2) > 3}; [[1, 2], [3]].($f($))`)
+	tree := parse(t, `$f := func($a: list<int>){($a * 2) > 3}; [[1, 2], [3]].($f($))`)
 	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, tree, types.NeverType)
-	source := tree.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)
-	fn := p.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)
+	source := tree.Root().(*expr.Block).Bindings[0].Value.(*expr.Func)
+	fn := p.Root().(*expr.Block).Bindings[0].Value.(*expr.Func)
 	if fn.Original() != source || fn.Body.Original() != source.Body || fn.Params[0].Type.Original() != source.Params[0].Type ||
-		selectedForm(fn.Body) != "array.compare" {
+		selectedForm(fn.Body) != "list.compare" {
 		t.Fatal("missing rewrite or original in function")
 	}
 	fn.Params[0].Type.(*expr.TypeApply).Args[0] = nil
-	if p.Root().(*expr.Block).Bindings[0].Value.(*expr.Function).Params[0].Type.(*expr.TypeApply).Args[0] == nil {
+	if p.Root().(*expr.Block).Bindings[0].Value.(*expr.Func).Params[0].Type.(*expr.TypeApply).Args[0] == nil {
 		t.Fatal("inspection tree shares mutable type syntax")
 	}
-	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.Array{expr.Array{false, true}, expr.Array{true}}) {
+	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.List{expr.List{false, true}, expr.List{true}}) {
 		t.Fatal(v, err)
 	}
 }

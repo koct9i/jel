@@ -15,26 +15,26 @@ func mapRule() CallRule {
 	t, f, r := Var("T"), Var("F"), Var("R")
 	vector := func(form string, op Op) Implementation {
 		return Implementation{Form: form,
-			Args:    Args(Array(t), Partial(OperatorPattern(op), Blank(), Exact(types.IntType))),
+			Args:    Args(List(t), Partial(OperatorPattern(op), Blank(), Exact(types.IntType))),
 			Metrics: Metrics{Work: 2, Allocations: 1, Traversals: 1},
 			Build:   mapRight,
 		}
 	}
 	return CallRule{
-		Name: "MapEach", Tier: TierGeneric, Callable: OperatorPattern(OpMapEach), Args: Args(Array(t), f),
+		Name: "MapEach", Tier: TierGeneric, Callable: OperatorPattern(OpMapEach), Args: Args(List(t), f),
 		Requires: []CallConstraint{{f, Args(t), r}},
 		Build: func(b Bindings, kids []*Code) (*Code, error) {
 			callback := kids[0]
-			result := types.ArrayOf(b["R"])
+			result := types.ListOf(b["R"])
 			return &Code{Form: "MapEach", Overload: Overload{Result: result},
 				Metrics: Metrics{Work: 3, Allocations: 1, Traversals: 1},
 				Call: func(run *Run, _ Value, args []Value) (Value, error) {
-					return mapArray(run.Context, args[0], result, func(x any) (any, error) {
+					return mapList(run.Context, args[0], result, func(x any) (any, error) {
 						return callback.Invoke(run, args[1], x)
 					})
 				}}, nil
 		},
-		Implementations: []Implementation{vector("ScaleArray", OpMul), vector("ShiftArray", OpAdd)},
+		Implementations: []Implementation{vector("ScaleList", OpMul), vector("ShiftList", OpAdd)},
 	}
 }
 
@@ -47,7 +47,7 @@ func mapRight(k *Code) CallFunc {
 			return nil, fmt.Errorf("expected a right partial")
 		}
 		right := partial.Captures[0]
-		return mapArray(run.Context, args[0], k.Result, func(x any) (any, error) {
+		return mapList(run.Context, args[0], k.Result, func(x any) (any, error) {
 			if op == nil {
 				return callback.Invoke(run, partial, x)
 			}
@@ -84,7 +84,7 @@ func ScaleShift(scale, shift *Code) CallFunc {
 			return nil, fmt.Errorf("expected two right partials")
 		}
 		factor, offset := m.Captures[0], a.Captures[0]
-		return mapArray(run.Context, args[0], shift.Result, func(x any) (any, error) {
+		return mapList(run.Context, args[0], shift.Result, func(x any) (any, error) {
 			v, err := mul.Eval(run, x, factor)
 			if err != nil {
 				return nil, err
@@ -97,12 +97,12 @@ func ScaleShift(scale, shift *Code) CallFunc {
 func reduceRule() CallRule {
 	t, f := Var("T"), Var("F")
 	integer := func(form string, op Op) Implementation {
-		return Implementation{Form: form, Args: Args(Array(Exact(types.IntType)), OperatorPattern(op)),
+		return Implementation{Form: form, Args: Args(List(Exact(types.IntType)), OperatorPattern(op)),
 			Metrics: Metrics{Work: 2, Traversals: 1},
 			Build:   func(k *Code) CallFunc { return reduction(k.Children[0], true) }}
 	}
 	return CallRule{
-		Name: "Reduce", Tier: TierGeneric, Callable: OperatorPattern(OpReduce), Args: Args(Array(t), f),
+		Name: "Reduce", Tier: TierGeneric, Callable: OperatorPattern(OpReduce), Args: Args(List(t), f),
 		Requires: []CallConstraint{{f, Args(t, t), t}},
 		Build: func(_ Bindings, kids []*Code) (*Code, error) {
 			child := kids[0]
@@ -114,7 +114,7 @@ func reduceRule() CallRule {
 
 func reduction(child *Code, direct bool) CallFunc {
 	return func(run *Run, _ Value, args []Value) (Value, error) {
-		next, stop := arrayReader(run.Context, args[0])
+		next, stop := listReader(run.Context, args[0])
 		defer stop()
 		var acc Value
 		for i := 0; ; i++ {
@@ -127,7 +127,7 @@ func reduction(child *Code, direct bool) CallFunc {
 			}
 			if !ok {
 				if i == 0 {
-					return nil, fmt.Errorf("cannot reduce an empty array without an initial value")
+					return nil, fmt.Errorf("cannot reduce an empty list without an initial value")
 				}
 				return acc, nil
 			}
@@ -145,7 +145,7 @@ func reduction(child *Code, direct bool) CallFunc {
 				acc, err = child.Invoke(run, args[1], acc, x)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("array index %d: %w", i, err)
+				return nil, fmt.Errorf("list index %d: %w", i, err)
 			}
 		}
 	}
@@ -158,7 +158,7 @@ func (c *Checker) builtin(operator Op, args []types.Type) (*Code, error) {
 	}
 	switch operator {
 	case OpMapEach, OpReduce:
-		return nil, fmt.Errorf("expected array and compatible callback")
+		return nil, fmt.Errorf("expected list and compatible callback")
 	case OpLookup:
 		return nil, fmt.Errorf("lookup requires a map and compatible key")
 	case OpRequire:
@@ -215,7 +215,7 @@ func zipRule() CallRule {
 	f, result := Var("F"), Var("R")
 	return CallRule{
 		Name: "zipWith", Tier: TierGeneric, Callable: OperatorPattern(OpZipWith),
-		Args:     Args(Map(key, a), Map(key, b), Exact(types.StringType), f),
+		Args:     Args(Map(key, a), Map(key, b), Exact(types.StrType), f),
 		Requires: []CallConstraint{{f, Args(a, b), result}},
 		Build: func(vars Bindings, kids []*Code) (*Code, error) {
 			child := kids[0]

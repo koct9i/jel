@@ -65,25 +65,25 @@ func validateCallable(want Type, v any, path string) error {
 }
 func (t *OperatorType) validate(v any, path string) error { return validateCallable(t, v, path) }
 func (t *PartialType) validate(v any, path string) error  { return validateCallable(t, v, path) }
-func (t *FunctionType) validate(v any, path string) error { return validateCallable(t, v, path) }
+func (t *FuncType) validate(v any, path string) error     { return validateCallable(t, v, path) }
 
 // Signature groups multiple positional arguments into a Tuple.
-func Signature(args []Type, result Type) *FunctionType {
+func Signature(args []Type, result Type) *FuncType {
 	switch len(args) {
 	case 0:
-		return FunctionOf(UnitType, result)
+		return FuncOf(UnitType, result)
 	case 1:
 		// A unary Tuple or Unit parameter needs its own argument slot.
 		if args[0].Kind() == KindTuple || args[0].Kind() == KindUnit {
-			return FunctionOf(TupleOf(args[0]), result)
+			return FuncOf(TupleOf(args[0]), result)
 		}
-		return FunctionOf(args[0], result)
+		return FuncOf(args[0], result)
 	default:
-		return FunctionOf(TupleOf(args...), result)
+		return FuncOf(TupleOf(args...), result)
 	}
 }
 
-func (t *FunctionType) Parameters() []Type {
+func (t *FuncType) Parameters() []Type {
 	arg := t.Argument()
 	switch arg.Kind() {
 	case KindUnit:

@@ -37,7 +37,7 @@ func (s *numericScalar[D, V]) assignTo(dst Type) bool {
 
 type Int struct{ numericScalar[*Int, int64] }
 type Bool struct{ keyScalar[*Bool, bool] }
-type String struct{ keyScalar[*String, string] }
+type Str struct{ keyScalar[*Str, string] }
 type Unit struct{ keyScalar[*Unit, struct{}] }
 type Timestamp struct {
 	keyScalar[*Timestamp, time.Time]
@@ -67,7 +67,7 @@ var (
 	FloatType     Type = construct(&Float{}, KindFloat)
 	DecimalType   Type = construct(&Decimal{}, KindDecimal)
 	NumberType    Type = construct(&Number{}, KindNumber)
-	StringType    Type = construct(&String{}, KindString)
+	StrType       Type = construct(&Str{}, KindStr)
 	TimestampType Type = construct(&Timestamp{}, KindTimestamp)
 	DurationType  Type = construct(&Duration{}, KindDuration)
 	TypeType      Type = construct(&MetaType{}, KindType)

@@ -46,9 +46,14 @@ func ValidTypeName(s string) bool {
 }
 
 // Reserved reports whether a single-key expression object requires dispatch
-// as an operation, or escaping as @record when it represents a Record.
+// as an operation, or escaping as record when it represents a Record.
 func Reserved(key string) bool {
-	if key == "Ic" || strings.HasPrefix(key, "$") || strings.HasPrefix(key, "@") {
+	switch key {
+	case "str", "type", "tuple", "guard", "none", "unit", "operator", "blank",
+		"literal", "record", "func", "block", "map", "and", "or", "not":
+		return true
+	}
+	if strings.HasPrefix(key, "$") {
 		return true
 	}
 	if key == "" {
@@ -81,7 +86,7 @@ func pipelineStage(e Expr) bool {
 		return true
 	case *Call, *Field, TypeExpr:
 		return true
-	case *String:
+	case *Str:
 		return n.Text != ""
 	}
 	return false

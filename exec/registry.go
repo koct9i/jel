@@ -244,8 +244,8 @@ func (c *Checker) fallback(target types.Type, args []types.Type) (*Code, error) 
 			return c.liftCode(t, args[0], args[1])
 		}
 		return nil, nil
-	case *types.FunctionType:
-		return bindFunction(t, args)
+	case *types.FuncType:
+		return bindFunc(t, args)
 	case *types.MapType:
 		return bindLookup(t, args)
 	default:
@@ -290,7 +290,7 @@ func (c *Checker) Fusion(form string, codes ...*Code) *Code {
 		return nil
 	}
 	outer, inner := codes[0], codes[1]
-	valid := form == "ScaleShift" && c.canScaleShift(inner, outer) || form == "array.compare" && c.canFuseArrayComparison(inner, outer)
+	valid := form == "ScaleShift" && c.canScaleShift(inner, outer) || form == "list.compare" && c.canFuseListComparison(inner, outer)
 	if !valid {
 		return nil
 	}

@@ -22,7 +22,7 @@ func (e *Executor) Type() types.Type { return e.result }
 
 // Eval applies the selected implementation to values of the declared types.
 // Ordinary operands use the host representations accepted by types.Type.Validate.
-// For @and and @or the right operand may be a deferred func() (any, error).
+// For and and or the right operand may be a deferred func() (any, error).
 // For [] and .() supply a func(any) (any, error) as the second operand.
 // Its argument is the current item and its result has the second lookup type.
 func (e *Executor) Eval(ctx context.Context, args ...any) (any, error) {
@@ -72,7 +72,7 @@ func binary(result types.Type, fn func(context.Context, any, any) (any, error)) 
 }
 
 // Lookup selects an implementation by operator and operand schemas.
-// Use @not, @and and @or for logical expressions. For [] and .() use
+// Use not, and and or for logical expressions. For [] and .() use
 // the collection type and the type of the per-item expression. Resolve
 // field selection separately with LookupField.
 func Lookup(op Op, args ...types.Type) (*Executor, error) {
@@ -112,9 +112,9 @@ func (r Registry) Lookup(op Op, args ...types.Type) (*Executor, error) {
 }
 
 func lookupUnary(op Op, operand types.Type) (*Executor, error) {
-	item, array := arrayOperand(operand)
+	item, list := listOperand(operand)
 	// Preserve the default element types for -[] and not [].
-	if array && item.Equal(types.NeverType) {
+	if list && item.Equal(types.NeverType) {
 		switch op {
 		case OpSub:
 			item = types.IntType
@@ -126,10 +126,10 @@ func lookupUnary(op Op, operand types.Type) (*Executor, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported %s %s", operatorLabel(op), operand)
 	}
-	if array {
-		result := types.ArrayOf(item)
+	if list {
+		result := types.ListOf(item)
 		return unary(result, func(ctx context.Context, src any) (any, error) {
-			return mapArray(ctx, src, result, apply)
+			return mapList(ctx, src, result, apply)
 		}), nil
 	}
 	return unary(item, func(_ context.Context, x any) (any, error) {

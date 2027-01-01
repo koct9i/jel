@@ -8,7 +8,7 @@ import (
 )
 
 func TestExprType(t *testing.T) {
-	var e Expr = at("1:1", &Integer{N: 1})
+	var e Expr = at("1:1", &Int{N: 1})
 	var shared lang.Expr = e
 	if shared.Origin() != "1:1" || shared.Type() != types.UnresolvedType {
 		t.Fatalf("initial type = %v", e.Type())
@@ -67,7 +67,7 @@ func TestSyntaxRejectsDifferentOperatorDeclaration(t *testing.T) {
 	other := types.NewOperator(types.OperatorDefinition{Name: "Add", Source: "+", Arity: 2, Callable: true})
 	for _, root := range []Expr{
 		&OperatorRef{Op: other},
-		&Binary{Op: other, Pair: Pair[Expr]{&Integer{N: 1}, &Integer{N: 2}}},
+		&Binary{Op: other, Pair: Pair[Expr]{&Int{N: 1}, &Int{N: 2}}},
 	} {
 		if _, err := NewTree(root); err == nil {
 			t.Fatal("encoded another declaration as the language operator")

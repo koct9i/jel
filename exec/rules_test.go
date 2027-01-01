@@ -93,7 +93,7 @@ func TestCacheIdentity(t *testing.T) {
 	if k != must(c.Resolve(types.PartialOf(lang.OpDiv, types.BlankType, i), i)) {
 		t.Fatal("equivalent partial missed cache")
 	}
-	if k := must(c.Resolve(exec.OpMapEach, types.ArrayOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ArrayOf(types.FloatType)) {
+	if k := must(c.Resolve(exec.OpMapEach, types.ListOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ListOf(types.FloatType)) {
 		t.Fatal(k)
 	}
 }

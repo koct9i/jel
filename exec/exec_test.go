@@ -22,9 +22,9 @@ func lookup(t *testing.T, op exec.Op, args ...types.Type) *exec.Executor {
 }
 
 func TestLookup(t *testing.T) {
-	i, b, s := types.IntType, types.BoolType, types.StringType
-	a := types.ArrayOf(i)
-	v := types.Array{int64(2), int64(5)}
+	i, b, s := types.IntType, types.BoolType, types.StrType
+	a := types.ListOf(i)
+	v := types.List{int64(2), int64(5)}
 	for _, tc := range []struct {
 		op     exec.Op
 		args   []types.Type
@@ -37,11 +37,11 @@ func TestLookup(t *testing.T) {
 		{lang.OpLt, []types.Type{s, s}, b, []any{"a", "b"}, true},
 		{lang.OpNot, []types.Type{b}, b, []any{true}, false},
 		{lang.OpEq, []types.Type{types.NullType, types.NullType}, b, []any{nil, nil}, true},
-		{lang.OpSub, []types.Type{a}, a, []any{v}, types.Array{int64(-2), int64(-5)}},
-		{lang.OpSub, []types.Type{a, i}, a, []any{v, int64(1)}, types.Array{int64(1), int64(4)}},
-		{lang.OpSub, []types.Type{i, a}, a, []any{int64(1), v}, types.Array{int64(-1), int64(-4)}},
-		{lang.OpEq, []types.Type{a, a}, types.ArrayOf(b), []any{v, v}, types.Array{true, true}},
-		{lang.OpAdd, []types.Type{types.ArrayOf(types.NeverType), i}, a, []any{types.Array{}, int64(1)}, types.Array{}},
+		{lang.OpSub, []types.Type{a}, a, []any{v}, types.List{int64(-2), int64(-5)}},
+		{lang.OpSub, []types.Type{a, i}, a, []any{v, int64(1)}, types.List{int64(1), int64(4)}},
+		{lang.OpSub, []types.Type{i, a}, a, []any{int64(1), v}, types.List{int64(-1), int64(-4)}},
+		{lang.OpEq, []types.Type{a, a}, types.ListOf(b), []any{v, v}, types.List{true, true}},
+		{lang.OpAdd, []types.Type{types.ListOf(types.NeverType), i}, a, []any{types.List{}, int64(1)}, types.List{}},
 	} {
 		e := lookup(t, tc.op, tc.args...)
 		if !e.Type().Equal(tc.result) {
@@ -63,10 +63,10 @@ func TestLookupRejectsUnsupportedSignatures(t *testing.T) {
 	}{
 		{lang.OpAdd, nil}, {lang.OpAdd, []types.Type{i}}, {lang.OpAdd, []types.Type{i, i, i}},
 		{types.OperatorOf("?"), []types.Type{i, i}}, {types.OperatorOf("?"), []types.Type{i}},
-		{lang.OpAdd, []types.Type{i, types.StringType}}, {lang.OpAdd, []types.Type{id, id}},
+		{lang.OpAdd, []types.Type{i, types.StrType}}, {lang.OpAdd, []types.Type{id, id}},
 		{lang.OpSub, []types.Type{types.UnresolvedType}}, {lang.OpAnd, []types.Type{i, i}},
-		{lang.OpMul, []types.Type{types.ArrayOf(types.ArrayOf(i)), i}},
-		{lang.OpFilter, []types.Type{types.ArrayOf(i), i}},
+		{lang.OpMul, []types.Type{types.ListOf(types.ListOf(i)), i}},
+		{lang.OpFilter, []types.Type{types.ListOf(i), i}},
 	} {
 		if got, err := exec.Lookup(tc.op, tc.args...); err == nil || got != nil {
 			t.Errorf("accepted %s %v", tc.op, tc.args)
@@ -123,11 +123,11 @@ func TestLogicalOperands(t *testing.T) {
 func TestNavigation(t *testing.T) {
 	ctx := t.Context()
 	row := types.RecordOf(map[string]types.Type{"age": types.IntType})
-	field, err := exec.LookupField(types.ArrayOf(row), "age")
+	field, err := exec.LookupField(types.ListOf(row), "age")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ages, err := field.Eval(ctx, types.Array{types.Record{"age": int64(18)}, types.Record{"age": int64(15)}})
+	ages, err := field.Eval(ctx, types.List{types.Record{"age": int64(18)}, types.Record{"age": int64(15)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,9 +136,9 @@ func TestNavigation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := lookup(t, lang.OpProject, filter.Type(), types.StringType)
+	project := lookup(t, lang.OpProject, filter.Type(), types.StrType)
 	got, err := project.Eval(ctx, adults, func(any) (any, error) { return "adult", nil })
-	if err != nil || !project.Type().Equal(types.ArrayOf(types.StringType)) || !reflect.DeepEqual(got, types.Array{"adult"}) {
+	if err != nil || !project.Type().Equal(types.ListOf(types.StrType)) || !reflect.DeepEqual(got, types.List{"adult"}) {
 		t.Fatal(got, err, project.Type())
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-func (c *compilation) functionNeedsInputs(n *expr.Function) bool {
+func (c *compilation) funcNeedsInputs(n *expr.Func) bool {
 	for _, sym := range c.state(n).symbols {
 		if sym.typ == types.UnresolvedType {
 			return true
@@ -25,8 +25,8 @@ func (c *compilation) needsInputs(e expr.Expr) bool {
 		return true
 	}
 	switch n := e.(type) {
-	case *expr.Function:
-		return c.functionNeedsInputs(n)
+	case *expr.Func:
+		return c.funcNeedsInputs(n)
 	case *expr.Ref:
 		return c.state(n).sym.pending != nil
 	case *expr.Call:
@@ -53,8 +53,8 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 	var t types.Type
 	var err error
 	switch n := e.(type) {
-	case *expr.Function:
-		t, err = c.checkFunction(n, inputs)
+	case *expr.Func:
+		t, err = c.checkFunc(n, inputs)
 	case *expr.Ref:
 		t, err = c.withInputs(c.state(n).sym.pending, inputs, result...)
 		c.state(n).sym.typ = t
@@ -71,17 +71,18 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 
 func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementation, error) {
 	var inputs []types.Type
-	sig, function := want.(*types.FunctionType)
-	if function {
+	sig, isFunc := want.(*types.FuncType)
+	if isFunc {
 		inputs = sig.Parameters()
 	}
 	var expected []types.Type
-	if function {
+	if isFunc {
 		expected = []types.Type{sig.Result()}
 	}
 	var actual types.Type
 	var err error
-	if call, ok := e.(*expr.IntrinsicCall); ok {
+	if _, named := c.namedTarget(e); named {
+		call := e.(*expr.Call)
 		actual, err = c.checkIntrinsicCall(call, want)
 		if err != nil {
 			// A widening ascription need not name an exact result overload.
@@ -99,7 +100,7 @@ func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementatio
 	if actual.AssignableTo(want) {
 		return nil, nil
 	}
-	if function {
+	if isFunc {
 		switch actual.Kind() {
 		case types.KindOperator, types.KindPartial, types.KindMap:
 			return c.checker.ResolveAs(sig.Result(), actual, inputs...)
@@ -124,15 +125,21 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 		}
 	}
 	if value, known := c.constantValue(n.Callee); known {
-		if typ, ok := value.(types.Type); ok {
-			return c.bindTypeCall(n, typ)
+		switch target := value.(type) {
+		case types.Type:
+			return c.bindTypeCall(n, target)
+		case string:
+			return c.checkIntrinsicCall(n, nil)
 		}
+	}
+	if target.Equal(types.StrType) {
+		return types.InvalidType, fmt.Errorf("intrinsic call requires a compile-time string value")
 	}
 	if target.Equal(types.TypeType) {
 		return types.InvalidType, fmt.Errorf("type call requires a compile-time type value")
 	}
 	var params []types.Type
-	if fn, ok := target.(*types.FunctionType); ok {
+	if fn, ok := target.(*types.FuncType); ok {
 		params = fn.Parameters()
 	}
 	args := make([]types.Type, len(n.Args))
@@ -144,16 +151,16 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 			partial = true
 			continue
 		}
-		if i < len(params) && params[i].Kind() == types.KindFunction {
+		if i < len(params) && params[i].Kind() == types.KindFunc {
 			c.state(n).views[i], err = c.ascribe(e, params[i])
 			args[i] = params[i]
 		} else {
 			var hint []types.Type
 			if op, ok := target.(*types.OperatorType); ok {
 				switch {
-				case i == 1 && args[0].Kind() == types.KindArray && op == lang.OpMapEach:
+				case i == 1 && args[0].Kind() == types.KindList && op == lang.OpMapEach:
 					hint = []types.Type{args[0].Element()}
-				case i == 1 && args[0].Kind() == types.KindArray && op == lang.OpReduce:
+				case i == 1 && args[0].Kind() == types.KindList && op == lang.OpReduce:
 					hint = []types.Type{args[0].Element(), args[0].Element()}
 				case i == 3 && op == lang.OpZipWith && args[0].Kind() == types.KindMap && args[1].Kind() == types.KindMap:
 					hint = []types.Type{args[0].Value(), args[1].Value()}

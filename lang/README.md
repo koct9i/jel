@@ -11,6 +11,10 @@ convention and callable/builtin flags. `Operations()` returns a copy of the
 list of shared pointers. Parsing, checking and runtime values use these same
 descriptors.
 
+`lang.OpCall` declares generic `()` application. The callee determines whether
+the call selects an intrinsic by name, applies a Type value, or invokes a
+function, operator or Map. All forms use `expr.Call` in the Jel syntax tree.
+
 ```go
 op := lang.OpAdd
 fmt.Println(op.Name(), op.Arity()) // Add 2
@@ -29,10 +33,10 @@ values such as `int` and `type`, and literal
 constants `true`, `false`, `null` and `unit`.
 The null and unit descriptors use explicit `type<null>` and `type<unit>`
 syntax in expression positions. Their bare names select the literal values.
-Parameterized descriptors use type syntax such as `array<int>`. The compiler
+Parameterized descriptors use type syntax such as `list<int>`. The compiler
 extends the namespace with descriptors supplied by its type resolver and with
 the program's intrinsic Map. Bare names bypass lexical shadowing; `$name`
-selects lexical bindings, and `.name` or `$.name` selects current context fields.
+selects lexical bindings, and `.name` selects current context fields.
 
 `types.NewOperator(types.OperatorDefinition{...})` creates a new declaration
 with syntax metadata. `types.OperatorOf(name)` declares a callable operator
@@ -41,9 +45,9 @@ constructed operators remain distinct even when their names match. Custom
 operators appearing in serialized signatures resolve through the supplied type
 environment, preserving their declaration identity.
 
-Native intrinsic entries use `op.Name()`, for example `$intr("Add")(1, 2)`.
-Argument and result types distinguish overloads. JSON operator tags describe
-syntax; the codec owns special tags such as `@and`, `@or` and `@not`.
+Native intrinsic entries use `op.Name()`, for example `intr("Add")(1, 2)`.
+Argument and result types distinguish overloads. JSON forms use the declared
+source spellings, including `and`, `or` and `not`; the codec handles their payloads.
 
 Evaluation conventions are `types.Eager`, `types.ShortCircuit`,
 `types.Contextual` and `types.Annotation`. The types package has no built-in
@@ -64,7 +68,7 @@ operator table or dependency on `lang`.
 `lang.Expr` has `Origin()`, `Type()` and `Metrics()` methods. Both source and
 executable expressions implement this interface. `expr.Expr` adds concrete
 structure, source links and annotation setters. There is no separate code
-annotation: inspect and serialize the selected `Ic` applications in the tree.
+annotation: inspect and serialize the selected intrinsic calls in the tree.
 Other expression representations can implement `lang.Expr` without depending
 on the Jel codec.
 
@@ -81,7 +85,7 @@ without a resolver. Candidates are expressions of the same checked signature;
 only winning rewrites call their `Select` function. Signature resolution never
 uses cost to resolve semantic ambiguity.
 
-`FunctionValue` contains a signature and runtime implementation. It has no
+`FuncValue` contains a signature and runtime implementation. It has no
 backlink to a compiler or native code tree. Native registration adapters,
 including `exec.Overload` and the native resolver's binding cache, belong to
 [exec](../exec/README.md). Expressions and the planner do not import that engine.
@@ -93,16 +97,16 @@ compiler := plan.Compiler{Operations: exec.Registry{}}
 program, err := compiler.Compile(tree, types.NeverType, nil)
 ```
 
-`IntrinsicKeyType` describes `{name: string, signature: type}`.
+`IntrinsicKeyType` describes `{name: str, signature: type}`.
 `IntrinsicMapType` is its Map to heterogeneous functions. Every `Intrinsic`
-pairs a name with a `FunctionValue`. `Check` validates names, complete
+pairs a name with a `FuncValue`. `Check` validates names, complete
 signatures, implementations and constructor results; `Key` creates the
 canonical Record. Concrete entries discovered through `IntrinsicResolver`
 join a finite immutable program-local Map.
 
-`Ic` selects a function by name and static argument types. Its optional second
-type-value operand supplies the result for matching and is not passed to the
-function. Constructors receive ordinary child functions and immutable
+A call with a Str callee selects a function by name and static argument
+types. Its optional second type-value operand supplies the result for matching
+and is not passed to the function. Constructors receive ordinary child functions and immutable
 parameters. `Intrinsic.Factory` promises a pure constructor: it must not invoke
 children or read runtime inputs. Preparation may evaluate these constructors.
 Ordinary kernels run only during program evaluation.
@@ -117,7 +121,7 @@ never executed to discover type-valued callees.
 `Provider.Prepare(expression, local)` receives an inspection copy of the actual
 executable expression and its local function. It returns an equivalent function,
 an acceptance flag and an error. Declining retains the local implementation;
-an accepted function must keep its signature. Providers inspect `Ic` names,
+an accepted function must keep its signature. Providers inspect intrinsic names,
 types and child expressions, with no dependency on engine binding records.
 Preparation is shared by expression identity across source-location wrappers.
 Invocation values and `Run` are fresh for every evaluation, and provider errors

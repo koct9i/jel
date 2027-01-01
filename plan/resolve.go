@@ -47,7 +47,7 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: literal %s overflows int", n.Origin(), n.Text)
 			}
-			out = &expr.Integer{N: v}
+			out = &expr.Int{N: v}
 		} else {
 			v, err := strconv.ParseFloat(n.Text, 64)
 			if err != nil {
@@ -80,9 +80,9 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, fmt.Errorf("%s: undefined $%s", n.Origin(), n.Name)
 		}
 		out, a.sym = &expr.Ref{Name: n.Name, Builtin: n.Builtin}, sym
-	case *expr.Function:
+	case *expr.Func:
 		s = s.nested()
-		fn := &expr.Function{}
+		fn := &expr.Func{}
 		seen := make(map[string]bool)
 		contexts := 0
 		for _, param := range n.Params {
@@ -196,8 +196,8 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, err
 		}
 		out = &expr.Field{Base: base, Name: n.Name}
-	case *expr.Integer, *expr.String, *expr.Boolean, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
-		*expr.ArrayExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Call, *expr.IntrinsicCall:
+	case *expr.Int, *expr.Str, *expr.Bool, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
+		*expr.ListExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Call:
 		children := expr.Children(e)
 		for i, child := range children {
 			x, err := c.resolve(child, s)
@@ -208,9 +208,6 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		}
 		out = expr.Rebuild(e, children)
 		if call, ok := out.(*expr.Call); ok {
-			a.views = make([]*lang.Implementation, len(call.Args))
-		}
-		if call, ok := out.(*expr.IntrinsicCall); ok {
 			a.views = make([]*lang.Implementation, len(call.Args))
 		}
 	default:

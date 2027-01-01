@@ -59,7 +59,7 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 			if target == "" {
 				return types.InvalidType, fmt.Errorf("%s: intrinsic name must not be empty", stage.Origin())
 			}
-			stages[i] = typed(&expr.String{Text: target}, types.StringType)
+			stages[i] = typed(&expr.Str{Text: target}, types.StrType)
 			stages[i].SetOrigin(stage.Origin())
 			stages[i].SetOriginal(stage.Original())
 		case types.Type:
@@ -75,7 +75,7 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 	for i, stage := range stages {
 		var err error
 		switch target := stage.(type) {
-		case *expr.String:
+		case *expr.Str:
 			var result expr.TypeExpr
 			if i+1 < len(stages) {
 				result, _ = stages[i+1].(expr.TypeExpr)
@@ -92,6 +92,16 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 		case *expr.Call:
 			current, err = c.bindOnce(current, target.Origin(), func(input *expr.Ref) (expr.Expr, error) {
 				call := &expr.Call{Callee: target.Callee, Args: append([]expr.Expr{input}, target.Args...)}
+				if name, named := c.namedTarget(target); named {
+					args := target.Args
+					var selector expr.TypeExpr
+					if len(args) > 0 {
+						if typ, ok := args[0].(expr.TypeExpr); ok {
+							selector, args = typ, args[1:]
+						}
+					}
+					call = namedCall(name, selector, append([]expr.Expr{input}, args...))
+				}
 				call.SetOrigin(target.Origin())
 				call.SetOriginal(target.Original())
 				return call, nil
@@ -112,19 +122,18 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 	return n.Type(), nil
 }
 
-func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.String, result expr.TypeExpr) (expr.Expr, error) {
+func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.Str, result expr.TypeExpr) (expr.Expr, error) {
 	call := func(args []expr.Expr) (expr.Expr, error) {
-		n := &expr.IntrinsicCall{Name: name.Text, Result: result, Args: args}
+		n := namedCall(name.Text, result, args)
 		n.SetOrigin(name.Origin())
 		n.SetOriginal(name.Original())
-		if _, err := c.check(n); err != nil {
+		if _, err := c.checkNamedCall(n, name.Text, result, args, nil); err != nil {
 			if result == nil {
 				return nil, err
 			}
 			// A known result may still admit the following cast even when
 			// no overload returns exactly the requested target type.
-			n.Result = nil
-			if _, err := c.check(n); err != nil {
+			if _, err := c.checkNamedCall(n, name.Text, nil, args, nil); err != nil {
 				return nil, err
 			}
 		}
@@ -144,18 +153,18 @@ func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.String, result e
 		return nil, fmt.Errorf("intrinsic pipeline requires a tuple or unit, got %s", tupleType)
 	}
 	items := tupleType.Args()
-	var invocation *expr.IntrinsicCall
+	var invocation *expr.Call
 	block, err := c.bindOnce(input, name.Origin(), func(ref *expr.Ref) (expr.Expr, error) {
 		args := make([]expr.Expr, len(items))
 		for i, item := range items {
 			sig := types.Signature([]types.Type{tupleType, types.IntType}, item)
-			args[i], err = c.intrinsicCall("TupleAt", sig, []expr.Expr{ref, typed(&expr.Integer{N: int64(i)}, types.IntType)})
+			args[i], err = c.intrinsicCall("TupleAt", sig, []expr.Expr{ref, typed(&expr.Int{N: int64(i)}, types.IntType)})
 			if err != nil {
 				return nil, err
 			}
 		}
 		// Checking waits until the temporary's type has been bound by the block.
-		invocation = &expr.IntrinsicCall{Name: name.Text, Result: result, Args: args}
+		invocation = namedCall(name.Text, result, args)
 		invocation.SetOrigin(name.Origin())
 		invocation.SetOriginal(name.Original())
 		return invocation, nil
@@ -167,7 +176,8 @@ func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.String, result e
 		if result == nil {
 			return nil, err
 		}
-		invocation.Result = nil
+		_, _, args, _ := invocation.Intrinsic()
+		invocation.Args = args
 		if _, err = c.check(block); err != nil {
 			return nil, err
 		}

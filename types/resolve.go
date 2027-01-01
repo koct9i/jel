@@ -17,7 +17,7 @@ type Resolver struct {
 var primitives = map[string]Type{
 	"any": AnyType, "never": NeverType, "null": NullType, "unit": UnitType,
 	"bool": BoolType, "int": IntType, "float": FloatType, "decimal": DecimalType,
-	"number": NumberType, "string": StringType, "timestamp": TimestampType,
+	"number": NumberType, "str": StrType, "timestamp": TimestampType,
 	"duration": DurationType, "type": TypeType,
 }
 
@@ -96,7 +96,7 @@ func (r Resolver) With(names map[string]Type) (Resolver, error) {
 // Record fields have literal labels and are supplied separately via RecordOf.
 func (r Resolver) Resolve(name string, args ...Type) (Type, error) {
 	if name == "->" {
-		name = "function"
+		name = "func"
 	}
 	for _, arg := range args {
 		requireType(arg)
@@ -141,16 +141,16 @@ func binary[D Type](makeType func(Type, Type) D) constructor {
 }
 
 var constructors = map[string]constructor{
-	"array":    unary(ArrayOf),
-	"bag":      unary(BagOf),
-	"option":   unary(OptionOf),
-	"map":      binary(MapOf),
-	"set":      unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
-	"function": binary(FunctionOf),
-	"tuple":    {1, 0, func(a []Type) Type { return TupleOf(a...) }},
-	"partial":  {2, 0, func(a []Type) Type { return PartialOf(a[0], a[1:]...) }},
-	"|":        {2, 0, func(a []Type) Type { return UnionOf(a...) }},
-	"&":        {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},
+	"list":    unary(ListOf),
+	"bag":     unary(BagOf),
+	"option":  unary(OptionOf),
+	"map":     binary(MapOf),
+	"set":     unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
+	"func":    binary(FuncOf),
+	"tuple":   {1, 0, func(a []Type) Type { return TupleOf(a...) }},
+	"partial": {2, 0, func(a []Type) Type { return PartialOf(a[0], a[1:]...) }},
+	"|":       {2, 0, func(a []Type) Type { return UnionOf(a...) }},
+	"&":       {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},
 }
 
 // CheckArity enforces the built-in constructor arities independently of
@@ -160,7 +160,7 @@ func CheckArity(name string, n int) error {
 		return fmt.Errorf("operator expects one identity")
 	}
 	if name == "->" {
-		name = "function"
+		name = "func"
 	}
 	c, found := constructors[name]
 	if !found {

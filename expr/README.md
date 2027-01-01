@@ -21,7 +21,7 @@ data, err := expr.EncodeJSON(tree)
 // {".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}
 ```
 
-`DecodeJSON` reads the full draft JSON syntax: literals, Arrays, Records, Maps,
+`DecodeJSON` reads the full draft JSON syntax: literals, Lists, Records, Maps,
 references, operators, paths, projections, applications, pipelines, Tuples, functions,
 blocks and type expressions. It validates operand shapes and binding positions
 without resolving names. Duplicate keys are errors in every object, including
@@ -30,16 +30,21 @@ fragments.
 
 `EncodeJSON` produces canonical JSON, combining paths and left-associated
 pipelines, preferring named calls and escaping operator-shaped Records.
-`@literal` expands into constant nodes without interpreting its contents.
+`literal` expands into constant nodes without interpreting its contents.
 Record member order is insignificant; argument, binding and Map entry order
 are preserved. `Tree` also implements `json.Marshaler` and `json.Unmarshaler`.
 Go's `json.Marshal` may HTML-escape operator characters; use `EncodeJSON` for
 readable canonical bytes.
 
 Bare names are builtin references. `map` and `int` use `Ref` with
-`Builtin: true`, encoded as `{"@builtin":"map"}` or `{"@builtin":"int"}`.
-`$name` remains lexical; `$.name` and its shorthand `.name` read the current
-input or collection item. These bindings remain distinct under lexical
+`Builtin: true`, encoded as `"map"` or `"int"`.
+JSON Str literals use `{"str":"value"}`; the language's text type is
+named `str`. Path labels, declaration names and other metadata remain plain
+strings. Source literals keep their ordinary quoted spelling, such as `"value"`.
+JSON form names are fixed bare keys, including `type`, `func`, `map` and
+`record`. Single-field Records using a reserved key are escaped with `record`.
+`$name` remains lexical; `.name` reads the current input or collection item.
+These bindings remain distinct under lexical
 shadowing and JSON loading.
 Builtin constants `true`, `false`, `null` and `unit` use the same resolution
 path and retain compact literal JSON encodings.
@@ -54,24 +59,24 @@ and reports overflow. Serialized syntax retains the original spelling.
 from paths, filters and calls through prefix negation (`-`, `not`), multiplicative
 arithmetic, additive arithmetic, comparisons, `and`, `or`, ascription and
 pipelines, in that order. Strings use JSON quoting; arbitrary field labels can be written as
-`."two words"` or `$."two words"`. A leading dot starts a context field; a dot
+`."two words"`. A leading dot starts a context field; a dot
 after an expression continues that expression's path. Line and block comments
 are accepted. A directly signed numeric
 token such as `-1` is a literal; `-(1)` is a unary operation. Grouping parentheses
 disappear from the tree.
 
 `Format` preserves canonical syntax through parsing and uses `.name` for current
-context fields. Contextual parameters, `@guard` and zero-binding
-`@block` nodes have only JSON spellings; formatting them
+context fields. Contextual parameters, `guard` and zero-binding
+`block` nodes have only JSON spellings; formatting them
 returns an error. Optional fields, refinements and generic declarations remain
 outside the draft type grammar. Named generic type constructors remain
 unresolved until compilation. Built-in constructors have checked arities.
 
-`type<T>` is a first-class type value, encoded as `{"@type":...}`. A known
+`type<T>` is a first-class type value, encoded as `{"type":...}`. A known
 type value is callable with one value argument: `int(value)` and
-`array<int>(value)` are checked casts, equivalent to `value ~> int` and
-`value ~> array<int>`. Named types are ordinary builtin values, regardless of
-capitalization; parameterized descriptors such as `array<int>` are also values.
+`list<int>(value)` are checked casts, equivalent to `value ~> int` and
+`value ~> list<int>`. Named types are ordinary builtin values, regardless of
+capitalization; parameterized descriptors such as `list<int>` are also values.
 Calling the meta-type performs reflection: `type(3)` yields `int`, while
 `type(int)` and `type(type)` yield `type`. Explicit literals use `type<T>`;
 for example, `type<{a: int}>` is a record descriptor, whereas `type({a: int})`
@@ -121,28 +126,32 @@ resolution, evaluation, custom providers and rewrite rules.
 
 ## Executable syntax
 
-`IntrinsicCall{Name: "Add", Args: ...}` represents the special operator `Ic`.
-Its JSON is `{"Ic":["Add",1,2]}` and its text is `Ic("Add", 1, 2)`.
-The first operand must be a nonempty literal name. An optional second type value
-selects the result, as in `{"Ic":["Add",{"@type":"int"},1,2]}`. It is held in
-`Result TypeExpr` and is not passed. Only `Args` are evaluated and passed, once
-from left to right. Static argument types and the optional result type match
-the registry signature exactly. In text, a result selector is written as
-`Ic("Add", type<int>, 1, 2)`. To pass a type value as the first kernel argument, include
-the result selector before it.
-Names do not resolve through lexical bindings. Blanks are invalid in `Ic`.
-`Children` visits the optional result type and the arguments; the name is syntax
-metadata. A single-field Record named `Ic` is escaped with `@record`.
+`Call{Callee: ..., Args: ...}` represents the generic `()` operator, declared
+as `lang.OpCall`. A Str callee selects a named intrinsic, a Type callee
+performs a checked cast (or reflection for `type`), and a function, operator or
+Map callee uses its application contract. For example, `"Add"(1, 2)` has JSON
+`{"()":[{"str":"Add"},1,2]}`. All forms use the same node and operand order.
 
-Lowering emits `Ic` for named intrinsic applications and pure kernel
-construction. Ordinary `Call` invokes lexical functions, returned kernel
-functions and explicit registry lookups. Generated calls retain
-their result selectors, so complete signatures survive JSON loading.
+An intrinsic name must be a nonempty compile-time Str. A leading type
+expression in its arguments selects the result, as in
+`"Add"(type<int>, 1, 2)` or `{"()":[{"str":"Add"},{"type":"int"},1,2]}`.
+The selector is used only for matching; the remaining arguments are evaluated
+and passed once from left to right. Static argument types and the optional
+result type match the registry signature exactly. Include the result selector
+before a type-valued first kernel argument. Type arguments to other callees
+remain ordinary arguments. Blanks are invalid in named intrinsic calls.
+`Call.Intrinsic()` separates literal names, selectors and kernel arguments;
+`Children` visits the callee followed by all arguments, including selectors.
+
+Lowering uses Str callees for named intrinsic applications and pure kernel
+construction. Generated calls retain their result selectors, so complete
+signatures survive JSON loading. Calls through lexical functions, returned
+kernel functions and explicit registry lookups use the same `Call` node.
 A `Parameter` with `Context: true` also binds `$`;
 its JSON declaration includes `"context": true`. At most one function parameter
 can bind the context. Block declarations cannot bind it.
 
-`Guard` encodes as `{"@guard":{"checks":[refs...],"then":expr,"else":expr}}`.
+`Guard` encodes as `{"guard":{"checks":[refs...],"then":expr,"else":expr}}`.
 The checks inspect raw references for native Int values or partials with one
 native Int capture. They never fetch stored scalars. Exactly one branch runs.
 `Children`, `Walk`, `Rebuild` and `Clone` include checks and both branches.
@@ -166,24 +175,24 @@ use names from the same resolver environment used when loading the expression.
 
 ## Tuples and typed pipelines
 
-`TupleExpr{Items: ...}` is a fixed positional product, distinct from an Array.
-`(1, "a")` encodes as `{"@tuple":[1,"a"]}`. A singleton uses `(1,)`; `()` is
+`TupleExpr{Items: ...}` is a fixed positional product, distinct from a List.
+`(1, "a")` encodes as `{"tuple":[1,{"str":"a"}]}`. A singleton uses `(1,)`; `()` is
 Unit and supplies an empty intrinsic argument list. Tuple construction evaluates
 items once in order.
 
 `Pipeline.Stages` contains expression operands: ordinary calls, nonempty
 intrinsic names, type values or references to compile-time values. Calls receive the preceding value as
-their first argument. A String target spreads a Tuple's elements into the
+their first argument. A Str target spreads a Tuple's elements into the
 named intrinsic's arguments. A type target performs a checked cast or supplies
 an expected type for inference:
 
 ```jel
 (1, 2) ~> "Add" ~> int
-function($x) { $x } ~> function<int, int>
+func($x) { $x } ~> func<int, int>
 ```
 
 ```json
-{"~>":[{"@tuple":[1,2]},"Add",{"@type":"int"}]}
+{"~>":[{"tuple":[1,2]},{"str":"Add"},{"type":"int"}]}
 ```
 
 A type immediately following an intrinsic target participates in result
@@ -192,6 +201,6 @@ determined, the compiler checks whether it admits the cast instead. Pipeline
 type targets can omit the `type<...>` wrapper. Pipelines retain their source structure
 through the codec; checking expands them into the executable expression core.
 
-Pipeline targets may reference lexical constants containing a String or Type.
+Pipeline targets may reference lexical constants containing a Str or Type.
 Targets whose values depend on runtime inputs cannot select an intrinsic or
 supply a static cast type.

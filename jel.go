@@ -64,10 +64,10 @@ func display(value any) any {
 		return v.Type().String()
 	case exec.PartialValue:
 		return v.Type().String()
-	case exec.FunctionValue:
+	case exec.FuncValue:
 		return v.Type().String()
-	case expr.Array:
-		out := make(expr.Array, len(v))
+	case expr.List:
+		out := make(expr.List, len(v))
 		for i, item := range v {
 			out[i] = display(item)
 		}

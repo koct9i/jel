@@ -23,7 +23,7 @@ func castPossible(source, target types.Type) bool {
 		return false
 	}
 	switch source.Kind() {
-	case types.KindArray, types.KindBag, types.KindOption:
+	case types.KindList, types.KindBag, types.KindOption:
 		return castPossible(source.Element(), target.Element())
 	case types.KindTuple:
 		return slices.EqualFunc(source.Args(), target.Args(), castPossible)
@@ -44,7 +44,7 @@ func castPossible(source, target types.Type) bool {
 	}
 	return false
 }
-func bindCast(signature *types.FunctionType) (Intrinsic, bool, error) {
+func bindCast(signature *types.FuncType) (Intrinsic, bool, error) {
 	params, target := signature.Parameters(), signature.Result()
 	if len(params) != 1 {
 		return Intrinsic{}, false, fmt.Errorf("Cast requires one argument")
@@ -52,7 +52,7 @@ func bindCast(signature *types.FunctionType) (Intrinsic, bool, error) {
 	if !castPossible(params[0], target) {
 		return Intrinsic{}, false, fmt.Errorf("cannot cast %s to %s", params[0], target)
 	}
-	return Intrinsic{Name: "Cast", Function: FunctionValue{Signature: signature, Apply: func(run *Run, _ Value, args []Value) (Value, error) {
+	return Intrinsic{Name: "Cast", Func: FuncValue{Signature: signature, Apply: func(run *Run, _ Value, args []Value) (Value, error) {
 		value, err := Read(run.Context, args[0])
 		if err != nil {
 			return nil, err
@@ -64,7 +64,7 @@ func bindCast(signature *types.FunctionType) (Intrinsic, bool, error) {
 	}}}, true, nil
 }
 
-func bindTupleAt(signature *types.FunctionType) (Intrinsic, bool, error) {
+func bindTupleAt(signature *types.FuncType) (Intrinsic, bool, error) {
 	params, result := signature.Parameters(), signature.Result()
 	if len(params) != 2 || params[0].Kind() != types.KindTuple || !params[1].Equal(types.IntType) {
 		return Intrinsic{}, false, fmt.Errorf("TupleAt requires a tuple and an int")
@@ -73,7 +73,7 @@ func bindTupleAt(signature *types.FunctionType) (Intrinsic, bool, error) {
 	if !slices.ContainsFunc(items, result.Equal) {
 		return Intrinsic{}, false, fmt.Errorf("%s has no element of type %s", params[0], result)
 	}
-	return Intrinsic{Name: "TupleAt", Function: FunctionValue{Signature: signature, Apply: func(run *Run, _ Value, args []Value) (Value, error) {
+	return Intrinsic{Name: "TupleAt", Func: FuncValue{Signature: signature, Apply: func(run *Run, _ Value, args []Value) (Value, error) {
 		tuple, ok := args[0].(types.Tuple)
 		if !ok {
 			return nil, fmt.Errorf("expected tuple, got %T", args[0])

@@ -19,10 +19,10 @@ func NewScalar[V any](schema types.Type, value V) (store.Scalar[V], error) {
 	return scalar.New(schema, value)
 }
 
-// NewArray checks every element against the supplied Array schema.
-func NewArray[V any](schema types.Type, items []V) (store.Array[V], error) {
+// NewList checks every element against the supplied List schema.
+func NewList[V any](schema types.Type, items []V) (store.List[V], error) {
 	items = slices.Clone(items)
-	a, err := collection.NewArray(schema, len(items), func(_ context.Context, i int) (V, error) {
+	a, err := collection.NewList(schema, len(items), func(_ context.Context, i int) (V, error) {
 		return items[i], nil
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func NewArray[V any](schema types.Type, items []V) (store.Array[V], error) {
 	}
 	for i, item := range items {
 		if err := schema.Element().Validate(item); err != nil {
-			return nil, fmt.Errorf("array index %d: %w", i, err)
+			return nil, fmt.Errorf("list index %d: %w", i, err)
 		}
 	}
 	return a, nil
@@ -65,29 +65,29 @@ func Materialize[K, V any](ctx context.Context, src store.Collection[K, V]) (sto
 	}
 	schema := src.Type()
 	switch schema.Kind() {
-	case types.KindArray:
+	case types.KindList:
 		var items []V
 		for entry, err := range src.Entries(ctx) {
 			if err != nil {
 				return nil, err
 			}
 			if any(entry.Key) != int64(len(items)) {
-				return nil, fmt.Errorf("expected array index %d, got %v", len(items), entry.Key)
+				return nil, fmt.Errorf("expected list index %d, got %v", len(items), entry.Key)
 			}
 			items = append(items, entry.Value)
 		}
-		a, err := NewArray(schema, items)
+		a, err := NewList(schema, items)
 		if err != nil {
 			return nil, err
 		}
 		if typed, ok := a.(store.Collection[K, V]); ok {
 			return typed, nil
 		}
-		// Wrapped arrays expose their positions through the dynamic key type.
+		// Wrapped lists expose their positions through the dynamic key type.
 		if view, ok := store.Wrap(a).(store.Collection[K, V]); ok {
 			return view, nil
 		}
-		return nil, fmt.Errorf("expected int64 array keys")
+		return nil, fmt.Errorf("expected int64 list keys")
 	case types.KindMap:
 		var entries []store.Entry[K, V]
 		for entry, err := range src.Entries(ctx) {

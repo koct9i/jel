@@ -69,15 +69,15 @@ var (
 	NeverType   = types.NeverType
 	IntType     = types.IntType
 	FloatType   = types.FloatType
-	StringType  = types.StringType
+	StrType     = types.StrType
 	BoolType    = types.BoolType
 	NullType    = types.NullType
 )
 
-func ArrayOf(element Type) Type            { return types.ArrayOf(element) }
+func ListOf(element Type) Type             { return types.ListOf(element) }
 func RecordOf(fields map[string]Type) Type { return types.RecordOf(fields) }
 
 // Host representations shared with runtime descriptors.
 type Value = any
 type Record = types.Record
-type Array = types.Array
+type List = types.List

@@ -96,19 +96,19 @@ func (k *Code) Clone() *Code {
 }
 
 // View binds a particular callable to a checked function signature.
-func (k *Code) View(target Value, sig *types.FunctionType) FunctionValue {
-	return FunctionValue{Signature: sig, Apply: func(run *Run, _ Value, args []Value) (Value, error) { return k.Invoke(run, target, args...) }}.Named(k.intrinsic)
+func (k *Code) View(target Value, sig *types.FuncType) FuncValue {
+	return FuncValue{Signature: sig, Apply: func(run *Run, _ Value, args []Value) (Value, error) { return k.Invoke(run, target, args...) }}.Named(k.intrinsic)
 }
 
-// FunctionType includes the current callable as an explicit first argument.
+// FuncType includes the current callable as an explicit first argument.
 // Non-callable language forms use Unit in that position.
-func (k *Code) FunctionType() *types.FunctionType {
+func (k *Code) FuncType() *types.FuncType {
 	return types.Signature(append([]types.Type{k.Callable}, k.Args...), k.Result)
 }
 
-// Function exposes a checked implementation without capturing invocation data.
-func (k *Code) Function() FunctionValue {
-	return FunctionValue{Signature: k.FunctionType(), Apply: func(run *Run, _ Value, args []Value) (Value, error) {
+// Func exposes a checked implementation without capturing invocation data.
+func (k *Code) Func() FuncValue {
+	return FuncValue{Signature: k.FuncType(), Apply: func(run *Run, _ Value, args []Value) (Value, error) {
 		if len(args) == 0 {
 			return nil, fmt.Errorf("kernel requires a callable argument")
 		}

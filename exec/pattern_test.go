@@ -29,8 +29,8 @@ func TestBlanks(t *testing.T) {
 }
 
 func TestRepeatedMapKeys(t *testing.T) {
-	host := types.Nominal("Host", types.StringType)
-	other := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
+	other := types.Nominal("Host", types.StrType)
 	b := exec.Bindings{}
 	p := exec.Map(exec.Var("K"), exec.Any())
 	if !p.Match(types.MapOf(host, types.IntType), b) || !p.Match(types.MapOf(host, types.FloatType), b) || p.Match(types.MapOf(other, types.FloatType), b) {

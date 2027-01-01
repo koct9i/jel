@@ -20,14 +20,14 @@ import (
 
 func TestOperatorSyntax(t *testing.T) {
 	for source, wire := range map[string]string{
-		"(+)":                     `{"@operator":"+"}`,
-		"1 + 2":                   `{"+":[1,2]}`,
-		"(+)(1, 2)":               `{"()":[{"@operator":"+"},1,2]}`,
-		"(*)(_, 2)":               `{"()":[{"@operator":"*"},{"@blank":null},2]}`,
-		"$reduce([1, 2, 3], (+))": `{"$reduce":[[1,2,3],{"@operator":"+"}]}`,
-		"$f(_, 7, _)":             `{"$f":[{"@blank":null},7,{"@blank":null}]}`,
-		"$f($._)":                 `{"$f":[{".":"_"}]}`,
-		"(+) : operator<Add>":     `{":":[{"@operator":"+"},{"operator":"Add"}]}`,
+		"(+)":                    `{"operator":"+"}`,
+		"1 + 2":                  `{"+":[1,2]}`,
+		"(+)(1, 2)":              `{"()":[{"operator":"+"},1,2]}`,
+		"(*)(_, 2)":              `{"()":[{"operator":"*"},{"blank":null},2]}`,
+		"reduce([1, 2, 3], (+))": `{"()":["reduce",[1,2,3],{"operator":"+"}]}`,
+		"$f(_, 7, _)":            `{"$f":[{"blank":null},7,{"blank":null}]}`,
+		"$f(._)":                 `{"$f":[{".":"_"}]}`,
+		"(+) : operator<Add>":    `{":":[{"operator":"+"},{"operator":"Add"}]}`,
 	} {
 		tree := parse(t, source)
 		if got := canonical(t, tree); got != wire {
@@ -43,12 +43,12 @@ func TestOperatorSyntax(t *testing.T) {
 			t.Fatal(source)
 		}
 	}
-	for _, wire := range []string{`{"@blank":null}`, `{"@operator":1}`, `{"@operator":"and"}`, `{"()":[{"@blank":null}]}`, `{"$f":[{"@blank":0}]}`, `{"$f":[[{"@blank":null}]]}`} {
+	for _, wire := range []string{`{"blank":null}`, `{"operator":1}`, `{"operator":"and"}`, `{"()":[{"blank":null}]}`, `{"$f":[{"blank":0}]}`, `{"$f":[[{"blank":null}]]}`} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal(wire)
 		}
 	}
-	if _, ok := decode(t, `{"@literal":{"@blank":null}}`).Root().(*expr.RecordExpr); !ok {
+	if _, ok := decode(t, `{"literal":{"blank":null}}`).Root().(*expr.RecordExpr); !ok {
 		t.Fatal("interpreted data as blank")
 	}
 }
@@ -76,29 +76,29 @@ func evalCall(t *testing.T, source string) any {
 
 func TestCalls(t *testing.T) {
 	for source, want := range map[string]any{
-		"$f:=function($a,$b,$c){100*$a+10*$b+$c};$g:=$f(_,7,_);$h:=$g(_,5);$h(3)":                                int64(375),
-		"$add := (+); [$add(2,3),$add(2,3.5)]":                                                                   expr.Array{int64(5), 5.5},
-		"$ops := {combine:(+), test:(>)}; $choose := function() {$ops.combine}; [$choose()(2,5),$ops.test(7,5)]": expr.Array{int64(7), true},
-		"$gt := (>) : function<(int, float), bool>; $gt(9007199254740993,9007199254740992.0)":                    true,
-		"$op: operator<Add> := (+); $op(1,2)":                                                                    int64(3),
-		"$add: function<(int,int),int> := (+); $add(1,2)":                                                        int64(3),
-		"$apply := function($f:function<(int, int), int>){$f(2,3)}; $apply((*))":                                 int64(6),
-		"$f:=function($a:int,$b:int,$c:int){100*$a+10*$b+$c};$g:=$f(_,7,_);$g(3,5)":                              int64(375),
-		"$f:=(-)(_,_);$g:=$f(7,_);$g(5)":                                                                         int64(2),
-		"$divide := (/)(_,2); $recip:=(/)(2,_); [$divide(8),$recip(8)]":                                          expr.Array{int64(4), int64(0)},
-		"$positive:=(>)(_,0); [-1,0,1,2][$positive($)]":                                                          expr.Array{int64(1), int64(2)},
-		"$reduce([2,3,4],(+))":                                          int64(9),
-		"$reduce([2,3,4],(*))":                                          int64(24),
-		"$reduce([2,3,4],function($a,$b){$a+$b})":                       int64(9),
-		"$reduce([8,3,2],(-))":                                          int64(3),
-		"$reduce([1e20,-1e20,1.0],(+))":                                 1.0,
-		"$double:=(*)(_,2);[$map([1.5,3.5],$double),$double(2)]":        expr.Array{expr.Array{3.0, 7.0}, int64(4)},
-		"$a:=2; $scale:=function($x){$a*$x}; $a:=4; $map([2,3],$scale)": expr.Array{int64(4), int64(6)},
-		"$reduce:=function($a,$b){$a-$b};$reduce(10,2)":                 int64(8),
-		"$map([2,4], (function($n:int){function($x:int){$n*$x}})(3))":   expr.Array{int64(6), int64(12)},
-		"$type((+))": lang.OpAdd,
-		"$describe((+) : function<(int, int), int>).commutative": true,
-		"$describe((+) : function<(int, int), int>).associative": nil,
+		"$f:=func($a,$b,$c){100*$a+10*$b+$c};$g:=$f(_,7,_);$h:=$g(_,5);$h(3)":                                int64(375),
+		"$add := (+); [$add(2,3),$add(2,3.5)]":                                                               expr.List{int64(5), 5.5},
+		"$ops := {combine:(+), test:(>)}; $choose := func() {$ops.combine}; [$choose()(2,5),$ops.test(7,5)]": expr.List{int64(7), true},
+		"$gt := (>) : func<(int, float), bool>; $gt(9007199254740993,9007199254740992.0)":                    true,
+		"$op: operator<Add> := (+); $op(1,2)":                                                                int64(3),
+		"$add: func<(int,int),int> := (+); $add(1,2)":                                                        int64(3),
+		"$apply := func($f:func<(int, int), int>){$f(2,3)}; $apply((*))":                                     int64(6),
+		"$f:=func($a:int,$b:int,$c:int){100*$a+10*$b+$c};$g:=$f(_,7,_);$g(3,5)":                              int64(375),
+		"$f:=(-)(_,_);$g:=$f(7,_);$g(5)":                                                                     int64(2),
+		"$divide := (/)(_,2); $recip:=(/)(2,_); [$divide(8),$recip(8)]":                                      expr.List{int64(4), int64(0)},
+		"$positive:=(>)(_,0); [-1,0,1,2][$positive($)]":                                                      expr.List{int64(1), int64(2)},
+		"reduce([2,3,4],(+))":                                      int64(9),
+		"reduce([2,3,4],(*))":                                      int64(24),
+		"reduce([2,3,4],func($a,$b){$a+$b})":                       int64(9),
+		"reduce([8,3,2],(-))":                                      int64(3),
+		"reduce([1e20,-1e20,1.0],(+))":                             1.0,
+		"$double:=(*)(_,2);[map([1.5,3.5],$double),$double(2)]":    expr.List{expr.List{3.0, 7.0}, int64(4)},
+		"$a:=2; $scale:=func($x){$a*$x}; $a:=4; map([2,3],$scale)": expr.List{int64(4), int64(6)},
+		"$reduce:=func($a,$b){$a-$b};$reduce(10,2)":                int64(8),
+		"map([2,4], (func($n:int){func($x:int){$n*$x}})(3))":       expr.List{int64(6), int64(12)},
+		"type((+))": lang.OpAdd,
+		"describe((+) : func<(int, int), int>).commutative": true,
+		"describe((+) : func<(int, int), int>).associative": nil,
 	} {
 		if got := evalCall(t, source); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s got %v want %v", source, got, want)
@@ -108,18 +108,18 @@ func TestCalls(t *testing.T) {
 
 func TestCallDiagnostics(t *testing.T) {
 	for _, source := range []string{
-		"(+)(1)", "(*)(_,true)", "$map(_, 42)", "$map(_, (+))", "$reduce(_, (*)(_, 3))", "(+) : function<(int,int), float>", "(+) : operator<Mul>", "(+) : operator<Unknown>",
-		"$add := (+) : function<(int,int),int>; $add(1,2.5)",
-		"$reduce([1,2,3],(>))", "$map([] : array<string>,(*)(_,2))", "$signature((+))",
-		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,7,_)(3)",
-		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,7,_)(3,5,8)",
-		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,true,_)",
+		"(+)(1)", "(*)(_,true)", "map(_, 42)", "map(_, (+))", "reduce(_, (*)(_, 3))", "(+) : func<(int,int), float>", "(+) : operator<Mul>", "(+) : operator<Unknown>",
+		"$add := (+) : func<(int,int),int>; $add(1,2.5)",
+		"reduce([1,2,3],(>))", "map([] : list<str>,(*)(_,2))", "signature((+))",
+		"$f:=func($a:int,$b:int,$c:int){$a};$f(_,7,_)(3)",
+		"$f:=func($a:int,$b:int,$c:int){$a};$f(_,7,_)(3,5,8)",
+		"$f:=func($a:int,$b:int,$c:int){$a};$f(_,true,_)",
 	} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:") {
 			t.Fatal(source, err)
 		}
 	}
-	for _, source := range []string{"$reduce([] : array<int>, (+))", "$reduce([] : array<int>, function($x,$y){$x+$y})", "$reduce([9223372036854775807,1,-1],(+))"} {
+	for _, source := range []string{"reduce([] : list<int>, (+))", "reduce([] : list<int>, func($x,$y){$x+$y})", "reduce([9223372036854775807,1,-1],(+))"} {
 		p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
 		if err != nil {
 			t.Fatal(err)
@@ -132,29 +132,29 @@ func TestCallDiagnostics(t *testing.T) {
 
 func TestCallbackPlans(t *testing.T) {
 	var forms []string
-	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
 		form := selectedForm(e)
 		forms = append(forms, form)
-		if form == "ScaleArray" && (!hasIntrinsic(e, "Mul") || !hasIntrinsic(e, "jel.code.partial.v1")) {
+		if form == "ScaleList" && (!hasIntrinsic(e, "Mul") || !hasIntrinsic(e, "jel.code.partial.v1")) {
 			t.Fatal("missing callback expression", e)
 		}
 		return nil, false
 	}), Operations: exec.Registry{}}
-	p, err := c.Compile(parse(t, `[$reduce([2,3,4],(+)), $reduce([2,3,4],(*)), $reduce([2,3,4],function($x,$y){$x+$y}), $map([] : array<float>, (*)(_,2))]`), types.NeverType, nil)
+	p, err := c.Compile(parse(t, `[reduce([2,3,4],(+)), reduce([2,3,4],(*)), reduce([2,3,4],func($x,$y){$x+$y}), map([] : list<float>, (*)(_,2))]`), types.NeverType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(forms, []string{"SumInt", "ProductInt", "Reduce", "native", "ScaleArray"}) {
+	if !reflect.DeepEqual(forms, []string{"SumInt", "ProductInt", "Reduce", "native", "ScaleList"}) {
 		t.Fatal(forms)
 	}
-	if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, expr.Array{int64(9), int64(24), int64(9), expr.Array{}}) {
+	if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, expr.List{int64(9), int64(24), int64(9), expr.List{}}) {
 		t.Fatal(got, err)
 	}
 }
 
 func TestReusablePartialPlan(t *testing.T) {
 	plans := 0
-	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
 		form := selectedForm(e)
 		plans++
 		if form != "partial" || !hasIntrinsic(e, "Mul") {
@@ -174,14 +174,14 @@ func TestReusablePartialPlan(t *testing.T) {
 		}
 		got, err := p.Eval(nil, expr.Record{"factor": src})
 		want := float64(factor) * 3.5
-		if err != nil || reads != 1 || !reflect.DeepEqual(got, expr.Array{want, 350.0, want}) {
+		if err != nil || reads != 1 || !reflect.DeepEqual(got, expr.List{want, 350.0, want}) {
 			t.Fatal(got, reads, err)
 		}
 	}
 }
 
 func TestCallMaps(t *testing.T) {
-	schema := types.MapOf(types.StringType, types.IntType)
+	schema := types.MapOf(types.StrType, types.IntType)
 	m, err := memory.NewMap(schema, []store.Entry[string, int64]{{Key: "x", Value: math.MaxInt64}})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestCallMaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, src := range []string{`$("x")`, `$(_)("x")`, `$lookup($,_)("x")`} {
+	for _, src := range []string{`$("x")`, `$(_)("x")`, `lookup($,_)("x")`} {
 		p, err := plan.Compile(parse(t, src), schema, nil, exec.Registry{})
 		if err != nil {
 			t.Fatal(err)
@@ -200,7 +200,7 @@ func TestCallMaps(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	for _, src := range []string{`(+ )($,$other)`, `$zipWith($,$other,"exact",(+))`, `$lookup((+)($,$other),"x")`} {
+	for _, src := range []string{`(+ )($,$other)`, `zipWith($,$other,"exact",(+))`, `lookup((+)($,$other),"x")`} {
 		p, err := plan.Compile(parse(t, src), schema, map[string]expr.Type{"other": schema}, exec.Registry{})
 		if err != nil {
 			t.Fatal(err)
@@ -212,13 +212,13 @@ func TestCallMaps(t *testing.T) {
 }
 
 func TestDescribeOperator(t *testing.T) {
-	family := evalCall(t, "$describe((+))").(expr.Record)
-	if family["operator"] != "Add" || family["signature"] != nil || len(family["overloads"].(expr.Array)) < 4 || len(family["rules"].(expr.Array)) == 0 {
+	family := evalCall(t, "describe((+))").(expr.Record)
+	if family["operator"] != "Add" || family["signature"] != nil || len(family["overloads"].(expr.List)) < 4 || len(family["rules"].(expr.List)) == 0 {
 		t.Fatal(family)
 	}
-	desc := evalCall(t, "$describe((* )(_,2))").(expr.Record)
-	other := evalCall(t, "$describe((* )(_,100))").(expr.Record)
-	if !reflect.DeepEqual(desc, other) || desc["target"] != lang.OpMul || !reflect.DeepEqual(desc["slots"], expr.Array{"_", types.IntType}) {
+	desc := evalCall(t, "describe((* )(_,2))").(expr.Record)
+	other := evalCall(t, "describe((* )(_,100))").(expr.Record)
+	if !reflect.DeepEqual(desc, other) || desc["target"] != lang.OpMul || !reflect.DeepEqual(desc["slots"], expr.List{"_", types.IntType}) {
 		t.Fatal(desc)
 	}
 }

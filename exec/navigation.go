@@ -14,7 +14,7 @@ func projectedType(base, item types.Type) types.Type {
 	if base.Kind() == types.KindMap {
 		return types.MapOf(base.Key(), item)
 	}
-	return types.ArrayOf(item)
+	return types.ListOf(item)
 }
 
 // LookupField binds a Record field, optionally projected over a collection.
@@ -56,7 +56,7 @@ func LookupField(base types.Type, name string) (*Executor, error) {
 // The second type describes the callback result in the item context.
 func lookupTransform(op Op, base, body types.Type) (*Executor, error) {
 	if _, ok := ItemType(base); !ok {
-		return nil, fmt.Errorf("%s requires an array or map, got %s", operatorLabel(op), base)
+		return nil, fmt.Errorf("%s requires a list or map, got %s", operatorLabel(op), base)
 	}
 	if op == lang.OpFilter {
 		if !body.Equal(types.BoolType) {
@@ -94,8 +94,8 @@ func contextual(result types.Type, selectItem func(any, any) (any, bool, error))
 // transform consumes the source once. Plain Go slices retain the original
 // host result representation. Typed collections retain their schema.
 func transform(ctx context.Context, base any, result types.Type, fn func(any) (any, bool, error)) (any, error) {
-	if items, ok := types.AsArray(base); ok {
-		out := make(types.Array, 0, len(items))
+	if items, ok := types.AsList(base); ok {
+		out := make(types.List, 0, len(items))
 		for _, item := range items {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -135,5 +135,5 @@ func transform(ctx context.Context, base any, result types.Type, fn func(any) (a
 	if result.Kind() == types.KindMap {
 		return memory.NewMap(result, entries)
 	}
-	return memory.NewArray(result, items)
+	return memory.NewList(result, items)
 }

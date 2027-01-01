@@ -59,18 +59,18 @@ func TestScalarBackends(t *testing.T) {
 	checkScalar(t, types.FloatType, 1.5)
 	checkScalar(t, types.DecimalType, json.Number("0.25"))
 	checkScalar(t, types.NumberType, int64(7))
-	checkScalar(t, types.StringType, "s")
+	checkScalar(t, types.StrType, "s")
 	checkScalar(t, types.TimestampType, time.Unix(12, 34))
 	checkScalar(t, types.DurationType, time.Second)
 	checkScalar(t, types.UnitType, struct{}{})
 	checkScalar[any](t, types.NullType, nil)
-	checkScalar(t, types.TypeType, types.ArrayOf(types.IntType))
-	checkScalar(t, types.Nominal("Host", types.StringType), "host")
+	checkScalar(t, types.TypeType, types.ListOf(types.IntType))
+	checkScalar(t, types.Nominal("Host", types.StrType), "host")
 }
 
 func TestScalarValidation(t *testing.T) {
 	for _, schema := range []types.Type{types.InvalidType, types.UnresolvedType, types.NeverType, types.AnyType,
-		types.ArrayOf(types.IntType), types.Nominal("Row", types.RecordOf(nil))} {
+		types.ListOf(types.IntType), types.Nominal("Row", types.RecordOf(nil))} {
 		if _, err := generated.NewScalar(schema, func(context.Context) (int64, error) {
 			panic("unexpected read")
 		}); err == nil {
@@ -87,11 +87,11 @@ func TestScalarValidation(t *testing.T) {
 	if _, err := memory.NewScalar(types.IntType, s); err == nil {
 		t.Fatal("accepted a provider as a scalar payload")
 	}
-	if types.NumberType.Validate(s) != nil || types.StringType.Validate(s) == nil {
+	if types.NumberType.Validate(s) != nil || types.StrType.Validate(s) == nil {
 		t.Fatal("incorrect scalar assignability")
 	}
-	host := types.Nominal("Host", types.StringType)
-	other := must(memory.NewScalar(types.Nominal("Host", types.StringType), "name"))
+	host := types.Nominal("Host", types.StrType)
+	other := must(memory.NewScalar(types.Nominal("Host", types.StrType), "name"))
 	if host.Validate(other) == nil {
 		t.Fatal("lost nominal identity")
 	}
@@ -135,16 +135,16 @@ func TestNestedScalarValidation(t *testing.T) {
 		t.Fatal("read value during validation")
 		return 0, nil
 	}))
-	schema := types.TupleOf(types.ArrayOf(types.NumberType), types.OptionOf(types.IntType))
-	v := types.Tuple{types.Array{s}, store.Some(s)}
+	schema := types.TupleOf(types.ListOf(types.NumberType), types.OptionOf(types.IntType))
+	v := types.Tuple{types.List{s}, store.Some(s)}
 	if err := schema.Validate(v); err != nil {
 		t.Fatal(err)
 	}
-	if err := types.ArrayOf(types.StringType).Validate(types.Array{s}); err == nil {
+	if err := types.ListOf(types.StrType).Validate(types.List{s}); err == nil {
 		t.Fatal("accepted incompatible scalar schema")
 	}
 	entries := []store.Entry[store.Scalar[int64], string]{{Key: s, Value: "x"}}
-	if _, err := memory.NewMap(types.MapOf(types.IntType, types.StringType), entries); err == nil {
+	if _, err := memory.NewMap(types.MapOf(types.IntType, types.StrType), entries); err == nil {
 		t.Fatal("accepted a scalar provider as a map key")
 	}
 }

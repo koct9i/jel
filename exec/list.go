@@ -9,15 +9,15 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// Array operators lift one layer only.
-func arrayOperand(t types.Type) (types.Type, bool) {
-	if t.Kind() == types.KindArray {
+// List operators lift one layer only.
+func listOperand(t types.Type) (types.Type, bool) {
+	if t.Kind() == types.KindList {
 		return t.Element(), true
 	}
 	return t, false
 }
 
-func mapArray(ctx context.Context, src any, result types.Type, apply func(any) (any, error)) (any, error) {
+func mapList(ctx context.Context, src any, result types.Type, apply func(any) (any, error)) (any, error) {
 	i := 0
 	return transform(ctx, src, result, func(item any) (any, bool, error) {
 		v, err := Read(ctx, item)
@@ -25,40 +25,40 @@ func mapArray(ctx context.Context, src any, result types.Type, apply func(any) (
 			v, err = apply(v)
 		}
 		if err != nil {
-			return nil, false, fmt.Errorf("array index %d: %w", i, err)
+			return nil, false, fmt.Errorf("list index %d: %w", i, err)
 		}
 		i++
 		return v, true, nil
 	})
 }
 
-func zipArrays(ctx context.Context, left, right any, result types.Type, fn func(any, any) (any, error)) (any, error) {
+func zipLists(ctx context.Context, left, right any, result types.Type, fn func(any, any) (any, error)) (any, error) {
 	// Check known lengths before invoking any generators.
-	l, err := arrayLen(ctx, left)
+	l, err := listLen(ctx, left)
 	if err != nil {
 		return nil, err
 	}
-	r, err := arrayLen(ctx, right)
+	r, err := listLen(ctx, right)
 	if err != nil {
 		return nil, err
 	}
 	if l >= 0 && r >= 0 && l != r {
-		return nil, fmt.Errorf("array lengths differ (%d and %d)", l, r)
+		return nil, fmt.Errorf("list lengths differ (%d and %d)", l, r)
 	}
 
 	// Traverse a stored operand as the primary source so mixed operations
 	// retain their result schema. Keep the original argument order.
 	apply := fn
-	_, plainLeft := types.AsArray(left)
-	_, plainRight := types.AsArray(right)
+	_, plainLeft := types.AsList(left)
+	_, plainRight := types.AsList(right)
 	if plainLeft && !plainRight {
 		left, right = right, left
 		apply = func(a, b any) (any, error) { return fn(b, a) }
 	}
-	next, stop := arrayReader(ctx, right)
+	next, stop := listReader(ctx, right)
 	defer stop()
-	mismatch := fmt.Errorf("array lengths differ")
-	out, err := mapArray(ctx, left, result, func(a any) (any, error) {
+	mismatch := fmt.Errorf("list lengths differ")
+	out, err := mapList(ctx, left, result, func(a any) (any, error) {
 		b, err, ok := next()
 		if err != nil {
 			return nil, err
@@ -84,8 +84,8 @@ func zipArrays(ctx context.Context, left, right any, result types.Type, fn func(
 }
 
 // A traversal-only source has unknown length until both iterators finish.
-func arrayLen(ctx context.Context, v any) (int, error) {
-	if items, ok := types.AsArray(v); ok {
+func listLen(ctx context.Context, v any) (int, error) {
+	if items, ok := types.AsList(v); ok {
 		return len(items), nil
 	}
 	if sized, ok := v.(store.Sized); ok {
@@ -95,8 +95,8 @@ func arrayLen(ctx context.Context, v any) (int, error) {
 }
 
 // Pull one element at a time so a failed operation stops both generators.
-func arrayReader(ctx context.Context, src any) (next func() (any, error, bool), stop func()) {
-	if items, ok := types.AsArray(src); ok {
+func listReader(ctx context.Context, src any) (next func() (any, error, bool), stop func()) {
+	if items, ok := types.AsList(src); ok {
 		return func() (any, error, bool) {
 			if len(items) == 0 {
 				return nil, nil, false
@@ -109,7 +109,7 @@ func arrayReader(ctx context.Context, src any) (next func() (any, error, bool), 
 	c, ok := types.AsCollection(src)
 	if !ok {
 		return func() (any, error, bool) {
-			return nil, fmt.Errorf("expected array, got %T", src), true
+			return nil, fmt.Errorf("expected list, got %T", src), true
 		}, func() {}
 	}
 	pull, stop := iter.Pull2(c.Entries(ctx))

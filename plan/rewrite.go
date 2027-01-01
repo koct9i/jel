@@ -15,7 +15,7 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 	switch n := e.(type) {
 	case *expr.TupleExpr:
 		node.Metrics.Allocations = 1
-	case *expr.ArrayExpr:
+	case *expr.ListExpr:
 		node.Metrics.Allocations = 1
 		node.Stats.Items = exact(float64(len(n.Items)))
 	case *expr.RecordExpr:
@@ -24,7 +24,7 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 		if sym := t.state(n).sym; !sym.constant {
 			node.Reference = sym
 		}
-	case *expr.Function:
+	case *expr.Func:
 		node.Flow, node.Metrics.Allocations = Closure, 1
 	case *expr.Block:
 		node.ResultChild = len(node.Children)
@@ -52,6 +52,9 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 	case *expr.Field:
 		node.Application = &Application[expr.Expr]{Args: []expr.Expr{n.Base}, Static: true}
 	case *expr.Call:
+		if t.state(n).intrinsic != nil {
+			break
+		}
 		node.Metrics.Allocations = 1
 		app := &Application[expr.Expr]{Args: n.Args, Prefix: []expr.Expr{n.Callee}, Fused: true}
 		switch fn := n.Callee.(type) {
@@ -113,7 +116,7 @@ func (t expressionTree) Simplify(e expr.Expr, children []expr.Expr) expr.Expr {
 	if n, ok := e.(*expr.Logical); ok {
 		value, known := t.constantValue(children[0])
 		if boolean, ok := value.(bool); known && ok && boolean == (n.Op == lang.OpOr) {
-			out := &expr.Boolean{Value: boolean}
+			out := &expr.Bool{Value: boolean}
 			out.SetOrigin(n.Origin())
 			out.SetOriginal(n.Original())
 			out.SetType(n.Type())
@@ -144,7 +147,7 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 	right := func(op lang.Op) Pattern {
 		return Pattern{Type: lang.Partial(lang.OperatorPattern(op), lang.Blank(), lang.Exact(types.IntType))}
 	}
-	floats := lang.Array(lang.Exact(types.FloatType))
+	floats := lang.List(lang.Exact(types.FloatType))
 	scale := Pattern{Op: lang.OpMapEach, Type: floats, Args: []Pattern{{Type: floats}, right(lang.OpMul)}}
 	vector := lang.Metrics{Work: 3, Allocations: 1, Traversals: 1}
 	fusion := func(form string, m Match[expr.Expr]) *lang.Implementation {
@@ -162,16 +165,16 @@ func (c *compilation) builtinRewrites() []Rule[expr.Expr] {
 		},
 		Select: func(m Match[expr.Expr]) (*lang.Implementation, error) { return fusion("ScaleShift", m), nil },
 	}, {
-		Name: "array.compare", Metrics: vector, ElementOps: 2,
-		Pattern: Pattern{Form: "array.left", Args: []Pattern{{Form: "array.left", Args: []Pattern{{}, {}}}, {}}},
+		Name: "list.compare", Metrics: vector, ElementOps: 2,
+		Pattern: Pattern{Form: "list.left", Args: []Pattern{{Form: "list.left", Args: []Pattern{{}, {}}}, {}}},
 		When: func(m Match[expr.Expr]) bool {
 			switch m.Inputs[2].(type) {
-			case *expr.Integer, *expr.Number, *expr.Boolean, *expr.String, *expr.Null:
-				return fusion("array.compare", m) != nil
+			case *expr.Int, *expr.Number, *expr.Bool, *expr.Str, *expr.Null:
+				return fusion("list.compare", m) != nil
 			}
 			return false
 		},
-		Select: func(m Match[expr.Expr]) (*lang.Implementation, error) { return fusion("array.compare", m), nil },
+		Select: func(m Match[expr.Expr]) (*lang.Implementation, error) { return fusion("list.compare", m), nil },
 		Emit: func(m Match[expr.Expr], k *lang.Implementation, children []expr.Expr) expr.Expr {
 			return (expressionTree{c}).Replace(m, k, children)
 		},
@@ -188,7 +191,7 @@ func simplePartial(e expr.Expr) bool {
 			return false
 		}
 		switch n.Args[1].(type) {
-		case *expr.Integer, *expr.Ref:
+		case *expr.Int, *expr.Ref:
 			return true
 		}
 	}

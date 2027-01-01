@@ -21,7 +21,7 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 	switch operator {
 	case OpSignature:
 		switch f := t.(type) {
-		case *types.FunctionType:
+		case *types.FuncType:
 			value = f
 		case *types.OperatorType:
 			op := c.registry.ops[f]
@@ -45,12 +45,12 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 
 // TypeOf reflects the selected argument schema without inspecting collection
 // contents. Its argument is evaluated by the caller before invocation.
-func bindTypeOf(signature *types.FunctionType) (Intrinsic, bool, error) {
+func bindTypeOf(signature *types.FuncType) (Intrinsic, bool, error) {
 	params := signature.Parameters()
 	if len(params) != 1 || !signature.Result().Equal(types.TypeType) {
 		return Intrinsic{}, false, fmt.Errorf("TypeOf requires one argument and a type result")
 	}
-	return Intrinsic{Name: "TypeOf", Function: FunctionValue{
+	return Intrinsic{Name: "TypeOf", Func: FuncValue{
 		Signature: signature,
 		Apply: func(*Run, Value, []Value) (Value, error) {
 			return params[0], nil
@@ -59,8 +59,8 @@ func bindTypeOf(signature *types.FunctionType) (Intrinsic, bool, error) {
 }
 
 var descriptionType = types.RecordOf(map[string]types.Type{
-	"type": types.TypeType, "operator": types.StringType, "overloads": types.ArrayOf(types.TypeType), "rules": types.ArrayOf(types.StringType),
-	"signature": types.AnyType, "target": types.AnyType, "slots": types.ArrayOf(types.AnyType),
+	"type": types.TypeType, "operator": types.StrType, "overloads": types.ListOf(types.TypeType), "rules": types.ListOf(types.StrType),
+	"signature": types.AnyType, "target": types.AnyType, "slots": types.ListOf(types.AnyType),
 	"commutative": types.AnyType, "associative": types.AnyType, "pure": types.AnyType, "mayFail": types.AnyType, "identity": types.AnyType,
 })
 
@@ -75,13 +75,13 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 	var sig, target Value
 	var operator Op
 	var laws Laws
-	slots, overloads, rules := types.Array{}, types.Array{}, types.Array{}
+	slots, overloads, rules := types.List{}, types.List{}, types.List{}
 	switch f := t.(type) {
 	case *types.OperatorType:
 		operator = f
-	case *types.FunctionType:
+	case *types.FuncType:
 		sig = f
-		if fn, ok := v.(FunctionValue); ok {
+		if fn, ok := v.(FuncValue); ok {
 			for op, definition := range r.ops {
 				for _, overload := range definition.Overloads {
 					if fn.IntrinsicName() == op.Name() && types.Signature([]types.Type{overload.Left, overload.Right}, overload.Result).Equal(f) {
@@ -111,7 +111,7 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 			rules = append(rules, fmt.Sprintf("parameterized %d", i+1))
 		}
 		if op.Lift == LiftExact {
-			rules = append(rules, "array.exact", "map.exact")
+			rules = append(rules, "list.exact", "map.exact")
 		}
 		for key, list := range r.rules {
 			if key.op == operator {

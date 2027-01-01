@@ -9,12 +9,12 @@ its compiler adapter and has no dependency on program evaluation frames. Supply 
 an expression compiler.
 
 ```go
-scale, err := exec.Lookup(exec.OpMul, types.ArrayOf(types.IntType), types.IntType)
+scale, err := exec.Lookup(exec.OpMul, types.ListOf(types.IntType), types.IntType)
 if err != nil {
     return err
 }
-fmt.Println(scale.Type()) // array<int>
-result, err := scale.Eval(ctx, types.Array{int64(2), int64(3)}, int64(10))
+fmt.Println(scale.Type()) // list<int>
+result, err := scale.Eval(ctx, types.List{int64(2), int64(3)}, int64(10))
 if err != nil {
     return err
 }
@@ -30,7 +30,7 @@ operator. Duplicate intrinsic name/signature keys are rejected.
 `Lookup` checks the schemas and binds an implementation. For example,
 unary and binary `-` differ by arity. The two operand types distinguish
 scalar subtraction, broadcasting on either side, positional subtraction
-of two Arrays and subtraction of two Maps by key.
+of two Lists and subtraction of two Maps by key.
 Mixed Int and Float arithmetic returns Float in either operand order.
 Mixed comparisons return Bool and preserve the integer's precision.
 See the [operator list](../plan/README.md#operators) for supported types.
@@ -41,8 +41,8 @@ input with `Type.Validate` at the application boundary. `Eval` accepts
 
 | Operation | Lookup | Arguments to `Eval` after the context |
 | --- | --- | --- |
-| Arithmetic, comparison, `@not` | `Lookup(op, operandTypes...)` | Operand values in source order |
-| `@and`, `@or` | `Lookup(op, types.BoolType, types.BoolType)` | Left value and either a right value or a deferred `func() (any, error)` |
+| Arithmetic, comparison, `not` | `Lookup(op, operandTypes...)` | Operand values in source order |
+| `and`, `or` | `Lookup(op, types.BoolType, types.BoolType)` | Left value and either a right value or a deferred `func() (any, error)` |
 | Field | `LookupField(baseType, name)` | Record or collection of Records |
 | Filter | `Lookup(lang.OpFilter, baseType, types.BoolType)` | Collection and a predicate of type `func(any) (any, error)` returning a Bool |
 | Projection | `Lookup(lang.OpProject, baseType, bodyType)` | Collection and a `func(any) (any, error)` returning a value of `bodyType` |
@@ -62,7 +62,7 @@ expression annotations, runtime function metadata or serialized programs.
 binds its `Child` once, even for empty input.
 
 ```go
-host := types.Nominal("Host", types.StringType)
+host := types.Nominal("Host", types.StrType)
 latency := types.MapOf(host, types.DurationType)
 e, err := exec.Lookup(exec.OpMul, latency, types.IntType)
 if err != nil {
@@ -79,10 +79,10 @@ the operation's rules on the complete operands. Each rule can decline
 with `nil, nil`, return a code object or report a diagnostic. An error stops
 resolution. Multiple matches are an error.
 
-If no declaration matches, `LiftExact` permits one Array or Map layer.
+If no declaration matches, `LiftExact` permits one List or Map layer.
 `map.left` and `map.right` preserve keys and evaluate the other operand
 once. `map.zipExact` requires equal key types at binding and equal key
-sets at evaluation. Arrays use the corresponding forms with positional
+sets at evaluation. Lists use the corresponding forms with positional
 alignment. The child operation resolves with further lifting disabled.
 
 ## Adding operations
@@ -92,17 +92,17 @@ complete table and rejects duplicate input pairs for the same operator,
 even when the result types differ. A zero-value registry uses the built-ins.
 
 ```go
-label := types.StringNative.Nominal("Label")
+label := types.StrNative.Nominal("Label")
 ops := exec.Builtins()
 add := ops[exec.OpAdd]
-add.Overloads = append(add.Overloads, exec.Binary(label, types.StringNative, label,
+add.Overloads = append(add.Overloads, exec.Binary(label, types.StrNative, label,
     func(name, suffix string) string { return name + suffix }))
 ops[exec.OpAdd] = add
 reg, err := exec.NewRegistry(ops)
 if err != nil {
     return err
 }
-e, err := reg.Lookup(exec.OpAdd, label.Type(), types.StringType)
+e, err := reg.Lookup(exec.OpAdd, label.Type(), types.StrType)
 ```
 
 `Binary` and `BinaryE` tie the Go function signature to typed handles.
@@ -185,7 +185,7 @@ A lower cost cannot resolve an ambiguous overload.
 lists that rule followed by equivalent implementations in declaration order.
 Signature resolution performs no cost ranking. The planner selects among
 these implementations under the current cost model. Treat every returned code as immutable.
-`MapEach` offers `ScaleArray` and `ShiftArray` for multiplication and addition
+`MapEach` offers `ScaleList` and `ShiftList` for multiplication and addition
 with a captured right Int. `Reduce` offers `SumInt` and `ProductInt`.
 The [expression planner](../plan/README.md)
 compares these choices with larger matches and can use different costs for
@@ -201,22 +201,22 @@ available for native extension builders.
 ## Intrinsics
 
 `Registry.Intrinsics()` returns an immutable Map of concrete callable entries,
-keyed by `{name: string, signature: type}`. Every native binary overload is
+keyed by `{name: str, signature: type}`. Every native binary overload is
 included under `op.Name()`, such as `Add`; the function descriptor
 distinguishes overloads. The
 Map's value schema is `any`, and each entry carries its exact function type.
 
 `registry.WithIntrinsics(entries...)` returns an independent registry extended
-with `exec.Intrinsic{Name: ..., Function: ...}` entries. It rejects empty names,
+with `exec.Intrinsic{Name: ..., Func: ...}` entries. It rejects empty names,
 invalid function signatures, missing implementations and duplicate complete
 keys. A parameterized operation can be bound first and registered through
 `code.View(target, signature)`. Registry construction never evaluates a kernel.
 
-Jel exposes this Map as `$intr`. `$require($intr, key)` performs strict lookup;
-`$intr(key)` and `$lookup($intr, key)` retain optional lookup. The checker
+Jel exposes this Map as `intr`. `require(intr, key)` performs strict lookup;
+`intr(key)` and `lookup(intr, key)` retain optional lookup. The checker
 refines literal signature keys to exact callable types. Source
-`$intr("Add")(1, 2)` selects the Int overload and expands into a
-named `Ic` application after checking. A result type operand or signature ascription resolves otherwise
+`intr("Add")(1, 2)` selects the Int overload and expands into a
+named intrinsic call after checking. A result type operand or signature ascription resolves otherwise
 ambiguous result overloads. Argument values are evaluated only when the
 selected function is called.
 
@@ -229,11 +229,11 @@ without inspecting function backlinks or reselecting their implementations.
 | Constructor | Arguments before invocation |
 | --- | --- |
 | `jel.code.operator.v1` | Native function |
-| `jel.code.array.left.v1`, `jel.code.map.zipExact.v1` | Selected element kernel |
+| `jel.code.list.left.v1`, `jel.code.map.zipExact.v1` | Selected element kernel |
 | `jel.code.partial.v1` | Selected target kernel |
-| `jel.code.MapEach.v1`, `jel.code.ScaleArray.v1` | Selected callback kernel |
+| `jel.code.MapEach.v1`, `jel.code.ScaleList.v1` | Selected callback kernel |
 | `jel.code.Reduce.v1`, `jel.code.SumInt.v1` | Selected reduction kernel |
-| `jel.code.ScaleShift.v1`, `jel.code.array.compare.v1` | First scalar function, second scalar function and inner origin |
+| `jel.code.ScaleShift.v1`, `jel.code.list.compare.v1` | First scalar function, second scalar function and inner origin |
 | `jel.code.field.v1` | Field label |
 | `jel.bind.v1` | Unbound kernel and callable value |
 | `jel.at.v1` | Source origin and kernel function |
@@ -241,14 +241,14 @@ without inspecting function backlinks or reselecting their implementations.
 
 Other resolved forms follow `jel.code.<Form>.v1`. Every concrete signature is
 an independent Map key. The selected expression contains all child functions
-and immutable parameters. The compiler serializes named `Ic` constructor applications, strict registry
+and immutable parameters. The compiler serializes named constructor calls, strict registry
 lookups for function values and ordinary calls of constructor results. Optional
 result type operands preserve complete signatures when loading JSON. A custom
 native rule is emitted with its selected name. Custom planner rewrites return
 an expression candidate from `Select`; register its named implementations
 with `WithIntrinsics`.
 
-Set `Intrinsic.Factory: true` for a pure constructor that returns a Function.
+Set `Intrinsic.Factory: true` for a pure constructor that returns a Func.
 It may compose child functions and immutable specialization data, but must not invoke
 children or read runtime inputs. Preparation can evaluate such constructors
 once. Ordinary kernels execute only during evaluation.

@@ -51,7 +51,7 @@ func (t *OptionType) validate(v any, path string) error {
 	return nil
 }
 
-// Tuple is a fixed-length positional product, distinct from an Array.
+// Tuple is a fixed-length positional product, distinct from a List.
 type Tuple []any
 
 func (t *TupleType) validate(v any, path string) error {

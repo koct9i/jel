@@ -40,64 +40,64 @@ func canonical(t *testing.T, tree *expr.Tree) string {
 
 func TestTextAndJSON(t *testing.T) {
 	cases := []struct{ source, json string }{
-		{`$.users[$.age >= 18].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
-		{`$.users[$.age >= $minimum].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`},
+		{`.users[.age >= 18].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
+		{`.users[.age >= $minimum].name`, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`},
 		{`$`, `{"$":null}`},
-		{`$ and true`, `{"@and":[{"$":null},true]}`},
-		{`$ or false`, `{"@or":[{"$":null},false]}`},
+		{`$ and true`, `{"and":[{"$":null},true]}`},
+		{`$ or false`, `{"or":[{"$":null},false]}`},
 		{`$and()`, `{"$and":[]}`},
 		{`$_x2`, `{"$":"_x2"}`},
 		{`$минимум`, `{"$":"минимум"}`},
-		{`"$limit"`, `"$limit"`},
-		{`[true, false, null, none, unit]`, `[true,false,null,{"@none":null},{"@unit":null}]`},
+		{`"$limit"`, `{"str":"$limit"}`},
+		{`[true, false, null, none, unit]`, `[true,false,null,{"none":null},{"unit":null}]`},
 		{`[]`, `[]`},
 		{`{}`, `{}`},
-		{`map {}`, `{"@map":[]}`},
-		{`$.account.owner.address.city`, `{".":[{".":"account"},"owner","address","city"]}`},
+		{`map {}`, `{"map":[]}`},
+		{`.account.owner.address.city`, `{".":[{".":"account"},"owner","address","city"]}`},
 		{`$user.name`, `{".":[{"$":"user"},"name"]}`},
-		{`$."two words".""`, `{".":[{".":"two words"},""]}`},
-		{`$.true`, `{".":"true"}`},
-		{`$.users[$.active]`, `{"[]":[{".":"users"},{".":"active"}]}`},
-		{`$.users.($.age * 2)`, `{".()":[{".":"users"},{"*":[{".":"age"},2]}]}`},
-		{`$.users.orders[$.active]`, `{"[]":[{".":[{".":"users"},"orders"]},{".":"active"}]}`},
-		{`$.users.($.orders[$.active])`, `{".()":[{".":"users"},{"[]":[{".":"orders"},{".":"active"}]}]}`},
-		{`-$.x`, `{"-":[{".":"x"}]}`},
+		{`."two words".""`, `{".":[{".":"two words"},""]}`},
+		{`.true`, `{".":"true"}`},
+		{`.users[.active]`, `{"[]":[{".":"users"},{".":"active"}]}`},
+		{`.users.(.age * 2)`, `{".()":[{".":"users"},{"*":[{".":"age"},2]}]}`},
+		{`.users.orders[.active]`, `{"[]":[{".":[{".":"users"},"orders"]},{".":"active"}]}`},
+		{`.users.(.orders[.active])`, `{".()":[{".":"users"},{"[]":[{".":"orders"},{".":"active"}]}]}`},
+		{`-.x`, `{"-":[{".":"x"}]}`},
 		{`-(1)`, `{"-":[1]}`},
 		{`-1`, `-1`},
 		{`-0`, `-0`},
 		{`1.2300e+99`, `1.2300e+99`},
 		{`123456789012345678901234567890`, `123456789012345678901234567890`},
-		{`$.a - $.b - $.c`, `{"-":[{"-":[{".":"a"},{".":"b"}]},{".":"c"}]}`},
-		{`$.a - ($.b - $.c)`, `{"-":[{".":"a"},{"-":[{".":"b"},{".":"c"}]}]}`},
-		{`$.a + $.b * $.c / $.d % $.e`, `{"+":[{".":"a"},{"%":[{"/":[{"*":[{".":"b"},{".":"c"}]},{".":"d"}]},{".":"e"}]}]}`},
-		{`$.a = $.b`, `{"=":[{".":"a"},{".":"b"}]}`},
-		{`$.a != $.b`, `{"!=":[{".":"a"},{".":"b"}]}`},
-		{`$.a < $.b`, `{"<":[{".":"a"},{".":"b"}]}`},
-		{`$.a <= $.b`, `{"<=":[{".":"a"},{".":"b"}]}`},
-		{`$.a > $.b`, `{">":[{".":"a"},{".":"b"}]}`},
-		{`not $.a and $.b or $.c`, `{"@or":[{"@and":[{"@not":[{".":"a"}]},{".":"b"}]},{".":"c"}]}`},
-		{`($.age >= $minimum and $.active) or $override`, `{"@or":[{"@and":[{">=":[{".":"age"},{"$":"minimum"}]},{".":"active"}]},{"$":"override"}]}`},
+		{`.a - .b - .c`, `{"-":[{"-":[{".":"a"},{".":"b"}]},{".":"c"}]}`},
+		{`.a - (.b - .c)`, `{"-":[{".":"a"},{"-":[{".":"b"},{".":"c"}]}]}`},
+		{`.a + .b * .c / .d % .e`, `{"+":[{".":"a"},{"%":[{"/":[{"*":[{".":"b"},{".":"c"}]},{".":"d"}]},{".":"e"}]}]}`},
+		{`.a = .b`, `{"=":[{".":"a"},{".":"b"}]}`},
+		{`.a != .b`, `{"!=":[{".":"a"},{".":"b"}]}`},
+		{`.a < .b`, `{"<":[{".":"a"},{".":"b"}]}`},
+		{`.a <= .b`, `{"<=":[{".":"a"},{".":"b"}]}`},
+		{`.a > .b`, `{">":[{".":"a"},{".":"b"}]}`},
+		{`not .a and .b or .c`, `{"or":[{"and":[{"not":[{".":"a"}]},{".":"b"}]},{".":"c"}]}`},
+		{`(.age >= $minimum and .active) or $override`, `{"or":[{"and":[{">=":[{".":"age"},{"$":"minimum"}]},{".":"active"}]},{"$":"override"}]}`},
 		{`$now()`, `{"$now":[]}`},
 		{`$f(1, 2)`, `{"()":[{"$":"f"},1,2]}`},
 		{`$sum([1, 2])`, `{"$sum":[[1,2]]}`},
 		{`$factory(1)(2)`, `{"()":[{"$factory":[1]},2]}`},
 		{`$(1)`, `{"()":[{"$":null},1]}`},
-		{`(function($x) {$x})(1)`, `{"()":[{"@function":{"params":["x"],"body":{"$":"x"}}},1]}`},
-		{`$.orders[$.status = "completed"].($.quantity * $.price) ~> $sum()`, `{"~>":[{".()":[{"[]":[{".":"orders"},{"=":[{".":"status"},"completed"]}]},{"*":[{".":"quantity"},{".":"price"}]}]},{"$sum":[]}]}`},
-		{`$.x ~> $f(1) ~> $g()`, `{"~>":[{"~>":[{".":"x"},{"$f":[1]}]},{"$g":[]}]}`},
-		{`{label: "age", value: $.age, adult: $.age >= 18}`, `{"label":"age","value":{".":"age"},"adult":{">=":[{".":"age"},18]}}`},
-		{`{"+": 3}`, `{"@record":{"+":3}}`},
-		{`map {{host: "a", region: "eu"} => 10, {host: "b", region: "eu"} => $load}`, `{"@map":[[{"host":"a","region":"eu"},10],[{"host":"b","region":"eu"},{"$":"load"}]]}`},
-		{`function($x: int, $factor) { $x * $factor }`, `{"@function":{"params":[{"name":"x","type":"int"},"factor"],"body":{"*":[{"$":"x"},{"$":"factor"}]}}}`},
-		{`function() { unit }`, `{"@function":{"params":[],"body":{"@unit":null}}}`},
-		{`($minimum : int := 18; $adults := $.users[$.age >= $minimum]; $adults.{id: $.id, name: $.name})`, `{"@block":[{":=":[{"name":"minimum","type":"int"},18]},{":=":["adults",{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]}]},{".()":[{"$":"adults"},{"id":{".":"id"},"name":{".":"name"}}]}]}`},
-		{`map {} : map<{host: Hostname, time: timestamp}, float>`, `{":":[{"@map":[]},{"map":[{"@record":{"host":"Hostname","time":"timestamp"}},"float"]}]}`},
-		{`[] : array<option<string>>`, `{":":[[],{"array":{"option":"string"}}]}`},
-		{`$f : function<int, bool>`, `{":":[{"$":"f"},{"->":["int","bool"]}]}`},
+		{`(func($x) {$x})(1)`, `{"()":[{"func":{"params":["x"],"body":{"$":"x"}}},1]}`},
+		{`.orders[.status = "completed"].(.quantity * .price) ~> $sum()`, `{"~>":[{".()":[{"[]":[{".":"orders"},{"=":[{".":"status"},{"str":"completed"}]}]},{"*":[{".":"quantity"},{".":"price"}]}]},{"$sum":[]}]}`},
+		{`.x ~> $f(1) ~> $g()`, `{"~>":[{"~>":[{".":"x"},{"$f":[1]}]},{"$g":[]}]}`},
+		{`{label: "age", value: .age, adult: .age >= 18}`, `{"label":{"str":"age"},"value":{".":"age"},"adult":{">=":[{".":"age"},18]}}`},
+		{`{"+": 3}`, `{"record":{"+":3}}`},
+		{`map {{host: "a", region: "eu"} => 10, {host: "b", region: "eu"} => $load}`, `{"map":[[{"host":{"str":"a"},"region":{"str":"eu"}},10],[{"host":{"str":"b"},"region":{"str":"eu"}},{"$":"load"}]]}`},
+		{`func($x: int, $factor) { $x * $factor }`, `{"func":{"params":[{"name":"x","type":"int"},"factor"],"body":{"*":[{"$":"x"},{"$":"factor"}]}}}`},
+		{`func() { unit }`, `{"func":{"params":[],"body":{"unit":null}}}`},
+		{`($minimum : int := 18; $adults := .users[.age >= $minimum]; $adults.{id: .id, name: .name})`, `{"block":[{":=":[{"name":"minimum","type":"int"},18]},{":=":["adults",{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]}]},{".()":[{"$":"adults"},{"id":{".":"id"},"name":{".":"name"}}]}]}`},
+		{`map {} : map<{host: Hostname, time: timestamp}, float>`, `{":":[{"map":[]},{"map":[{"record":{"host":"Hostname","time":"timestamp"}},"float"]}]}`},
+		{`[] : list<option<str>>`, `{":":[[],{"list":{"option":"str"}}]}`},
+		{`$f : func<int, bool>`, `{":":[{"$":"f"},{"->":["int","bool"]}]}`},
 		{`$x : A | B & C | D`, `{":":[{"$":"x"},{"|":["A",{"&":["B","C"]},"D"]}]}`},
 		{`$x : (A | B) | (C | D)`, `{":":[{"$":"x"},{"|":[{"|":["A","B"]},{"|":["C","D"]}]}]}`},
 		{`$x : custom.Box<core.int>`, `{":":[{"$":"x"},{"custom.Box":"core.int"}]}`},
-		{"/* begin */ $.users[\n $.age >= 18 // comment\n].name", `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
+		{"/* begin */ .users[\n .age >= 18 // comment\n].name", `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},18]}]},"name"]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.source, func(t *testing.T) {
@@ -130,20 +130,20 @@ func TestCanonicalJSON(t *testing.T) {
 	cases := []struct{ input, want string }{
 		{`{"()":[{"$":"f"},{".":[{".":[{".":"user"},"address"]},"city"]}]}`, `{"$f":[{".":[{".":"user"},"address","city"]}]}`},
 		{`{"~>":[{"~>":[0,{"$f":[]}]},{"$g":[]},{"$h":[]}]}`, `{"~>":[0,{"$f":[]},{"$g":[]},{"$h":[]}]}`},
-		{`{"@record":{"hello":1}}`, `{"hello":1}`},
-		{`{"@literal":{"+":[1,2]}}`, `{"@record":{"+":[1,2]}}`},
-		{`{"@literal":{"$":"x"}}`, `{"@record":{"$":"x"}}`},
-		{`{"@literal":{"@unknown":[{"@type":"int"}]}}`, `{"@record":{"@unknown":[{"@record":{"@type":"int"}}]}}`},
-		{`{"@record":{"+":{"+":[1,2]}}}`, `{"@record":{"+":{"+":[1,2]}}}`},
-		{`{"$f": [[1,2]]}`, `{"$f":[[1,2]]}`},
+		{`{"record":{"hello":1}}`, `{"hello":1}`},
+		{`{"literal":{"+":[1,2]}}`, `{"record":{"+":[1,2]}}`},
+		{`{"literal":{"$":"x"}}`, `{"record":{"$":{"str":"x"}}}`},
+		{`{"literal":{"or":[{"type":"int"}]}}`, `{"record":{"or":[{"record":{"type":{"str":"int"}}}]}}`},
+		{`{"record":{"+":{"+":[1,2]}}}`, `{"record":{"+":{"+":[1,2]}}}`},
+		{`{"$f":[[1,2]]}`, `{"$f":[[1,2]]}`},
 		{`{"z":1,"a":2}`, `{"a":2,"z":1}`},
-		{`{"$x": [], "@unknown": 3}`, `{"$x":[],"@unknown":3}`},
+		{`{"$x":[],"@unknown":3}`, `{"$x":[],"@unknown":3}`},
 		{`{"":1}`, `{"":1}`},
-		{`{"and":[1,2]}`, `{"and":[1,2]}`},
+		{`{"record":{"and":[1,2]}}`, `{"record":{"and":[1,2]}}`},
 		{`{"! word":1}`, `{"! word":1}`},
-		{`{"@type":{"function":["int","bool"]}}`, `{"@type":{"->":["int","bool"]}}`},
-		{`{"@map":[["b",1],["a",2],["b",3]]}`, `{"@map":[["b",1],["a",2],["b",3]]}`},
-		{`{"$" : null}`, `{"$":null}`},
+		{`{"type":{"func":["int","bool"]}}`, `{"type":{"->":["int","bool"]}}`},
+		{`{"map":[[{"str":"b"},1],[{"str":"a"},2],[{"str":"b"},3]]}`, `{"map":[[{"str":"b"},1],[{"str":"a"},2],[{"str":"b"},3]]}`},
+		{`{"$":null}`, `{"$":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
@@ -162,26 +162,26 @@ func TestJSONValidation(t *testing.T) {
 	invalid := []string{
 		``, `{`, `1 2`, `[] {}`, `{"x":}`, `01`, `1e`, `NaN`,
 		`{"+":[1]}`, `{"+":[1,2,3]}`, `{"-":[]}`, `{"-":[1,2,3]}`, `{"*":null}`,
-		`{"@not":[1,2]}`, `{"@and":[true]}`, `{"@or":false}`,
+		`{"not":[1,2]}`, `{"and":[true]}`, `{"or":false}`,
 		`{"()":[]}`, `{"$sum":42}`, `{"$sum":null}`, `{"$sum":{}}`,
 		`{"$":""}`, `{"$":1}`, `{"$":"bad-name"}`, `{"$bad-name":[]}`, `{"$$x":[]}`,
 		`{".":[]}`, `{".":[1]}`, `{".":[1,{}]}`, `{".":null}`, `{"[]":[[]]}`, `{".()":[[]]}`,
-		`{"@none":[]}`, `{"@unit":0}`, `{"@record":[]}`, `{"@map":null}`, `{"@map":[[1]]}`, `{"@map":[[1,2,3]]}`,
-		`{"@unknown":[]}`, `{"!":[]}`, `{"->":[1,2]}`, `{":=":["x",1]}`,
+		`{"none":[]}`, `{"unit":0}`, `{"record":[]}`, `{"map":null}`, `{"map":[[1]]}`, `{"map":[[1,2,3]]}`,
+		`{"!?":[]}`, `{"!":[]}`, `{"->":[1,2]}`, `{":=":["x",1]}`,
 		`{"~>":[1]}`, `{"~>":[1,[]]}`,
-		`{"@function":{"params":[]}}`, `{"@function":{"params":[],"body":1,"extra":2}}`,
-		`{"@function":{"params":null,"body":1}}`, `{"@function":{"params":["$x"],"body":1}}`,
-		`{"@function":{"params":[{"name":"x"}],"body":1}}`,
-		`{"@function":{"params":[{"name":"x","type":"int","extra":1}],"body":1}}`,
-		`{"@block":[]}`, `{"@block":[1,2]}`, `{"@block":[{":=":["x",1]}]}`,
-		`{"@block":[{":=":["x"]},1]}`, `{"@block":[{":=":["$x",1]},1]}`,
-		`{":":[1]}`, `{":":[1,42]}`, `{":":[1,""]}`, `{"@type":[]}`,
-		`{"@type":{"array":["int"]}}`, `{"@type":{"option":[]}}`, `{"@type":{"bag":["int","int"]}}`,
-		`{"@type":{"map":"int"}}`, `{"@type":{"->":["int"]}}`, `{"@type":{"|":["int"]}}`,
-		`{"@type":{"&":[]}}`, `{"@type":{"int":"string","bool":"int"}}`,
-		`{"@type":{"@record":[]}}`, `{"@type":{"@record":{"x":42}}}`, `{"@type":{"@unknown":"int"}}`,
+		`{"func":{"params":[]}}`, `{"func":{"params":[],"body":1,"extra":2}}`,
+		`{"func":{"params":null,"body":1}}`, `{"func":{"params":["$x"],"body":1}}`,
+		`{"func":{"params":[{"name":"x"}],"body":1}}`,
+		`{"func":{"params":[{"name":"x","type":"int","extra":1}],"body":1}}`,
+		`{"block":[]}`, `{"block":[1,2]}`, `{"block":[{":=":["x",1]}]}`,
+		`{"block":[{":=":["x"]},1]}`, `{"block":[{":=":["$x",1]},1]}`,
+		`{":":[1]}`, `{":":[1,42]}`, `{":":[1,""]}`, `{"type":[]}`,
+		`{"type":{"list":["int"]}}`, `{"type":{"option":[]}}`, `{"type":{"bag":["int","int"]}}`,
+		`{"type":{"map":"int"}}`, `{"type":{"->":["int"]}}`, `{"type":{"|":["int"]}}`,
+		`{"type":{"&":[]}}`, `{"type":{"int":"str","bool":"int"}}`,
+		`{"type":{"record":[]}}`, `{"type":{"record":{"x":42}}}`, `{"type":{"@unknown":"int"}}`,
 		`{"$":"x","$":"y"}`, `{"a":1,"\u0061":2}`, `{"x":{"y":1,"y":2}}`,
-		`{"@literal":{"x":1,"x":2}}`, `{"@type":{"@record":{"x":"int","x":"string"}}}`,
+		`{"literal":{"x":1,"x":2}}`, `{"type":{"record":{"x":"int","x":"str"}}}`,
 	}
 	for _, data := range invalid {
 		t.Run(data, func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestJSONValidation(t *testing.T) {
 		})
 	}
 	// Recognition does not depend on a standard library or a runtime schema.
-	for _, data := range []string{`{"$unknown":[]}`, `{"[]":[[1,2],0]}`, `{"@literal":{"@unknown":[]}}`, `{"@block":[1]}`} {
+	for _, data := range []string{`{"$unknown":[]}`, `{"[]":[[1,2],0]}`, `{"literal":{"@unknown":[]}}`, `{"block":[1]}`} {
 		decode(t, data)
 	}
 }
@@ -201,9 +201,9 @@ func TestTextValidation(t *testing.T) {
 		``, `users[`, `users[]`, `users.`, `(1`, `1)`, `a +`, `a > = b`, `a ! b`, `1 2`,
 		`"bad\q"`, `"unterminated`, `/* unterminated`, `01`, `1e`, `0xFF`, `+1`,
 		`[1,]`, `[1 2]`, `{x:1,x:2}`, `{x 1}`, `map {1}`, `map {1 =>}`, `map {1 => 2,}`,
-		`function(x) {x}`, `function($) {1}`, `function($ x) {1}`, `function($x,){1}`, `function($x) {}`, `function($x) 1`,
+		`func(x) {x}`, `func($) {1}`, `func($ x) {1}`, `func($x,){1}`, `func($x) {}`, `func($x) 1`,
 		`($x := 1)`, `($x := 1;)`, `$x := 1`,
-		`1 : array<int,string>`, `1 : map<int>`, `1 : {x:int,x:string}`, `1 : {x}`, `1 : array<>`, `1 : array<int`,
+		`1 : list<int,str>`, `1 : map<int>`, `1 : {x:int,x:str}`, `1 : {x}`, `1 : list<>`, `1 : list<int`,
 		string([]byte{0xff}),
 	} {
 		t.Run(src, func(t *testing.T) {
@@ -227,8 +227,8 @@ func TestPrecision(t *testing.T) {
 }
 
 func TestAnnotationsAndUnmarshal(t *testing.T) {
-	tree := parse(t, "$.users[\n $.age >= 18].name")
-	if tree.Root().Origin() != "2:14" {
+	tree := parse(t, ".users[\n .age >= 18].name")
+	if tree.Root().Origin() != "2:13" {
 		t.Errorf("source origin: %s", tree.Root().Origin())
 	}
 	if !strings.HasPrefix(decode(t, `{".":[{"$":"x"},"a/b~"]}`).Root().Origin(), "#/") {
@@ -252,7 +252,7 @@ func TestAnnotationsAndUnmarshal(t *testing.T) {
 }
 
 func TestTraversal(t *testing.T) {
-	tree := decode(t, `{"$f":[[1,2],{".":[{"$":"user"},"name"]},{":":[3,{"array":"int"}]}]}`)
+	tree := decode(t, `{"$f":[[1,2],{".":[{"$":"user"},"name"]},{":":[3,{"list":"int"}]}]}`)
 	var kinds []string
 	err := expr.Walk(tree.Root(), func(e expr.Expr) error {
 		kinds = append(kinds, fmt.Sprintf("%T", e))
@@ -261,7 +261,7 @@ func TestTraversal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "*expr.Call,*expr.Ref,*expr.ArrayExpr,*expr.Integer,*expr.Integer,*expr.Field,*expr.Ref,*expr.Ascription,*expr.Integer"
+	want := "*expr.Call,*expr.Ref,*expr.ListExpr,*expr.Int,*expr.Int,*expr.Field,*expr.Ref,*expr.Ascription,*expr.Int"
 	if strings.Join(kinds, ",") != want {
 		t.Fatalf("expression positions: %v", kinds)
 	}
@@ -286,23 +286,23 @@ func TestTraversal(t *testing.T) {
 }
 
 func TestGeneratedTrees(t *testing.T) {
-	good, err := expr.NewTree(&expr.RecordExpr{Fields: map[string]expr.Expr{"+": &expr.Integer{N: 3}}})
-	if err != nil || canonical(t, good) != `{"@record":{"+":3}}` {
+	good, err := expr.NewTree(&expr.RecordExpr{Fields: map[string]expr.Expr{"+": &expr.Int{N: 3}}})
+	if err != nil || canonical(t, good) != `{"record":{"+":3}}` {
 		t.Fatalf("generated record: %v", err)
 	}
 	cycle := &expr.Field{Name: "x"}
 	cycle.Base = cycle
-	typeCycle := &expr.TypeApply{Name: "array"}
+	typeCycle := &expr.TypeApply{Name: "list"}
 	typeCycle.Args = []expr.TypeExpr{typeCycle}
 	for _, e := range []expr.Expr{
 		nil, (*expr.Ref)(nil), cycle, &expr.Field{Name: "x"}, &expr.Number{Text: " 1"},
 		&expr.Number{Text: "1 "}, &expr.Number{Text: "null"}, &expr.Number{Text: "01"},
-		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: lang.OpAdd, Operand: &expr.Integer{}},
-		&expr.Binary{Op: lang.OpFilter, Pair: expr.Pair[expr.Expr]{Left: &expr.Integer{}, Right: &expr.Integer{}}},
-		&expr.Logical{Op: lang.OpAdd}, &expr.Pipeline{Input: &expr.Integer{}},
-		&expr.Pipeline{Input: &expr.Integer{}, Stages: []expr.Expr{nil}},
-		&expr.Function{Params: []expr.Parameter{{Name: "$x"}}, Body: &expr.Integer{}},
-		&expr.TypeApply{Name: "array", Args: []expr.TypeExpr{}},
+		&expr.Ref{Name: "bad name"}, &expr.Unary{Op: lang.OpAdd, Operand: &expr.Int{}},
+		&expr.Binary{Op: lang.OpFilter, Pair: expr.Pair[expr.Expr]{Left: &expr.Int{}, Right: &expr.Int{}}},
+		&expr.Logical{Op: lang.OpAdd}, &expr.Pipeline{Input: &expr.Int{}},
+		&expr.Pipeline{Input: &expr.Int{}, Stages: []expr.Expr{nil}},
+		&expr.Func{Params: []expr.Parameter{{Name: "$x"}}, Body: &expr.Int{}},
+		&expr.TypeApply{Name: "list", Args: []expr.TypeExpr{}},
 		typeCycle,
 	} {
 		if _, err := expr.NewTree(e); err == nil {
@@ -315,7 +315,7 @@ func TestGeneratedTrees(t *testing.T) {
 	if err := expr.WalkType(typeCycle, func(expr.TypeExpr) error { return nil }); err == nil {
 		t.Fatal("WalkType accepted a cycle")
 	}
-	for _, data := range []string{`{"@block":[1]}`} {
+	for _, data := range []string{`{"block":[1]}`} {
 		if _, err := expr.Format(decode(t, data)); err == nil {
 			t.Fatalf("expected unsupported text spelling: %s", data)
 		}
@@ -333,9 +333,9 @@ func TestDepthLimit(t *testing.T) {
 	}
 	// Expression and wire depths differ: each binary node adds both an object
 	// and an operand array. A valid generated tree must still round-trip.
-	var root expr.Expr = &expr.Integer{N: 1}
+	var root expr.Expr = &expr.Int{N: 1}
 	for range 300 {
-		root = &expr.Binary{Op: lang.OpAdd, Pair: expr.Pair[expr.Expr]{Left: root, Right: &expr.Integer{N: 1}}}
+		root = &expr.Binary{Op: lang.OpAdd, Pair: expr.Pair[expr.Expr]{Left: root, Right: &expr.Int{N: 1}}}
 	}
 	tree, err := expr.NewTree(root)
 	if err != nil {
@@ -349,9 +349,9 @@ func TestDepthLimit(t *testing.T) {
 func FuzzJSONRoundTrip(f *testing.F) {
 	for _, seed := range []string{
 		`null`, `1`, `{".":[{".":"user"},"name"]}`, `{"$f":[[1,2]]}`,
-		`{"@literal":{"@unknown":[1,2]}}`, `{"@type":{"map":["string","int"]}}`,
-		`{"@builtin":"map"}`, `{"@builtin":"true"}`,
-		`{"@guard":{"checks":[{"@builtin":"true"}],"then":1,"else":2}}`,
+		`{"literal":{"@unknown":[1,2]}}`, `{"type":{"map":["str","int"]}}`,
+		`"map"`, `"true"`,
+		`{"guard":{"checks":["true"],"then":1,"else":2}}`,
 	} {
 		f.Add(seed)
 	}
@@ -373,10 +373,10 @@ func FuzzJSONRoundTrip(f *testing.F) {
 }
 
 func FuzzTextRoundTrip(f *testing.F) {
-	for _, seed := range []string{`$.users[$.age >= $minimum].name`, `($x := 1; $f($x))`, `map {} : map<string, int>`, `-1`, `not $.active`, `.users[.age >= 18].name`, `map([1], function($x:int){$x})`, `[int, true, ."two words"]`} {
+	for _, seed := range []string{`.users[.age >= $minimum].name`, `($x := 1; $f($x))`, `map {} : map<str, int>`, `-1`, `not .active`, `.users[.age >= 18].name`, `map([1], func($x:int){$x})`, `[int, true, ."two words"]`} {
 		f.Add(seed)
 	}
-	for _, seed := range []string{`type(3)`, `type<{a:int}>`, `type<int | string>`, `Ic("Add",type<int>,1,2)`} {
+	for _, seed := range []string{`type(3)`, `type<{a:int}>`, `type<int | str>`, `"Add"(type<int>,1,2)`} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {

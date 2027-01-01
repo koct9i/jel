@@ -18,13 +18,13 @@ func (c *compilation) check(e expr.Expr) (types.Type, error) {
 
 func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 	switch n := e.(type) {
-	case *expr.Integer:
+	case *expr.Int:
 		return types.IntType, nil
 	case *expr.Number:
 		return types.FloatType, nil
-	case *expr.String:
-		return types.StringType, nil
-	case *expr.Boolean:
+	case *expr.Str:
+		return types.StrType, nil
+	case *expr.Bool:
 		return types.BoolType, nil
 	case *expr.Null:
 		return types.NullType, nil
@@ -58,7 +58,7 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			return types.InvalidType, fmt.Errorf("%s: missing type for $%s", n.Origin(), n.Name)
 		}
 		return sym.typ, nil
-	case *expr.ArrayExpr:
+	case *expr.ListExpr:
 		element := types.NeverType
 		for i, item := range n.Items {
 			t, err := c.check(item)
@@ -71,7 +71,7 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 				element = types.AnyType
 			}
 		}
-		return types.ArrayOf(element), nil
+		return types.ListOf(element), nil
 	case *expr.TupleExpr:
 		items := make([]types.Type, len(n.Items))
 		for i, item := range n.Items {
@@ -92,8 +92,8 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			fields[name] = t
 		}
 		return types.RecordOf(fields), nil
-	case *expr.Function:
-		return c.checkFunction(n, nil)
+	case *expr.Func:
+		return c.checkFunc(n, nil)
 	case *expr.Block:
 		return c.checkBlock(n)
 	case *expr.Call:
@@ -102,8 +102,6 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
 		return t, nil
-	case *expr.IntrinsicCall:
-		return c.checkIntrinsicCall(n, nil)
 	case *expr.Pipeline:
 		return c.checkPipeline(n, nil)
 	case *expr.Ascription:
@@ -171,7 +169,7 @@ func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body
 	}
 	t, ok := lang.ItemType(src)
 	if !ok {
-		return types.InvalidType, fmt.Errorf("%s: %s requires an array or map, got %s", e.Origin(), name, src)
+		return types.InvalidType, fmt.Errorf("%s: %s requires a list or map, got %s", e.Origin(), name, src)
 	}
 	c.state(e).item.typ = t
 	result, err := c.check(body)
@@ -181,7 +179,7 @@ func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body
 	return c.bind(e, body.Origin(), op, src, result)
 }
 
-func (c *compilation) checkFunction(n *expr.Function, inputs []types.Type) (types.Type, error) {
+func (c *compilation) checkFunc(n *expr.Func, inputs []types.Type) (types.Type, error) {
 	params := make([]types.Type, len(n.Params))
 	for i, sym := range c.state(n).symbols {
 		if sym.typ == types.UnresolvedType {

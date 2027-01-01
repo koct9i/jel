@@ -20,7 +20,7 @@ var (
 	IntNative       = Native[int64]{IntType}
 	FloatNative     = Native[float64]{FloatType}
 	BoolNative      = Native[bool]{BoolType}
-	StringNative    = Native[string]{StringType}
+	StrNative       = Native[string]{StrType}
 	DurationNative  = Native[time.Duration]{DurationType}
 	TimestampNative = Native[time.Time]{TimestampType}
 	DecimalNative   = Native[json.Number]{DecimalType}

@@ -8,11 +8,11 @@ import (
 
 func TestIntrinsicCallSyntax(t *testing.T) {
 	for _, tc := range []struct{ source, wire string }{
-		{`Ic("Add", 1, 2)`, `{"Ic":["Add",1,2]}`},
-		{`Ic("zero")`, `{"Ic":["zero"]}`},
-		{`Ic("Add", Ic("Mul", 2, 3), 4)`, `{"Ic":["Add",{"Ic":["Mul",2,3]},4]}`},
-		{`{Ic: [1]}`, `{"@record":{"Ic":[1]}}`},
-		{`$.Ic`, `{".":"Ic"}`},
+		{`"Add"(1, 2)`, `{"()":[{"str":"Add"},1,2]}`},
+		{`"zero"()`, `{"()":[{"str":"zero"}]}`},
+		{`"Add"("Mul"(2, 3), 4)`, `{"()":[{"str":"Add"},{"()":[{"str":"Mul"},2,3]},4]}`},
+		{`{Call: [1]}`, `{"Call":[1]}`},
+		{`.Call`, `{".":"Call"}`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree, err := expr.Parse(tc.source)
@@ -44,20 +44,20 @@ func TestIntrinsicCallSyntax(t *testing.T) {
 }
 
 func TestIntrinsicCallMalformedSyntax(t *testing.T) {
-	for _, source := range []string{`Ic()`, `Ic(1)`, `Ic("")`, `Ic($name, 1)`, `Ic("Add", _, 2)`} {
+	for _, source := range []string{`""()`, `"Add"(_, 2)`} {
 		if _, err := expr.Parse(source); err == nil {
 			t.Fatal("accepted malformed call", source)
 		}
 	}
 	for _, wire := range []string{
-		`{"Ic":[]}`, `{"Ic":"Add"}`, `{"Ic":[1]}`, `{"Ic":[""]}`,
-		`{"Ic":[{"$":"name"},1]}`, `{"Ic":["Add",{"@blank":null},2]}`,
+		`{"()":[]}`, `{"()":{"str":"Add"}}`, `{"()":[{"str":""}]}`,
+		`{"()":[{"str":"Add"},{"blank":null},2]}`,
 	} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal("accepted malformed call", wire)
 		}
 	}
-	call := &expr.IntrinsicCall{Name: "cycle"}
+	call := &expr.Call{Callee: &expr.Str{Text: "cycle"}}
 	call.Args = []expr.Expr{call}
 	if _, err := expr.NewTree(call); err == nil {
 		t.Fatal("accepted cyclic call")
@@ -66,13 +66,13 @@ func TestIntrinsicCallMalformedSyntax(t *testing.T) {
 
 func TestIntrinsicCallResultSelector(t *testing.T) {
 	for _, wire := range []string{
-		`{"Ic":["Add",{"@type":"int"},1,2]}`,
-		`{"Ic":["zero",{"@type":"string"}]}`,
-		`{"Ic":["type",{"@type":"int"},{"@type":"string"}]}`,
+		`{"()":[{"str":"Add"},{"type":"int"},1,2]}`,
+		`{"()":[{"str":"zero"},{"type":"str"}]}`,
+		`{"()":[{"str":"type"},{"type":"int"},{"type":"str"}]}`,
 	} {
 		tree := decode(t, wire)
-		call := tree.Root().(*expr.IntrinsicCall)
-		if call.Result == nil || canonical(t, tree) != wire {
+		call := tree.Root().(*expr.Call)
+		if _, selector, _, named := call.Intrinsic(); !named || selector == nil || canonical(t, tree) != wire {
 			t.Fatal("lost result selector", wire)
 		}
 		copy, err := expr.NewTree(expr.Clone(call))

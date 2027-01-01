@@ -37,9 +37,9 @@ func Var(name string) Pattern        { return Pattern{kind: variable, name: name
 func Any() Pattern                   { return Pattern{kind: wildcard} }
 func Blank() Pattern                 { return Pattern{kind: blank} }
 func Args(args ...Pattern) []Pattern { return args }
-func Array(t Pattern) Pattern        { return makePattern(types.KindArray, t) }
+func List(t Pattern) Pattern         { return makePattern(types.KindList, t) }
 func Map(k, v Pattern) Pattern       { return makePattern(types.KindMap, k, v) }
-func Function(a, r Pattern) Pattern  { return makePattern(types.KindFunction, a, r) }
+func Func(a, r Pattern) Pattern      { return makePattern(types.KindFunc, a, r) }
 func Tuple(items ...Pattern) Pattern { return makePattern(types.KindTuple, items...) }
 func Option(t Pattern) Pattern       { return makePattern(types.KindOption, t) }
 func Partial(target Pattern, slots ...Pattern) Pattern {

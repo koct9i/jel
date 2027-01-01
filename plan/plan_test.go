@@ -134,7 +134,7 @@ func TestSimplificationKeepsBorrowedChildren(t *testing.T) {
 	}
 }
 func TestPlanningBindingsStayLocal(t *testing.T) {
-	producer := &expression{typ: types.ArrayOf(types.IntType), node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 8, Source: plan.Exact}}}}
+	producer := &expression{typ: types.ListOf(types.IntType), node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 8, Source: plan.Exact}}}}
 	ref := &expression{typ: producer.Type(), node: plan.Node[*expression]{Reference: "local"}}
 	block := &expression{typ: ref.Type(), node: plan.Node[*expression]{Children: []*expression{producer, ref}, Bindings: []any{"local"}, ResultChild: 2}}
 	bindings := map[any]plan.Stats{"local": {Items: plan.Estimate{Value: 100, Source: plan.Observed}}}
@@ -183,11 +183,11 @@ func TestPlannerAcceptsImplementationsWithoutResolver(t *testing.T) {
 	}
 }
 func TestElementCostUsesMetadataInsteadOfForm(t *testing.T) {
-	for _, form := range []string{"custom", "ScaleShift", "array.compare"} {
-		array := types.ArrayOf(types.FloatType)
-		input := &expression{typ: array, node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 10, Source: plan.Exact}}}}
-		i := &lang.Implementation{Expr: &expression{typ: types.Signature([]types.Type{types.UnitType}, array)}, Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
-		root := &expression{typ: array, node: plan.Node[*expression]{Implementation: i, Children: []*expression{input}}}
+	for _, form := range []string{"custom", "ScaleShift", "list.compare"} {
+		list := types.ListOf(types.FloatType)
+		input := &expression{typ: list, node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 10, Source: plan.Exact}}}}
+		i := &lang.Implementation{Expr: &expression{typ: types.Signature([]types.Type{types.UnitType}, list)}, Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
+		root := &expression{typ: list, node: plan.Node[*expression]{Implementation: i, Children: []*expression{input}}}
 		var operations plan.Estimate
 		_, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}, Trace: func(d plan.Decision) { operations = d.Local.ElementOps }}).Rewrite(root)
 		if err != nil || !operations.Known() || operations.Value != 30 {

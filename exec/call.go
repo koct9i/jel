@@ -73,7 +73,7 @@ func (c *Checker) checkSlots(target types.Type, slots []types.Type) error {
 			return err
 		}
 		return c.checkSlots(t.Target(), full)
-	case *types.FunctionType:
+	case *types.FuncType:
 		return checkParams(t.Parameters(), slots, true)
 	case *types.MapType:
 		return checkParams([]types.Type{t.Key()}, slots, true)
@@ -122,7 +122,7 @@ func (c *Checker) possibleCallbacks(reqs []CallConstraint, b Bindings) bool {
 		}
 		n := len(req.Args)
 		switch f := target.(type) {
-		case *types.FunctionType:
+		case *types.FuncType:
 			if len(f.Parameters()) != n {
 				return false
 			}
@@ -163,7 +163,7 @@ func acceptsSlot(t, want types.Type, lift LiftPolicy) bool {
 	}
 	if lift == LiftExact {
 		if elem, ok := ItemType(t); ok {
-			return elem.Equal(want) || (t.Kind() == types.KindArray && elem.Equal(types.NeverType))
+			return elem.Equal(want) || (t.Kind() == types.KindList && elem.Equal(types.NeverType))
 		}
 	}
 	return false
@@ -233,12 +233,12 @@ func partialCall(p *types.PartialType, route []Input, child *Code) CallFunc {
 	}
 }
 
-func bindFunction(f *types.FunctionType, args []types.Type) (*Code, error) {
+func bindFunc(f *types.FuncType, args []types.Type) (*Code, error) {
 	if err := checkParams(f.Parameters(), args, false); err != nil {
 		return nil, err
 	}
-	return &Code{Form: "function", Overload: Overload{Result: f.Result()}, Call: func(run *Run, v Value, args []Value) (Value, error) {
-		fn, ok := v.(FunctionValue)
+	return &Code{Form: "func", Overload: Overload{Result: f.Result()}, Call: func(run *Run, v Value, args []Value) (Value, error) {
+		fn, ok := v.(FuncValue)
 		if !ok || fn.Apply == nil {
 			return nil, fmt.Errorf("expected function, got %T", v)
 		}

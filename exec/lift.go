@@ -24,12 +24,12 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 		}
 	} else {
 		var la, ra bool
-		a, la = arrayOperand(left)
-		b, ra = arrayOperand(right)
+		a, la = listOperand(left)
+		b, ra = listOperand(right)
 		if !la && !ra {
 			return nil, nil
 		}
-		// Empty Array literals infer their element type from the other side.
+		// Empty List literals infer their element type from the other side.
 		if la && a.Equal(types.NeverType) {
 			a = b
 		}
@@ -50,7 +50,7 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 	if mapLeft || mapRight {
 		bindMap(k, mapLeft, mapRight)
 	} else {
-		bindArray(k, left.Kind() == types.KindArray, right.Kind() == types.KindArray)
+		bindList(k, left.Kind() == types.KindList, right.Kind() == types.KindList)
 	}
 	if err := k.Result.Check(); err != nil {
 		return nil, err
@@ -61,34 +61,34 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 		if mapLeft || mapRight {
 			bindMap(&out, mapLeft, mapRight)
 		} else {
-			bindArray(&out, left.Kind() == types.KindArray, right.Kind() == types.KindArray)
+			bindList(&out, left.Kind() == types.KindList, right.Kind() == types.KindList)
 		}
 		return &out, nil
 	}
 	return k, nil
 }
 
-func bindArray(k *Code, left, right bool) {
+func bindList(k *Code, left, right bool) {
 	child, operator := k.Child, k.Op
-	result := types.ArrayOf(child.Result)
+	result := types.ListOf(child.Result)
 	k.Result = result
 	switch {
 	case left && right:
-		k.Form = "array.zipExact"
+		k.Form = "list.zipExact"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return zipArrays(run.Context, x, y, result, func(a, b any) (any, error) {
+			return zipLists(run.Context, x, y, result, func(a, b any) (any, error) {
 				return child.Invoke(run, OperatorValue{Op: operator}, a, b)
 			})
 		}
 	case left:
-		k.Form = "array.left"
+		k.Form = "list.left"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, x, result, func(a any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, a, y) })
+			return mapList(run.Context, x, result, func(a any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, a, y) })
 		}
 	default:
-		k.Form = "array.right"
+		k.Form = "list.right"
 		k.Overload.Eval = func(run *Run, x, y any) (any, error) {
-			return mapArray(run.Context, y, result, func(b any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, x, b) })
+			return mapList(run.Context, y, result, func(b any) (any, error) { return child.Invoke(run, OperatorValue{Op: operator}, x, b) })
 		}
 	}
 }
@@ -158,10 +158,10 @@ func mapView(want types.Type, v any) (types.CollectionView, error) {
 	return view, nil
 }
 
-// canFuseArrayComparison requires a pure, total comparison so that it
+// canFuseListComparison requires a pure, total comparison so that it
 // cannot hide a later read or arithmetic failure.
-func (c *Checker) canFuseArrayComparison(inner, outer *Code) bool {
-	if !c.facts[inner].lifted || !c.facts[outer].lifted || inner.Form != "array.left" || outer.Form != "array.left" ||
+func (c *Checker) canFuseListComparison(inner, outer *Code) bool {
+	if !c.facts[inner].lifted || !c.facts[outer].lifted || inner.Form != "list.left" || outer.Form != "list.left" ||
 		!inner.Result.Equal(outer.Left) {
 		return false
 	}
@@ -173,16 +173,16 @@ func (c *Checker) canFuseArrayComparison(inner, outer *Code) bool {
 	return true
 }
 
-// FuseArrayComparison combines two left broadcasts. The caller checks
+// FuseListComparison combines two left broadcasts. The caller checks
 // fusion availability and ensures the final operand can be moved early.
-func FuseArrayComparison(inner, outer *Code) CallFunc {
+func FuseListComparison(inner, outer *Code) CallFunc {
 	a, b := inner.Child, outer.Child
 	return func(run *Run, _ Value, args []Value) (Value, error) {
 		right, err := Read(run.Context, args[1])
 		if err != nil {
 			return nil, err
 		}
-		return mapArray(run.Context, args[0], outer.Result, func(x any) (any, error) {
+		return mapList(run.Context, args[0], outer.Result, func(x any) (any, error) {
 			v, err := a.Invoke(run, OperatorValue{Op: a.Op}, x, right)
 			if err != nil {
 				return nil, err

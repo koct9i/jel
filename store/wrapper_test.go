@@ -14,10 +14,10 @@ import (
 
 func TestWrapperOnDemand(t *testing.T) {
 	ctx := t.Context()
-	schema := types.ArrayOf(types.IntType)
+	schema := types.ListOf(types.IntType)
 	failure := errors.New("read failed")
 	calls := 0
-	a := must(generated.NewArray(schema, 2, func(_ context.Context, i int) (int64, error) {
+	a := must(generated.NewList(schema, 2, func(_ context.Context, i int) (int64, error) {
 		calls++
 		if i == 1 {
 			return 0, failure
@@ -74,7 +74,7 @@ func TestWrapperNull(t *testing.T) {
 }
 
 func TestWrapperTraversalOnly(t *testing.T) {
-	schema := types.MapOf(types.StringType, types.IntType)
+	schema := types.MapOf(types.StrType, types.IntType)
 	m := must(memory.NewMap(schema, []store.Entry[string, int64]{{Key: "a", Value: 2}}))
 	src := struct {
 		store.Collection[string, int64]
@@ -92,18 +92,18 @@ func TestWrapperTraversalOnly(t *testing.T) {
 	}
 }
 
-func TestMaterializeArray(t *testing.T) {
+func TestMaterializeList(t *testing.T) {
 	ctx := t.Context()
-	schema := types.ArrayOf(types.StringType)
-	a := must(memory.NewArray(schema, []string{"a", "b"}))
+	schema := types.ListOf(types.StrType)
+	a := must(memory.NewList(schema, []string{"a", "b"}))
 	snapshot := must(memory.Materialize(ctx, a))
-	if got := must(snapshot.(store.Array[string]).At(ctx, 1)); got != "b" {
+	if got := must(snapshot.(store.List[string]).At(ctx, 1)); got != "b" {
 		t.Fatal(got)
 	}
 	w := store.Wrap(a)
 	dynamic := must(memory.Materialize(ctx, w))
 	if dynamic.Type() != schema || !reflect.DeepEqual(entries(t, dynamic), entries(t, w)) {
-		t.Fatal("snapshot changed the wrapped array")
+		t.Fatal("snapshot changed the wrapped list")
 	}
 	for _, view := range []store.Wrapper{w, dynamic.(store.Wrapper)} {
 		if v, ok := must(view.Lookup(ctx, int64(1))).Get(); !ok || v != "b" {

@@ -8,8 +8,8 @@ import (
 
 func TestExplicitBuiltinReferences(t *testing.T) {
 	for _, wire := range []string{
-		`{"@builtin":"intr"}`,
-		`{"()":[{"@builtin":"require"},{"@builtin":"intr"},"key"]}`,
+		`"intr"`,
+		`{"()":["require","intr",{"str":"key"}]}`,
 	} {
 		tree := decode(t, wire)
 		if canonical(t, tree) != wire {
@@ -24,7 +24,7 @@ func TestExplicitBuiltinReferences(t *testing.T) {
 			t.Fatal("lost builtin binding in text", text, err)
 		}
 	}
-	for _, wire := range []string{`{"@builtin":null}`, `{"@builtin":""}`, `{"@builtin":"two words"}`} {
+	for _, wire := range []string{`""`, `"two words"`, `"map<int,int>"`} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal("accepted invalid builtin reference", wire)
 		}
@@ -36,10 +36,13 @@ func TestExplicitBuiltinReferences(t *testing.T) {
 
 func TestDefaultBuiltinNamespaceSyntax(t *testing.T) {
 	for _, tc := range []struct{ source, wire string }{
-		{`map`, `{"@builtin":"map"}`},
-		{`int`, `{"@builtin":"int"}`},
-		{`unknown`, `{"@builtin":"unknown"}`},
+		{`map`, `"map"`},
+		{`int`, `"int"`},
+		{`unknown`, `"unknown"`},
 		{`$.map`, `{".":"map"}`},
+		{`$.true`, `{".":"true"}`},
+		{`$."two words"`, `{".":"two words"}`},
+		{`$.user.name`, `{".":[{".":"user"},"name"]}`},
 		{`.map`, `{".":"map"}`},
 		{`.true`, `{".":"true"}`},
 		{`.user.name`, `{".":[{".":"user"},"name"]}`},
@@ -47,11 +50,11 @@ func TestDefaultBuiltinNamespaceSyntax(t *testing.T) {
 		{`.map(1)`, `{"()":[{".":"map"},1]}`},
 		{`[1.5, .value]`, `[1.5,{".":"value"}]`},
 		{`$map`, `{"$":"map"}`},
-		{`map([1], (+))`, `{"()":[{"@builtin":"map"},[1],{"@operator":"+"}]}`},
-		{`$T := int; $T(1)`, `{"@block":[{":=":["T",{"@builtin":"int"}]},{"$T":[1]}]}`},
-		{`array<int>`, `{"@type":{"array":"int"}}`},
-		{`$ ~> app.id`, `{"~>":[{"$":null},{".":[{"@builtin":"app"},"id"]}]}`},
-		{`(type)(1)`, `{"()":[{"@builtin":"type"},1]}`},
+		{`map([1], (+))`, `{"()":["map",[1],{"operator":"+"}]}`},
+		{`$T := int; $T(1)`, `{"block":[{":=":["T","int"]},{"$T":[1]}]}`},
+		{`list<int>`, `{"type":{"list":"int"}}`},
+		{`$ ~> app.id`, `{"~>":[{"$":null},{".":["app","id"]}]}`},
+		{`(type)(1)`, `{"()":["type",1]}`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
@@ -68,7 +71,7 @@ func TestDefaultBuiltinNamespaceSyntax(t *testing.T) {
 
 func TestBuiltinLiteralConstants(t *testing.T) {
 	for _, tc := range []struct{ name, wire string }{
-		{"true", `true`}, {"false", `false`}, {"null", `null`}, {"unit", `{"@unit":null}`},
+		{"true", `true`}, {"false", `false`}, {"null", `null`}, {"unit", `{"unit":null}`},
 	} {
 		tree := parse(t, tc.name)
 		ref, ok := tree.Root().(*expr.Ref)
@@ -84,7 +87,7 @@ func TestBuiltinLiteralConstants(t *testing.T) {
 			t.Fatal(tc.name, text, err)
 		}
 	}
-	wire := `{"@guard":{"checks":[{"@builtin":"true"}],"then":1,"else":2}}`
+	wire := `{"guard":{"checks":["true"],"then":1,"else":2}}`
 	tree := decode(t, wire)
 	if !expr.Equal(tree, decode(t, canonical(t, tree))) {
 		t.Fatal("guard lost its builtin reference")

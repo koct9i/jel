@@ -58,7 +58,7 @@ type annotation struct {
 	constant       bool
 	factory        bool
 	intrinsic      *lang.Intrinsic
-	function       *lang.FunctionValue
+	fn             *lang.FuncValue
 }
 
 type compilation struct {
@@ -148,7 +148,7 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 		switch n := e.(type) {
 		case *expr.Ref:
 			c.used[n.Name] = true
-		case *expr.Function:
+		case *expr.Func:
 			for _, p := range n.Params {
 				c.used[p.Name] = true
 			}

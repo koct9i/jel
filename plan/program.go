@@ -20,7 +20,7 @@ type binding struct {
 	parameters []*symbol
 	value      any
 	constant   bool
-	function   *lang.FunctionValue
+	fn         *lang.FuncValue
 }
 
 // Program evaluates a lowered expression. Bindings and prepared function values
@@ -108,11 +108,11 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 		return state.value, nil
 	}
 	switch n := e.(type) {
-	case *expr.Integer:
+	case *expr.Int:
 		return n.N, nil
-	case *expr.String:
+	case *expr.Str:
 		return n.Text, nil
-	case *expr.Boolean:
+	case *expr.Bool:
 		return n.Value, nil
 	case *expr.Null:
 		return nil, nil
@@ -132,8 +132,8 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 			return nil, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
 		return value, nil
-	case *expr.ArrayExpr:
-		out := make(types.Array, len(n.Items))
+	case *expr.ListExpr:
+		out := make(types.List, len(n.Items))
 		for i, item := range n.Items {
 			value, err := p.evaluate(run, item, f)
 			if err != nil {
@@ -162,8 +162,8 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 			out[name] = value
 		}
 		return out, nil
-	case *expr.Function:
-		return lang.FunctionValue{Signature: n.Type().(*types.FunctionType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
+	case *expr.Func:
+		return lang.FuncValue{Signature: n.Type().(*types.FuncType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 			if len(args) != len(state.parameters) {
 				return nil, fmt.Errorf("expected %d arguments", len(state.parameters))
 			}
@@ -208,17 +208,19 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 			return p.evaluate(run, n.Then, f)
 		}
 		return p.evaluate(run, n.Else, f)
-	case *expr.IntrinsicCall:
-		args := make([]any, len(n.Args))
-		for i, arg := range n.Args {
-			value, err := p.evaluate(run, arg, f)
-			if err != nil {
-				return nil, err
-			}
-			args[i] = value
-		}
-		return apply(run, n.Origin(), *state.function, args)
 	case *expr.Call:
+		if state.fn != nil {
+			_, _, operands, _ := n.Intrinsic()
+			args := make([]any, len(operands))
+			for i, arg := range operands {
+				value, err := p.evaluate(run, arg, f)
+				if err != nil {
+					return nil, err
+				}
+				args[i] = value
+			}
+			return apply(run, n.Origin(), *state.fn, args)
+		}
 		callee, err := p.evaluate(run, n.Callee, f)
 		if err != nil {
 			return nil, err
@@ -239,7 +241,7 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 		if partial {
 			return lang.PartialValue{Schema: n.Type().(*types.PartialType), Target: callee, Captures: args}, nil
 		}
-		fn, ok := callee.(lang.FunctionValue)
+		fn, ok := callee.(lang.FuncValue)
 		if !ok || fn.Apply == nil {
 			return nil, fmt.Errorf("%s: expected prepared function, got %T", n.Origin(), callee)
 		}
@@ -249,7 +251,7 @@ func (p *Program) evaluate(run *lang.Run, e expr.Expr, f *frame) (any, error) {
 	}
 }
 
-func apply(run *lang.Run, origin string, fn lang.FunctionValue, args []any) (any, error) {
+func apply(run *lang.Run, origin string, fn lang.FuncValue, args []any) (any, error) {
 	value, err := fn.Apply(run, fn, args)
 	if located, ok := err.(lang.LocatedError); ok {
 		return nil, located.Err

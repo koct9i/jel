@@ -34,13 +34,13 @@ func formatExpr(e Expr) (string, error) {
 	switch n := e.(type) {
 	case *Guard:
 		return "", fmt.Errorf("a guard has no source spelling")
-	case *Integer:
+	case *Int:
 		return strconv.FormatInt(n.N, 10), nil
 	case *Number:
 		return n.Text, nil
-	case *String:
+	case *Str:
 		return quote(n.Text), nil
-	case *Boolean:
+	case *Bool:
 		return strconv.FormatBool(n.Value), nil
 	case *Null:
 		return "null", nil
@@ -55,7 +55,7 @@ func formatExpr(e Expr) (string, error) {
 	case *Ref:
 		if n.Builtin {
 			switch n.Name {
-			case "_", "none", "function", "not", "and", "or", "Ic":
+			case "_", "none", "func", "not", "and", "or":
 				return "", fmt.Errorf("builtin %q has no text spelling", n.Name)
 			}
 			return n.Name, nil
@@ -91,7 +91,7 @@ func formatExpr(e Expr) (string, error) {
 		return formatInfix(n.Left, n.Op.Source(), n.Right)
 	case *Logical:
 		return formatInfix(n.Left, n.Op.Source(), n.Right)
-	case *ArrayExpr:
+	case *ListExpr:
 		items, err := formatList(n.Items)
 		return "[" + strings.Join(items, ", ") + "]", err
 	case *TupleExpr:
@@ -125,12 +125,6 @@ func formatExpr(e Expr) (string, error) {
 			entries[i] = key + " => " + value
 		}
 		return "map {" + strings.Join(entries, ", ") + "}", nil
-	case *IntrinsicCall:
-		args, err := formatList(n.Args)
-		if n.Result != nil {
-			args = append([]string{"type<" + formatType(n.Result) + ">"}, args...)
-		}
-		return "Ic(" + strings.Join(append([]string{quote(n.Name)}, args...), ", ") + ")", err
 	case *Call:
 		callee, err := formatExpr(n.Callee)
 		if err != nil {
@@ -152,7 +146,7 @@ func formatExpr(e Expr) (string, error) {
 			parts = append(parts, s)
 		}
 		return "(" + strings.Join(parts, " ~> ") + ")", nil
-	case *Function:
+	case *Func:
 		params := make([]string, len(n.Params))
 		for i, param := range n.Params {
 			if param.Context {
@@ -161,10 +155,10 @@ func formatExpr(e Expr) (string, error) {
 			params[i] = formatParameter(param)
 		}
 		body, err := formatExpr(n.Body)
-		return "function(" + strings.Join(params, ", ") + ") { " + body + " }", err
+		return "func(" + strings.Join(params, ", ") + ") { " + body + " }", err
 	case *Block:
 		if len(n.Bindings) == 0 {
-			return "", syntax(n.Origin(), "a zero-binding @block has no distinct text spelling")
+			return "", syntax(n.Origin(), "a zero-binding block has no distinct text spelling")
 		}
 		parts := make([]string, 0, len(n.Bindings)+1)
 		for _, b := range n.Bindings {
@@ -221,7 +215,7 @@ func formatType(t TypeExpr) string {
 	case *TypeApply:
 		name := n.Name
 		if name == "->" {
-			name = "function"
+			name = "func"
 		}
 		parts := make([]string, len(n.Args))
 		for i, t := range n.Args {

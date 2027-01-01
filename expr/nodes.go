@@ -2,7 +2,7 @@ package expr
 
 import "github.com/koct9i/jel/lang"
 
-type Integer struct {
+type Int struct {
 	Info
 	N int64
 }
@@ -14,12 +14,12 @@ type Number struct {
 	Text string
 }
 
-type String struct {
+type Str struct {
 	Info
 	Text string
 }
 
-type Boolean struct {
+type Bool struct {
 	Info
 	Value bool
 }
@@ -28,12 +28,12 @@ type Null struct{ Info }
 type None struct{ Info }
 type Unit struct{ Info }
 
-type ArrayExpr struct {
+type ListExpr struct {
 	Info
 	Items []Expr
 }
 
-// TupleExpr is a nonempty ordered product, distinct from an Array.
+// TupleExpr is a nonempty ordered product, distinct from a List.
 type TupleExpr struct {
 	Info
 	Items []Expr
@@ -76,7 +76,7 @@ type Binary struct {
 type Logical struct {
 	Info
 	Pair[Expr]
-	Op lang.Op // @and or @or
+	Op lang.Op // and or or
 }
 
 type Field struct {
@@ -110,7 +110,7 @@ type Guard struct {
 	Then, Else Expr
 }
 
-type Function struct {
+type Func struct {
 	Info
 	Params []Parameter
 	Body   Expr
@@ -136,20 +136,31 @@ type OperatorRef struct {
 // Blank is only legal as a complete Call argument.
 type Blank struct{ Info }
 
+// Call applies Callee to Args. A compile-time Str selects an intrinsic;
+// a Type value performs a checked cast (or reflection for type); other callable
+// values use ordinary application. Intrinsic Args may begin with a result type
+// selector, which is used for matching and is not passed to the kernel.
 type Call struct {
 	Info
 	Callee Expr
 	Args   []Expr
 }
 
-// IntrinsicCall invokes a named builtin kernel. Name is the literal first Ic
-// operand. An optional second type value selects the result; only Args are
-// passed to the kernel, matched by their static types.
-type IntrinsicCall struct {
-	Info
-	Name   string
-	Result TypeExpr
-	Args   []Expr
+// Intrinsic returns the operands of a literal-name intrinsic application.
+// The optional leading type expression selects the result; args contains only
+// the values passed to the kernel. Other callees return ok == false.
+func (n *Call) Intrinsic() (name string, result TypeExpr, args []Expr, ok bool) {
+	callee, ok := n.Callee.(*Str)
+	if !ok || callee == nil {
+		return "", nil, nil, false
+	}
+	args = n.Args
+	if len(args) > 0 {
+		if typ, typed := args[0].(TypeExpr); typed {
+			result, args = typ, args[1:]
+		}
+	}
+	return callee.Text, result, args, true
 }
 
 type Pipeline struct {

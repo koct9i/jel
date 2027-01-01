@@ -10,25 +10,27 @@ import (
 // prepare binds only executable function values. Child kernel descriptions
 // inside a constant constructor are covered by that constructor's result.
 func (c *compilation) prepare(root expr.Expr) error {
-	preparedFunctions := make(map[expr.Expr]lang.FunctionValue)
-	var prepareFunction func(expr.Expr, lang.FunctionValue) (lang.FunctionValue, error)
-	prepareFunction = func(e expr.Expr, fn lang.FunctionValue) (lang.FunctionValue, error) {
-		if prepared, ok := preparedFunctions[e]; ok {
+	preparedFuncs := make(map[expr.Expr]lang.FuncValue)
+	var prepareFunc func(expr.Expr, lang.FuncValue) (lang.FuncValue, error)
+	prepareFunc = func(e expr.Expr, fn lang.FuncValue) (lang.FuncValue, error) {
+		if prepared, ok := preparedFuncs[e]; ok {
 			return prepared, nil
 		}
 		// Locations wrap invocation errors and do not change kernel selection.
 		// Share preparation of the actual expression across located call sites.
-		if call, ok := e.(*expr.IntrinsicCall); ok && call.Name == "jel.at.v1" && len(call.Args) == 2 {
-			value, err := c.static(call.Args[1])
-			if err != nil {
-				return lang.FunctionValue{}, err
-			}
-			if local, ok := value.value.(lang.FunctionValue); value.known && ok {
-				prepared, err := prepareFunction(call.Args[1], local)
+		if call, ok := e.(*expr.Call); ok {
+			if name, _, args, intrinsic := call.Intrinsic(); intrinsic && name == "jel.at.v1" && len(args) == 2 {
+				value, err := c.static(args[1])
 				if err != nil {
-					return lang.FunctionValue{}, err
+					return lang.FuncValue{}, err
 				}
-				return prepared.At(call.Args[0].(*expr.String).Text), nil
+				if local, ok := value.value.(lang.FuncValue); value.known && ok {
+					prepared, err := prepareFunc(args[1], local)
+					if err != nil {
+						return lang.FuncValue{}, err
+					}
+					return prepared.At(args[0].(*expr.Str).Text), nil
+				}
 			}
 		}
 		if c.Provider == nil {
@@ -36,16 +38,16 @@ func (c *compilation) prepare(root expr.Expr) error {
 		}
 		prepared, accepted, err := c.Provider.Prepare(expr.Clone(e), fn)
 		if err != nil {
-			return lang.FunctionValue{}, err
+			return lang.FuncValue{}, err
 		}
 		if !accepted {
-			preparedFunctions[e] = fn
+			preparedFuncs[e] = fn
 			return fn, nil
 		}
 		if prepared.Apply == nil || prepared.Signature == nil || !prepared.Type().Equal(fn.Type()) {
-			return lang.FunctionValue{}, fmt.Errorf("provider accepted an expression with an invalid function")
+			return lang.FuncValue{}, fmt.Errorf("provider accepted an expression with an invalid function")
 		}
-		preparedFunctions[e] = prepared
+		preparedFuncs[e] = prepared
 		return prepared, nil
 	}
 	seen := make(map[expr.Expr]bool)
@@ -60,9 +62,9 @@ func (c *compilation) prepare(root expr.Expr) error {
 			return err
 		}
 		if value.known {
-			if fn, ok := value.value.(lang.FunctionValue); ok {
+			if fn, ok := value.value.(lang.FuncValue); ok {
 				if !value.factory {
-					fn, err = prepareFunction(e, fn)
+					fn, err = prepareFunc(e, fn)
 					if err != nil {
 						return err
 					}
@@ -81,16 +83,16 @@ func (c *compilation) prepare(root expr.Expr) error {
 				return err
 			}
 		}
-		if call, ok := e.(*expr.IntrinsicCall); ok {
-			a := c.state(call)
-			fn := a.intrinsic.Function
+		if _, ok := e.(*expr.Call); ok && c.state(e).intrinsic != nil {
+			a := c.state(e)
+			fn := a.intrinsic.Func
 			if !a.intrinsic.Factory {
-				fn, err = prepareFunction(e, fn)
+				fn, err = prepareFunc(e, fn)
 				if err != nil {
 					return err
 				}
 			}
-			a.function = &fn
+			a.fn = &fn
 		}
 		return nil
 	}
@@ -101,8 +103,8 @@ func (c *compilation) program(root expr.Expr, scope scope, source []byte, cost C
 	bindings := make(map[expr.Expr]binding)
 	_ = expr.Walk(root, func(e expr.Expr) error {
 		a := c.state(e)
-		if a.sym != nil || a.symbols != nil || a.constant || a.function != nil {
-			bindings[e] = binding{symbol: a.sym, parameters: a.symbols, value: a.value, constant: a.constant, function: a.function}
+		if a.sym != nil || a.symbols != nil || a.constant || a.fn != nil {
+			bindings[e] = binding{symbol: a.sym, parameters: a.symbols, value: a.value, constant: a.constant, fn: a.fn}
 		}
 		return nil
 	})

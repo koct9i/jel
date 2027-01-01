@@ -35,24 +35,24 @@ func entries[K, V any](t *testing.T, c store.Collection[K, V]) []store.Entry[K, 
 	return out
 }
 
-func TestArrayBackends(t *testing.T) {
+func TestListBackends(t *testing.T) {
 	ctx := t.Context()
-	schema := types.ArrayOf(types.IntType)
+	schema := types.ListOf(types.IntType)
 	items := []int64{0, 1, 4}
-	a := must(memory.NewArray(schema, items))
+	a := must(memory.NewList(schema, items))
 	items[1] = 42
-	g := must(generated.NewArray(schema, 3, func(_ context.Context, i int) (int64, error) {
+	g := must(generated.NewList(schema, 3, func(_ context.Context, i int) (int64, error) {
 		return int64(i * i), nil
 	}))
 	want := []store.Entry[int64, int64]{{Key: 0, Value: 0}, {Key: 1, Value: 1}, {Key: 2, Value: 4}}
-	for _, src := range []store.Array[int64]{a, g} {
+	for _, src := range []store.List[int64]{a, g} {
 		if src.Type() != schema || must(src.Len(ctx)) != 3 {
 			t.Fatal("lost schema or length")
 		}
-		if err := types.ArrayOf(types.NumberType).Validate(src); err != nil {
+		if err := types.ListOf(types.NumberType).Validate(src); err != nil {
 			t.Fatal(err)
 		}
-		if types.ArrayOf(types.StringType).Validate(src) == nil {
+		if types.ListOf(types.StrType).Validate(src) == nil {
 			t.Fatal("accepted incompatible schema")
 		}
 		for range 2 {
@@ -79,9 +79,9 @@ func TestArrayBackends(t *testing.T) {
 	}
 }
 
-func TestLazyArray(t *testing.T) {
+func TestLazyList(t *testing.T) {
 	calls := 0
-	a := must(generated.NewArray(types.ArrayOf(types.IntType), 1_000_000, func(_ context.Context, i int) (int64, error) {
+	a := must(generated.NewList(types.ListOf(types.IntType), 1_000_000, func(_ context.Context, i int) (int64, error) {
 		calls++
 		return int64(i), nil
 	}))
@@ -104,7 +104,7 @@ func TestLazyArray(t *testing.T) {
 
 func TestMapBackends(t *testing.T) {
 	ctx := t.Context()
-	schema := types.MapOf(types.StringType, types.OptionOf(types.NullType))
+	schema := types.MapOf(types.StrType, types.OptionOf(types.NullType))
 	items := []store.Entry[string, store.Option[any]]{
 		{Key: "absent", Value: store.None[any]()},
 		{Key: "null", Value: store.Some[any](nil)},
@@ -163,7 +163,7 @@ func TestMapBackends(t *testing.T) {
 
 func TestCompositeKeys(t *testing.T) {
 	ctx := t.Context()
-	keyType := types.RecordOf(map[string]types.Type{"labels": types.TupleOf(types.StringType, types.StringType), "time": types.TimestampType})
+	keyType := types.RecordOf(map[string]types.Type{"labels": types.TupleOf(types.StrType, types.StrType), "time": types.TimestampType})
 	schema := types.MapOf(keyType, types.IntType)
 	now := time.Now()
 	k := types.Record{"labels": types.Tuple{"a", "bc"}, "time": now}
@@ -197,9 +197,9 @@ func TestCompositeKeys(t *testing.T) {
 }
 
 func TestValidationAndErrors(t *testing.T) {
-	a := types.ArrayOf(types.IntType)
-	m := types.MapOf(types.StringType, types.IntType)
-	if _, err := memory.NewArray(a, []int{1}); err == nil {
+	a := types.ListOf(types.IntType)
+	m := types.MapOf(types.StrType, types.IntType)
+	if _, err := memory.NewList(a, []int{1}); err == nil {
 		t.Fatal("accepted Go int")
 	}
 	if _, err := memory.NewMap(m, []store.Entry[string, string]{{Key: "x", Value: "bad"}}); err == nil {
@@ -211,7 +211,7 @@ func TestValidationAndErrors(t *testing.T) {
 	if _, err := memory.NewMap[float64, int64](types.MapOf(types.FloatType, types.IntType), nil); err == nil {
 		t.Fatal("accepted unkeyable type")
 	}
-	if _, err := generated.NewArray(a, -1, func(context.Context, int) (int64, error) { return 0, nil }); err == nil {
+	if _, err := generated.NewList(a, -1, func(context.Context, int) (int64, error) { return 0, nil }); err == nil {
 		t.Fatal("accepted negative length")
 	}
 	bad := must(generated.NewMap(m, []string{"x"}, func(context.Context, string) (string, error) { return "bad", nil }))
@@ -220,7 +220,7 @@ func TestValidationAndErrors(t *testing.T) {
 	}
 	failure := errors.New("source failed")
 	calls := 0
-	src := must(generated.NewArray(a, 10, func(_ context.Context, i int) (int64, error) {
+	src := must(generated.NewList(a, 10, func(_ context.Context, i int) (int64, error) {
 		calls++
 		if i == 1 {
 			return 0, failure
@@ -235,8 +235,8 @@ func TestValidationAndErrors(t *testing.T) {
 func TestCancellationAndEmptyCollections(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	a := must(generated.NewArray(types.ArrayOf(types.StringType), 0, func(context.Context, int) (string, error) { panic("unexpected read") }))
-	m := must(memory.NewMap[string, int64](types.MapOf(types.StringType, types.IntType), nil))
+	a := must(generated.NewList(types.ListOf(types.StrType), 0, func(context.Context, int) (string, error) { panic("unexpected read") }))
+	m := must(memory.NewMap[string, int64](types.MapOf(types.StrType, types.IntType), nil))
 	for _, c := range []store.Collection[any, any]{store.Wrap(a), store.Wrap(m)} {
 		if len(entries(t, c)) != 0 || !c.Type().Valid() {
 			t.Fatal("bad empty collection")

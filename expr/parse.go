@@ -16,7 +16,7 @@ const (
 	tSymbol tokenKind = iota
 	tIdent
 	tNumber
-	tString
+	tStr
 	tEOF
 )
 
@@ -113,7 +113,7 @@ func (l *lexer) next() (token, error) {
 			return token{}, syntax(t.pos, "invalid decimal number")
 		}
 	case r == '"':
-		t.kind = tString
+		t.kind = tStr
 		l.advance()
 		closed := false
 		for l.current() != -1 {
@@ -155,9 +155,9 @@ type parser struct {
 }
 
 // Parse reads Jel expression syntax, including paths, calls, pipelines, blocks,
-// functions and type ascriptions. Strings use JSON quoting. Quoted path labels
-// can be written as $."two words".
-// Bare names denote builtins; .field and $.field read the current context.
+// functions and type ascriptions. Strs use JSON quoting. Quoted path labels
+// can be written as ."two words".
+// Bare names denote builtins; .field reads the current context.
 // Type literals use type<T>; type(value) reflects the argument's type.
 func Parse(src string) (*Tree, error) {
 	if !utf8.ValidString(src) {
@@ -272,8 +272,8 @@ func (p *parser) prefix() (Expr, error) {
 	switch t.kind {
 	case tNumber:
 		return numberExpr(t.text, t.pos), nil
-	case tString:
-		return at(t.pos, &String{Text: unquote(t.text)}), nil
+	case tStr:
+		return at(t.pos, &Str{Text: unquote(t.text)}), nil
 	case tIdent:
 		switch t.text {
 		case "type":
@@ -285,28 +285,6 @@ func (p *parser) prefix() (Expr, error) {
 				return nil, err
 			}
 			return typ, p.expect(">")
-		case "Ic":
-			if err := p.expect("("); err != nil {
-				return nil, err
-			}
-			args, err := p.exprList(")")
-			if err != nil {
-				return nil, err
-			}
-			if len(args) == 0 {
-				return nil, syntax(t.pos, "Ic requires an intrinsic name")
-			}
-			name, ok := args[0].(*String)
-			if !ok || name.Text == "" {
-				return nil, syntax(t.pos, "Ic requires a nonempty literal intrinsic name")
-			}
-			call := at(t.pos, &IntrinsicCall{Name: name.Text, Args: args[1:]})
-			if len(call.Args) > 0 {
-				if result, typed := call.Args[0].(TypeExpr); typed {
-					call.Result, call.Args = result, call.Args[1:]
-				}
-			}
-			return call, nil
 		case "none":
 			return at(t.pos, &None{}), nil
 		case "map":
@@ -314,11 +292,11 @@ func (p *parser) prefix() (Expr, error) {
 				return p.mapExpr(t.pos)
 			}
 			return p.namedValue(t)
-		case "function":
+		case "func":
 			if p.is("<") {
 				return p.namedValue(t)
 			}
-			return p.function(t.pos)
+			return p.funcExpr(t.pos)
 		case "not":
 			e, err := p.expr(8)
 			return at(t.pos, &Unary{Op: lang.OpNot, Operand: e}), err
@@ -382,7 +360,7 @@ func (p *parser) prefix() (Expr, error) {
 			return e, p.expect(")")
 		case "[":
 			es, err := p.exprList("]")
-			return at(t.pos, &ArrayExpr{Items: es}), err
+			return at(t.pos, &ListExpr{Items: es}), err
 		case "{":
 			return p.record(t.pos)
 		}
@@ -505,7 +483,7 @@ func (p *parser) label() (string, error) {
 		p.i++
 		return t.text, nil
 	}
-	if t.kind == tString {
+	if t.kind == tStr {
 		p.i++
 		return unquote(t.text), nil
 	}
@@ -594,11 +572,11 @@ func (p *parser) parameter() (Parameter, error) {
 	return param, nil
 }
 
-func (p *parser) function(pos string) (Expr, error) {
+func (p *parser) funcExpr(pos string) (Expr, error) {
 	if err := p.expect("("); err != nil {
 		return nil, err
 	}
-	out := at(pos, &Function{Params: make([]Parameter, 0)})
+	out := at(pos, &Func{Params: make([]Parameter, 0)})
 	if !p.take(")") {
 		for {
 			param, err := p.parameter()
@@ -779,7 +757,7 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 			return nil, err
 		}
 	}
-	if name == "function" {
+	if name == "func" {
 		name = "->"
 	}
 	if err := typeArity(name, len(args), len(args) != 1, start.pos); err != nil {

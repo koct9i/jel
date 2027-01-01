@@ -17,13 +17,13 @@ import (
 
 func TestTypedCollectionsInExpressions(t *testing.T) {
 	user, root := userSchema()
-	arrayType := types.ArrayOf(user)
-	mapType := types.MapOf(types.StringType, user)
+	listType := types.ListOf(user)
+	mapType := types.MapOf(types.StrType, user)
 	var rows []expr.Record
-	for _, row := range users()["users"].(expr.Array) {
+	for _, row := range users()["users"].(expr.List) {
 		rows = append(rows, row.(expr.Record))
 	}
-	a, err := memory.NewArray(arrayType, rows)
+	a, err := memory.NewList(listType, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, "$.users[$.age >= 18].name"), root, nil, exec.Registry{})
+	p, err := plan.Compile(parse(t, ".users[.age >= 18].name"), root, nil, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +43,8 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := out.(store.Array[any])
-	if !names.Type().Equal(types.ArrayOf(types.StringType)) {
+	names := out.(store.List[any])
+	if !names.Type().Equal(types.ListOf(types.StrType)) {
 		t.Fatal(names.Type())
 	}
 	for i, want := range []string{"Ada", "Cy"} {
@@ -53,11 +53,11 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 		}
 	}
 
-	p, err = plan.Compile(parse(t, "$users[$.age >= 18].($.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, exec.Registry{})
+	p, err = plan.Compile(parse(t, "$users[.age >= 18].(.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Type().Equal(types.MapOf(types.StringType, types.StringType)) {
+	if !p.Type().Equal(types.MapOf(types.StrType, types.StrType)) {
 		t.Fatal(p.Type())
 	}
 	out, err = p.EvalContext(t.Context(), nil, expr.Record{"users": store.Wrap(m)})
@@ -81,11 +81,11 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 }
 
 func TestGeneratorEvalContext(t *testing.T) {
-	schema := types.ArrayOf(types.IntType)
+	schema := types.ListOf(types.IntType)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	a, err := generated.NewArray(schema, 10, func(got context.Context, i int) (int64, error) {
+	a, err := generated.NewList(schema, 10, func(got context.Context, i int) (int64, error) {
 		if got != ctx {
 			t.Fatal("generator lost evaluation context")
 		}
@@ -113,15 +113,15 @@ func TestGeneratorEvalContext(t *testing.T) {
 }
 
 func TestTypeKeyLookupInExpressions(t *testing.T) {
-	schema := types.MapOf(types.TypeType, types.StringType)
+	schema := types.MapOf(types.TypeType, types.StrType)
 	signature := types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)
 	registry, err := memory.NewMap(schema, []store.Entry[types.Type, string]{{Key: signature, Value: "add.checked.v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tree := range []*expr.Tree{
-		parse(t, "$registry($signature((+) : function<(int, int), int>))"),
-		decode(t, `{"$registry":[{"@type":{"->":[{"tuple":["int","int"]},"int"]}}]}`),
+		parse(t, "$registry(signature((+) : func<(int, int), int>))"),
+		decode(t, `{"$registry":[{"type":{"->":[{"tuple":["int","int"]},"int"]}}]}`),
 	} {
 		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, exec.Registry{})
 		if err != nil {
@@ -132,7 +132,7 @@ func TestTypeKeyLookupInExpressions(t *testing.T) {
 			t.Fatal(err)
 		}
 		value, present := out.(store.Option[any]).Get()
-		if !p.Type().Equal(types.OptionOf(types.StringType)) || !present || value != "add.checked.v1" {
+		if !p.Type().Equal(types.OptionOf(types.StrType)) || !present || value != "add.checked.v1" {
 			t.Fatal(p.Type(), value, present)
 		}
 	}

@@ -31,7 +31,7 @@ func builtinOperations() map[Op]Operation {
 		equal := op == OpEq
 		overloads := slices.Concat(
 			ordered(op, types.IntNative), ordered(op, types.FloatNative),
-			ordered(op, types.StringNative), mixedComparison(op),
+			ordered(op, types.StrNative), mixedComparison(op),
 		)
 		if op == OpEq || op == OpNe {
 			overloads = append(overloads,

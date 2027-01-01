@@ -58,19 +58,19 @@ func TestExecutableRoundTrip(t *testing.T) {
 		`[1,2,3][$ >= 2].($ + 3)`,
 		`[[1,2],[3]].($[$>1].($*2))`,
 		`$__jel_context_0 := 7; [[1,2]].($[$>1].($+$__jel_context_0))`,
-		`$f:=function($a,$b){$a+$b};$f(1,2)`,
-		`$f:=(+) : function<(int,int),int>; $f(1,2)`,
+		`$f:=func($a,$b){$a+$b};$f(1,2)`,
+		`$f:=(+) : func<(int,int),int>; $f(1,2)`,
 		`$f:=(*)(_,2); $f(3)`,
-		`$f:=function($x:function<int,int>){$x(3)};$f((* )(_,2))`,
-		`$f:=function($x,$y){$x+$y};$g:=$f(_,2);$g(4)`,
-		`$map([1,2], function($x){$x + 1})`,
-		`$reduce([1,2,3],(+))`,
-		`$reduce([2,3,4],(*))`,
+		`$f:=func($x:func<int,int>){$x(3)};$f((* )(_,2))`,
+		`$f:=func($x,$y){$x+$y};$g:=$f(_,2);$g(4)`,
+		`map([1,2], func($x){$x + 1})`,
+		`reduce([1,2,3],(+))`,
+		`reduce([2,3,4],(*))`,
 		`([1,2] * 2) > 3`,
-		`$map($map([1.5,2.5],(*)(_,2)),(+)(_,3))`,
-		`$intr := function($x:int){$x+1}; $require:=function($x:int){$x+2}; $intr(1)+$require(2)`,
-		`$intr("Add")(1,2)`,
-		`$describe((+) : function<(int,int),int>).commutative`,
+		`map(map([1.5,2.5],(*)(_,2)),(+)(_,3))`,
+		`$intr := func($x:int){$x+1}; $require:=func($x:int){$x+2}; $intr(1)+$require(2)`,
+		`intr("Add")(1,2)`,
+		`describe((+) : func<(int,int),int>).commutative`,
 	} {
 		t.Run(source, func(t *testing.T) {
 			c := plan.Compiler{Operations: exec.Registry{}}
@@ -94,13 +94,13 @@ func TestExecutableRoundTrip(t *testing.T) {
 }
 
 func TestExecutableStoredMapAndNominalKeys(t *testing.T) {
-	host := types.Nominal("Host", types.StringType)
+	host := types.Nominal("Host", types.StrType)
 	schema := types.MapOf(host, types.IntType)
 	input, err := memory.NewMap(schema, []store.Entry[string, int64]{{Key: "a", Value: 2}, {Key: "b", Value: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{`$ * 2`, `$ + $`, `$lookup($, $key)`, `$[$ > 2].($ * 3)`} {
+	for _, source := range []string{`$ * 2`, `$ + $`, `lookup($, $key)`, `$[$ > 2].($ * 3)`} {
 		t.Run(source, func(t *testing.T) {
 			names := map[string]types.Type{"key": host}
 			c := plan.Compiler{Operations: exec.Registry{}}
@@ -115,7 +115,7 @@ func TestExecutableStoredMapAndNominalKeys(t *testing.T) {
 					t.Fatal(err)
 				}
 				switch source {
-				case `$lookup($, $key)`:
+				case `lookup($, $key)`:
 					if got != store.Some[any](int64(2)) {
 						t.Fatal(got)
 					}
@@ -137,14 +137,14 @@ func TestExecutableStoredMapAndNominalKeys(t *testing.T) {
 
 func TestExecutableGuardAndReadOrder(t *testing.T) {
 	c := plan.Compiler{Operations: exec.Registry{}}
-	names := map[string]types.Type{"x": types.ArrayOf(types.FloatType), "a": types.IntType, "b": types.IntType}
+	names := map[string]types.Type{"x": types.ListOf(types.FloatType), "a": types.IntType, "b": types.IntType}
 	p := planMaps(t, c)
 	if _, ok := p.Root().(*expr.Guard); !ok {
 		t.Fatalf("missing explicit guard: %T", p.Root())
 	}
 	p = reloadProgram(t, c, p, types.NeverType, names)
 	var prepared []string
-	c.Provider = callPlanner(func(e expr.Expr, local lang.FunctionValue) (exec.CallFunc, bool) {
+	c.Provider = callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
 		form := selectedForm(e)
 		prepared = append(prepared, form)
 		return nil, false
@@ -156,7 +156,7 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 	for _, stored := range []bool{false, true} {
 		for _, overflow := range []bool{false, true} {
 			var reads []string
-			x, err := generated.NewArray(names["x"], 2, func(_ context.Context, i int) (float64, error) {
+			x, err := generated.NewList(names["x"], 2, func(_ context.Context, i int) (float64, error) {
 				reads = append(reads, []string{"x0", "x1"}[i])
 				if overflow && i == 1 {
 					return math.MaxFloat64, nil
@@ -182,14 +182,14 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 				t.Fatal(stored, overflow, reads)
 			}
 			if overflow {
-				if err == nil || !strings.Contains(err.Error(), "array index 1") {
+				if err == nil || !strings.Contains(err.Error(), "list index 1") {
 					t.Fatal(result, err)
 				}
 			} else {
 				if err != nil {
 					t.Fatal(err)
 				}
-				value, err := result.(store.Array[any]).At(t.Context(), 1)
+				value, err := result.(store.List[any]).At(t.Context(), 1)
 				if err != nil || value != 7.0 {
 					t.Fatal(value, err)
 				}
@@ -203,13 +203,13 @@ func TestExecutableChoiceSurvivesReload(t *testing.T) {
 	p := compilePlan(t, c, parse(t, `([1,2]*2)>3`), types.NeverType)
 	c.Estimate = preferUnfused
 	p = reloadProgram(t, c, p, types.NeverType, nil)
-	if selectedForm(p.Root()) != "array.compare" {
+	if selectedForm(p.Root()) != "list.compare" {
 		t.Fatal("lost selected expression")
 	}
 }
 
 func TestExecutableNamedRewrite(t *testing.T) {
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.add.v1", Function: lang.FunctionValue{
+	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.add.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64), nil },
 	}})
@@ -260,7 +260,7 @@ func TestExecutableFailureRetainsOrigin(t *testing.T) {
 }
 
 func TestExecutableConstructorsUseSuppliedChildren(t *testing.T) {
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.offset.v1", Function: lang.FunctionValue{
+	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.offset.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64) + 10, nil },
 	}})
@@ -271,16 +271,16 @@ func TestExecutableConstructorsUseSuppliedChildren(t *testing.T) {
 		source string
 		want   any
 	}{
-		{`[1,2]+3`, types.Array{int64(14), int64(15)}},
+		{`[1,2]+3`, types.List{int64(14), int64(15)}},
 		{`$f:=(+)(_,3);$f(1)`, int64(14)},
-		{`$map([1,2],(+)(_,3))`, types.Array{int64(14), int64(15)}},
-		{`$reduce([1,2,3],(+))`, int64(26)},
-		{`([1,2]+3)>10`, types.Array{true, true}},
+		{`map([1,2],(+)(_,3))`, types.List{int64(14), int64(15)}},
+		{`reduce([1,2,3],(+))`, int64(26)},
+		{`([1,2]+3)>10`, types.List{true, true}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			c := plan.Compiler{Operations: registry}
 			p := compilePlan(t, c, parse(t, tc.source), types.NeverType)
-			wire := bytes.ReplaceAll(executableJSON(t, p), []byte(`"name":"Add"`), []byte(`"name":"test.offset.v1"`))
+			wire := bytes.ReplaceAll(executableJSON(t, p), []byte(`"name":{"str":"Add"}`), []byte(`"name":{"str":"test.offset.v1"}`))
 			p, err := c.Compile(decode(t, string(wire)), types.NeverType, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -314,7 +314,7 @@ func TestExecutableCustomOperatorIdentity(t *testing.T) {
 			t.Fatal("selected code lost its declared operator pointer")
 		}
 		got, err := program.Eval(nil, types.Record{"op": lang.OperatorValue{Op: alias}})
-		if err != nil || !reflect.DeepEqual(got, types.Array{int64(4), int64(5)}) {
+		if err != nil || !reflect.DeepEqual(got, types.List{int64(4), int64(5)}) {
 			t.Fatal(got, err)
 		}
 		program = reloadProgram(t, compiler, program, types.NeverType, names)

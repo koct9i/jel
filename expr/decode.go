@@ -24,7 +24,7 @@ func pointer(path, key string) string {
 }
 
 // DecodeJSON reads one JSON AST document. Duplicate keys are rejected in every
-// object, including declarations, types and raw data below @literal.
+// object, including declarations, types and raw data below literal.
 func DecodeJSON(data []byte) (*Tree, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -106,7 +106,7 @@ func readJSON(d *json.Decoder, pos string, depth int) (any, error) {
 
 func numberExpr(text, pos string) Expr {
 	if n, err := strconv.ParseInt(text, 10, 64); err == nil && text != "-0" {
-		return at(pos, &Integer{N: n})
+		return at(pos, &Int{N: n})
 	}
 	return at(pos, &Number{Text: text})
 }
@@ -116,14 +116,20 @@ func decodeExpr(v any, pos string, literal bool) (Expr, error) {
 	case nil:
 		return at(pos, &Null{}), nil
 	case bool:
-		return at(pos, &Boolean{Value: v}), nil
+		return at(pos, &Bool{Value: v}), nil
 	case string:
-		return at(pos, &String{Text: v}), nil
+		if literal {
+			return at(pos, &Str{Text: v}), nil
+		}
+		if !ValidIdentifier(v) {
+			return nil, syntax(pos, "invalid builtin name %q; use {\"str\":...} for a string literal", v)
+		}
+		return at(pos, &Ref{Name: v, Builtin: true}), nil
 	case json.Number:
 		return numberExpr(string(v), pos), nil
 	case []any:
 		items, err := decodeList(v, pos, literal)
-		return at(pos, &ArrayExpr{Items: items}), err
+		return at(pos, &ListExpr{Items: items}), err
 	case map[string]any:
 		if !literal && len(v) == 1 {
 			for op, payload := range v {
@@ -175,37 +181,14 @@ func operands(v any, pos string, min, max int) ([]any, error) {
 
 func decodeOp(op string, payload any, pos string) (Expr, error) {
 	switch op {
-	case "@tuple":
+	case "tuple":
 		args, err := operands(payload, pos, 1, -1)
 		if err != nil {
 			return nil, err
 		}
 		items, err := decodeList(args, pos, false)
 		return at(pos, &TupleExpr{Items: items}), err
-	case "Ic":
-		args, err := operands(payload, pos, 1, -1)
-		if err != nil {
-			return nil, err
-		}
-		name, ok := args[0].(string)
-		if !ok || name == "" {
-			return nil, syntax(pointer(pos, "0"), "Ic requires a nonempty literal intrinsic name")
-		}
-		items := make([]Expr, len(args)-1)
-		for i, arg := range args[1:] {
-			items[i], err = decodeExpr(arg, pointer(pos, strconv.Itoa(i+1)), false)
-			if err != nil {
-				return nil, err
-			}
-		}
-		call := at(pos, &IntrinsicCall{Name: name, Args: items})
-		if len(items) > 0 {
-			if result, typed := items[0].(TypeExpr); typed {
-				call.Result, call.Args = result, items[1:]
-			}
-		}
-		return call, nil
-	case "@guard":
+	case "guard":
 		obj, ok := payload.(map[string]any)
 		_, thenPresent := obj["then"]
 		_, elsePresent := obj["else"]
@@ -235,12 +218,12 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		}
 		n.Else, err = decodeExpr(obj["else"], pointer(pos, "else"), false)
 		return n, err
-	case "@builtin":
-		name, ok := payload.(string)
-		if !ok || !ValidIdentifier(name) {
-			return nil, syntax(pos, "invalid builtin name")
+	case "str":
+		value, ok := payload.(string)
+		if !ok {
+			return nil, syntax(pos, "expected string literal payload")
 		}
-		return at(pos, &Ref{Name: name, Builtin: true}), nil
+		return at(pos, &Str{Text: value}), nil
 	case "$":
 		if payload == nil {
 			return at(pos, &Ref{}), nil
@@ -250,37 +233,37 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, syntax(pos, "invalid variable name")
 		}
 		return at(pos, &Ref{Name: name}), nil
-	case "@none", "@unit":
+	case "none", "unit":
 		if payload != nil {
 			return nil, syntax(pos, "expected null payload")
 		}
-		if op == "@none" {
+		if op == "none" {
 			return at(pos, &None{}), nil
 		}
 		return at(pos, &Unit{}), nil
-	case "@operator":
+	case "operator":
 		token, ok := payload.(string)
 		operator := sourceOperator(token)
 		if !ok || !lang.StrictOperator(operator) {
 			return nil, syntax(pos, "invalid operator reference")
 		}
 		return at(pos, &OperatorRef{Op: operator}), nil
-	case "@blank":
+	case "blank":
 		if payload != nil {
 			return nil, syntax(pos, "expected null blank payload")
 		}
 		return at(pos, &Blank{}), nil
-	case "@literal":
+	case "literal":
 		return decodeExpr(payload, pos, true)
-	case "@record":
+	case "record":
 		obj, ok := payload.(map[string]any)
 		if !ok {
 			return nil, syntax(pos, "expected a record object")
 		}
 		return decodeRecord(obj, pos, false)
-	case "@type":
+	case "type":
 		return decodeType(payload, pos)
-	case "@function":
+	case "func":
 		obj, ok := payload.(map[string]any)
 		if !ok || len(obj) != 2 {
 			return nil, syntax(pos, "expected function object with params and body")
@@ -290,7 +273,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		if !ok || !found {
 			return nil, syntax(pos, "expected function params array and body")
 		}
-		out := at(pos, &Function{Params: make([]Parameter, len(params))})
+		out := at(pos, &Func{Params: make([]Parameter, len(params))})
 		contexts := 0
 		for i, param := range params {
 			p, err := decodeParameter(param, pointer(pointer(pos, "params"), strconv.Itoa(i)))
@@ -308,7 +291,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		var err error
 		out.Body, err = decodeExpr(body, pointer(pos, "body"), false)
 		return out, err
-	case "@block":
+	case "block":
 		args, err := operands(payload, pos, 1, -1)
 		if err != nil {
 			return nil, err
@@ -339,7 +322,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		}
 		out.Result, err = decodeExpr(args[len(args)-1], pointer(pos, strconv.Itoa(len(args)-1)), false)
 		return out, err
-	case "@map":
+	case "map":
 		args, err := operands(payload, pos, 0, -1)
 		if err != nil {
 			return nil, err
@@ -416,12 +399,12 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, err
 		}
 		return at(pos, &Call{Callee: es[0], Args: es[1:]}), nil
-	case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=", "@and", "@or", "@not", "[]", ".()":
+	case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=", "and", "or", "not", "[]", ".()":
 		min, max := 2, 2
 		if op == "-" {
 			min = 1
 		}
-		if op == "@not" {
+		if op == "not" {
 			min, max = 1, 1
 		}
 		args, err := operands(payload, pos, min, max)
@@ -441,7 +424,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return at(pos, &Filter{Base: es[0], Predicate: es[1]}), nil
 		case ".()":
 			return at(pos, &Projection{Base: es[0], Body: es[1]}), nil
-		case "@and", "@or":
+		case "and", "or":
 			return at(pos, &Logical{Op: jsonOperators[op], Pair: pair}), nil
 		default:
 			return at(pos, &Binary{Op: jsonOperators[op], Pair: pair}), nil
@@ -507,7 +490,7 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 	}
 	for name, payload := range obj {
 		loc := pointer(pos, name)
-		if name == "@record" {
+		if name == "record" {
 			fields, ok := payload.(map[string]any)
 			if !ok {
 				return nil, syntax(loc, "expected record type fields")
@@ -525,17 +508,17 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 		if name != "->" && name != "|" && name != "&" && !ValidTypeName(name) {
 			return nil, syntax(loc, "invalid type constructor %q", name)
 		}
-		args, array := payload.([]any)
-		if !array {
+		args, multiple := payload.([]any)
+		if !multiple {
 			args = []any{payload}
 		}
-		if err := typeArity(name, len(args), array, loc); err != nil {
+		if err := typeArity(name, len(args), multiple, loc); err != nil {
 			return nil, err
 		}
 		ts := make([]TypeExpr, len(args))
 		for i, arg := range args {
 			path := loc
-			if array {
+			if multiple {
 				path = pointer(loc, strconv.Itoa(i))
 			}
 			t, err := decodeType(arg, path)
@@ -556,8 +539,8 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 	panic("unreachable")
 }
 
-func typeArity(name string, n int, array bool, pos string) error {
-	if n == 0 || (n == 1 && array) {
+func typeArity(name string, n int, multiple bool, pos string) error {
+	if n == 0 || (n == 1 && multiple) {
 		return syntax(pos, "unary constructors take a type directly, multiple arguments take an array")
 	}
 	if err := types.CheckArity(name, n); err != nil {

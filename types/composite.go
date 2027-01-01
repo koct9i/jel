@@ -10,7 +10,7 @@ import (
 )
 
 // elementType shares the structure of unary constructors while D distinguishes
-// an Array from a Bag or Option with the same element.
+// a List from a Bag or Option with the same element.
 type elementType[D Type] struct {
 	assignment[D]
 	element Type
@@ -35,12 +35,12 @@ func (t *elementType[D]) assignTo(dst Type) bool {
 	return ok && assignable(t.element, other.Element())
 }
 
-type ArrayType struct{ elementType[*ArrayType] }
+type ListType struct{ elementType[*ListType] }
 type BagType struct{ elementType[*BagType] }
 type OptionType struct{ elementType[*OptionType] }
 
-func ArrayOf(element Type) *ArrayType {
-	t := construct(&ArrayType{}, KindArray)
+func ListOf(element Type) *ListType {
+	t := construct(&ListType{}, KindList)
 	t.element = requireType(element)
 	return t
 }
@@ -114,25 +114,25 @@ func (t *MapType) check(depth int) error {
 	return nil
 }
 
-type FunctionType struct{ pairType[*FunctionType] }
+type FuncType struct{ pairType[*FuncType] }
 
-func FunctionOf(argument, result Type) *FunctionType {
-	t := construct(&FunctionType{}, KindFunction)
+func FuncOf(argument, result Type) *FuncType {
+	t := construct(&FuncType{}, KindFunc)
 	t.first, t.second = requireType(argument), requireType(result)
 	return t
 }
 
-func (t *FunctionType) Argument() Type {
+func (t *FuncType) Argument() Type {
 	argument, _ := t.pair()
 	return argument
 }
-func (t *FunctionType) Result() Type {
+func (t *FuncType) Result() Type {
 	_, result := t.pair()
 	return result
 }
 
-func (t *FunctionType) assignTo(dst Type) bool {
-	other, ok := dst.(*FunctionType)
+func (t *FuncType) assignTo(dst Type) bool {
+	other, ok := dst.(*FuncType)
 	return ok && assignable(other.Argument(), t.Argument()) && assignable(t.Result(), other.Result())
 }
 

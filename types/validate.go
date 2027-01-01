@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// Array and Record are the named host containers accepted alongside []any
+// List and Record are the named host containers accepted alongside []any
 // and map[string]any.
-type Array []any
+type List []any
 type Record map[string]any
 
 func AsRecord(v any) (Record, bool) {
@@ -22,12 +22,12 @@ func AsRecord(v any) (Record, bool) {
 	return nil, false
 }
 
-func AsArray(v any) (Array, bool) {
+func AsList(v any) (List, bool) {
 	switch v := v.(type) {
-	case Array:
+	case List:
 		return v, true
 	case []any:
-		return Array(v), true
+		return List(v), true
 	}
 	return nil, false
 }
@@ -48,11 +48,11 @@ func mismatch(path string, t Type, v any) error {
 	return fmt.Errorf("%s: expected %s, got %T", path, t, v)
 }
 
-func (t *ArrayType) validate(v any, path string) error {
+func (t *ListType) validate(v any, path string) error {
 	if c, ok := AsCollection(v); ok {
 		return validateCollection(t, c, path)
 	}
-	items, found := AsArray(v)
+	items, found := AsList(v)
 	if !found {
 		return mismatch(path, t, v)
 	}

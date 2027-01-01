@@ -12,8 +12,8 @@ func TestCloneSyntaxAndAnnotations(t *testing.T) {
 	for _, source := range []string{
 		`[none, unit, null]`,
 		`map {"a" => 1, "b" => 2}`,
-		`$ ~> $map((+)(_, 1))`,
-		`function($x: array<int>) {$x : array<int>}`,
+		`$ ~> map((+)(_, 1))`,
+		`func($x: list<int>) {$x : list<int>}`,
 		`$x: int := 1; $x`,
 	} {
 		t.Run(source, func(t *testing.T) {
@@ -40,20 +40,20 @@ func TestCloneSyntaxAndAnnotations(t *testing.T) {
 			}
 		})
 	}
-	fn := parse(t, `function($x: array<int>) {$x}`).Root().(*expr.Function)
-	copy := expr.Clone(fn).(*expr.Function)
-	copy.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name = "string"
+	fn := parse(t, `func($x: list<int>) {$x}`).Root().(*expr.Func)
+	copy := expr.Clone(fn).(*expr.Func)
+	copy.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name = "str"
 	if fn.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name != "int" {
 		t.Fatal("clone shared annotation syntax")
 	}
 }
 
 func TestStructuralAnnotationMethods(t *testing.T) {
-	n := &expr.Integer{N: 2}
+	n := &expr.Int{N: 2}
 	var shared lang.Expr = n
 	n.SetOrigin("generated")
 	n.SetType(types.IntType)
-	n.SetOriginal(&expr.Integer{N: 1})
+	n.SetOriginal(&expr.Int{N: 1})
 	n.SetMetrics(lang.Metrics{Work: 3})
 	copy := expr.Rebuild(n, nil)
 	copy.SetType(types.NumberType)
@@ -63,12 +63,12 @@ func TestStructuralAnnotationMethods(t *testing.T) {
 }
 
 func TestRebuildOwnsOperandSlices(t *testing.T) {
-	first, second := &expr.Integer{N: 1}, &expr.Integer{N: 2}
+	first, second := &expr.Int{N: 1}, &expr.Int{N: 2}
 	children := []expr.Expr{first}
-	array := expr.Rebuild(&expr.ArrayExpr{Items: []expr.Expr{second}}, children).(*expr.ArrayExpr)
+	list := expr.Rebuild(&expr.ListExpr{Items: []expr.Expr{second}}, children).(*expr.ListExpr)
 	children[0] = second
-	if array.Items[0] != first {
-		t.Fatal("array retained the caller's operand slice")
+	if list.Items[0] != first {
+		t.Fatal("list retained the caller's operand slice")
 	}
 	callee := &expr.Ref{Name: "f"}
 	children = []expr.Expr{callee, first}

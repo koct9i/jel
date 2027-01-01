@@ -49,42 +49,42 @@ func traverse[T any](ctx context.Context, n int, read func(int) (T, error)) iter
 	}
 }
 
-type array[V any] struct {
+type list[V any] struct {
 	finite
 	read func(context.Context, int) (V, error)
 }
 
-func NewArray[V any](schema types.Type, n int, read func(context.Context, int) (V, error)) (store.Array[V], error) {
-	if schema.Kind() != types.KindArray {
-		return nil, fmt.Errorf("expected array schema, got %s", schema)
+func NewList[V any](schema types.Type, n int, read func(context.Context, int) (V, error)) (store.List[V], error) {
+	if schema.Kind() != types.KindList {
+		return nil, fmt.Errorf("expected list schema, got %s", schema)
 	}
 	if err := schema.Check(); err != nil {
 		return nil, err
 	}
 	if n < 0 {
-		return nil, fmt.Errorf("negative array length %d", n)
+		return nil, fmt.Errorf("negative list length %d", n)
 	}
-	return &array[V]{finite{schema, n}, read}, nil
+	return &list[V]{finite{schema, n}, read}, nil
 }
 
-func (a *array[V]) Untyped() types.CollectionView { return store.Wrap(a) }
+func (a *list[V]) Untyped() types.CollectionView { return store.Wrap(a) }
 
-func (a *array[V]) At(ctx context.Context, i int) (V, error) {
+func (a *list[V]) At(ctx context.Context, i int) (V, error) {
 	var zero V
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
 	if i < 0 || i >= a.size {
-		return zero, fmt.Errorf("index %d outside array of length %d", i, a.size)
+		return zero, fmt.Errorf("index %d outside list of length %d", i, a.size)
 	}
 	v, err := a.read(ctx, i)
 	if err != nil {
-		return zero, fmt.Errorf("array index %d: %w", i, err)
+		return zero, fmt.Errorf("list index %d: %w", i, err)
 	}
 	return v, ctx.Err()
 }
 
-func (a *array[V]) Lookup(ctx context.Context, i int64) (store.Option[V], error) {
+func (a *list[V]) Lookup(ctx context.Context, i int64) (store.Option[V], error) {
 	if err := ctx.Err(); err != nil {
 		return store.None[V](), err
 	}
@@ -98,7 +98,7 @@ func (a *array[V]) Lookup(ctx context.Context, i int64) (store.Option[V], error)
 	return store.Some(v), nil
 }
 
-func (a *array[V]) Entries(ctx context.Context) iter.Seq2[store.Entry[int64, V], error] {
+func (a *list[V]) Entries(ctx context.Context) iter.Seq2[store.Entry[int64, V], error] {
 	return traverse(ctx, a.size, func(i int) (store.Entry[int64, V], error) {
 		v, err := a.At(ctx, i)
 		return store.Entry[int64, V]{Key: int64(i), Value: v}, err

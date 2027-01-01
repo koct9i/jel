@@ -21,7 +21,7 @@ type Scalar[V any] interface {
 	Get(context.Context) (V, error)
 }
 
-// Entry carries an int64 position for Arrays or a declared key for Maps.
+// Entry carries an int64 position for Lists or a declared key for Maps.
 type Entry[K, V any] = types.Entry[K, V]
 
 // Enumerable starts a fresh traversal on each call. Producers stop after
@@ -43,7 +43,7 @@ type Collection[K, V any] interface {
 	Enumerable[K, V]
 }
 
-type Array[V any] interface {
+type List[V any] interface {
 	Collection[int64, V]
 	Sized
 	Lookup[int64, V]
