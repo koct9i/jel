@@ -13,7 +13,7 @@ descriptors.
 
 `lang.OpCall` declares generic `()` application. The callee determines whether
 the call selects an intrinsic by name, applies a Type value, or invokes a
-function, operator or Map. All forms use `expr.Call` in the Jel syntax tree.
+function, operator, Map or Opt. All forms use `expr.Call` in the Jel syntax tree.
 
 ```go
 op := lang.OpAdd
@@ -121,6 +121,13 @@ including expected types for inference. The compiler lowers both cases to
 ordinary executable expressions. Reflection uses the named `TypeOf` intrinsic
 for effectful arguments. Explicit type literals use `type<T>`. Kernels are
 never executed to discover type-valued callees.
+
+The builtin `opt` (`OpOpt`) infers a payload type. `opt<T>(value)` constructs a
+checked optional, and `opt<T>()` constructs absence. Calling an Opt value with
+`x()` strictly unwraps it; `x(default)` evaluates the default only on absence.
+Lowering represents that choice with a binding, the named
+`jel.guard.optPresent.v1` predicate, and explicit branches. Runtime behavior
+lives under `code/value`; the executor consumes the resulting ordinary core.
 
 `Provider.Prepare(expression, local)` receives an inspection copy of the actual
 executable expression and its local function. It returns an equivalent function,

@@ -249,6 +249,8 @@ func (c *Checker) fallback(target types.Type, args []types.Type) (*Binding, erro
 		return bindFunc(t, args)
 	case *types.MapType:
 		return bindLookup(t, args)
+	case *types.OptType:
+		return bindOpt(t, args)
 	default:
 		return nil, fmt.Errorf("call compilation is not implemented for %s", target)
 	}

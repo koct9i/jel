@@ -187,14 +187,34 @@ func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.Str, result expr
 func (c *compilation) cast(input expr.Expr, target expr.TypeExpr) (expr.Expr, error) {
 	want := target.Resolved()
 	if view, err := c.ascribe(input, want); err == nil {
-		if input.Type().Equal(want) && view == nil {
-			return input, nil
+		// An optional whose type is exactly the nested payload is explicitly
+		// wrapped, even when covariance also permits an identity assignment.
+		nested := want.Kind() == types.KindOpt && input.Type().Kind() == types.KindOpt && input.Type().Equal(want.Element())
+		if !nested {
+			if input.Type().Equal(want) && view == nil {
+				return input, nil
+			}
+			out := typed(&expr.Ascription{Expr: input, TypeExpr: target}, want)
+			out.SetOrigin(target.Origin())
+			out.SetOriginal(input.Original())
+			c.state(out).view = view
+			return out, nil
 		}
-		out := typed(&expr.Ascription{Expr: input, TypeExpr: target}, want)
-		out.SetOrigin(target.Origin())
-		out.SetOriginal(input.Original())
-		c.state(out).view = view
-		return out, nil
+	}
+	if want.Kind() == types.KindOpt {
+		// Constructor context can supply a closure's parameter types or an
+		// empty collection's schema without evaluating the payload.
+		if view, err := c.ascribe(input, want.Element()); err == nil {
+			payload, err := c.typeSyntax(want.Element(), target.Origin())
+			if err != nil {
+				return nil, err
+			}
+			wrapped := typed(&expr.Ascription{Expr: input, TypeExpr: payload}, want.Element())
+			wrapped.SetOrigin(input.Origin())
+			wrapped.SetOriginal(input.Original())
+			c.state(wrapped).view = view
+			input = wrapped
+		}
 	}
 	actual, err := c.check(input)
 	if err != nil {

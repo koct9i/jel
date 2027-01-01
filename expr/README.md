@@ -94,6 +94,11 @@ The singleton types use `null` and `none` in type syntax. Their descriptors
 are `type<null>` and `type<none>` in expressions; the bare names remain values.
 Use `.int(value)` or `.type(value)` to call current context fields. Type calls
 require a compile-time type value and do not accept blank arguments.
+`opt<T>()` is the zero-argument exception: it constructs absence. Bare `opt`
+is an inferred constructor; `opt(value)` chooses the checked payload type.
+An Opt value uses the same Call node: `x()` unwraps or errors on absence, while
+`x(default)` supplies a lazy fallback. Compilation lowers the fallback to an
+explicit guard whose unused branch stays unevaluated, including after JSON loading.
 
 `NewTree` validates generated syntax. `Normalize` creates a canonical tree;
 `Equal` compares canonical syntax while ignoring annotations. `Children` and
@@ -137,7 +142,7 @@ resolution, evaluation, custom providers and rewrite rules.
 `Call{Callee: ..., Args: ...}` represents the generic `()` operator, declared
 as `lang.OpCall`. A Str callee selects a named intrinsic, a Type callee
 performs a checked cast (or reflection for `type`), and a function, operator or
-Map callee uses its application contract. For example, `"Add"(1, 2)` has JSON
+Map or Opt callee uses its application contract. For example, `"Add"(1, 2)` has JSON
 `{"()":[{"str":"Add"},1,2]}`. All forms use the same node and operand order.
 
 An intrinsic name must be a nonempty compile-time Str. A leading type

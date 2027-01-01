@@ -64,6 +64,13 @@ distinct from absence.
 `opt<T>` holds an absent value or a present T. `types.OptOf` builds its descriptor;
 `store.Opt[V]` carries host values. `types.NoneValue{}` is the absence literal.
 A present null and an absent value remain distinct. `set<K>` is `map<K, null>`.
+`types.OptView` exposes the presence flag and payload through `OptValue()`.
+
+In source, `opt(value)` infers the payload schema and `opt<T>(value)` supplies it.
+`opt<T>()` is shorthand for `opt<T>(none)`. An Opt value supports strict
+unwrapping with `x()` and a lazy default with `x(default)`. Both calls return T;
+strict unwrapping errors on absence. Explicit construction may wrap a bare T,
+while assignability and ascription perform no wrapping.
 
 The zero value of `types.Resolver` knows the built-ins. Use `NewResolver` to
 register additional names. It checks and copies the declarations. A resolver

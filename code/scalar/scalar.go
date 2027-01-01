@@ -43,7 +43,7 @@ func EqualType(equal bool) func(types.Type, types.Type) bool {
 // A present null is distinct from absence.
 func EqualAbsence(equal bool) func(*lang.Run, any, any) (any, error) {
 	absent := func(v any) bool {
-		if opt, ok := v.(interface{ OptValue() (any, bool) }); ok {
+		if opt, ok := v.(types.OptView); ok {
 			_, present := opt.OptValue()
 			return !present
 		}

@@ -238,7 +238,7 @@ cost selection. An optional second operand supplies the result type:
 without becoming a kernel argument. Generated calls retain it explicitly,
 including for parameterized constructors. Type callees perform checked casts
 (or reflection for `type`); callees that are callable values invoke constructor results,
-lexical functions, operators and Maps. `intr` still exposes function values
+lexical functions, operators, Maps and Opts. `intr` still exposes function values
 through explicit name/signature lookups.
 
 A kernel function takes the current callable first, followed by the operation's
@@ -391,7 +391,10 @@ carry an element type through ascription, as in
 `map([] : list<float>, (*)(_, 2))`.
 
 A supplied Map is callable by key and returns an Opt, like
-`lookup($prices, $sku)`. Use `zipWith($a, $b, "exact", (+))` for
+`lookup($prices, $sku)`. An Opt is callable in turn: `$prices($sku)()` strictly
+unwraps the price and `$prices($sku)(0)` supplies a lazy default. The receiver
+runs once; only the selected payload or default is read. Explicit function
+views use ordinary eager arguments. Use `zipWith($a, $b, "exact", (+))` for
 a callback over aligned Map entries. Only exact alignment is supported.
 
 `intr` is the registry's immutable Map of concrete functions, keyed by
@@ -419,7 +422,7 @@ rules, partial slots and selected properties. Unknown properties appear
 as null. The CLI prints type descriptors as strings. The compiler's
 `Provider` field configures expression-based function preparation.
 
-Map literals, Decimal arithmetic and the broader algebra in
+Decimal arithmetic and the broader algebra in
 [JEL](../jel.md) remain future implementation work.
 
 Compilation copies syntax before binding or checking. Programs are immutable
@@ -469,8 +472,8 @@ exists, an independently determined result may still admit the cast; for
 example, `(1,2) ~> "Add" ~> number` selects Int addition and widens its result.
 An impossible cast or unresolved signature remains a compilation error.
 
-Default casts preserve representations: widening follows assignability, and
-compatible narrowing validates the runtime value. `any ~> int` can fail at
+Widening follows assignability, and compatible narrowing validates the runtime
+value. Optional construction additionally wraps a compatible bare payload. `any ~> int` can fail at
 runtime; `int ~> str` and `int ~> float` have no default cast. Existing
 callable specialization remains available. Registries can register explicit
 `Cast` signatures for additional conversions. This differs from `:`, which
@@ -487,12 +490,48 @@ Singleton descriptors use explicit type literals in expressions, for example
 `type<null>(value)` or `value ~> type<none>`. Bare `null` and `none` are values.
 Named descriptors are directly available as values: `$T := int; $T(value)`.
 `type<T>` explicitly embeds type syntax, including structural descriptors and
-names that conflict with grammar keywords. Type calls require exactly one
-value argument and reject blanks. They can infer unannotated function parameters and disambiguate
+names that conflict with grammar keywords. Type calls require one value argument
+and reject blanks; `opt<T>()` constructs absence without an argument. They can infer unannotated function parameters and disambiguate
 intrinsic results, for example `str("test.result"(1))`. Checking expands
 casts into the same ascriptions, callable views or `Cast` intrinsics used by
 pipeline casts. Runtime-dependent type values cannot select a static cast;
 compilation never invokes a kernel to discover a type-valued callee.
+
+Expected schemas recurse through List, Tuple, Record and Map literals, including
+callable children. They also reach function results, typed call arguments,
+mapped callbacks, block results and deferred lexical aliases:
+
+```jel
+{xs: []} : {xs:list<int>}
+list<func<int,int>>([func($x){$x}, (+)(_,1)])
+func<int,list<int>>(func($x){[]})
+$xs := [[]]; $xs : list<list<int>>
+```
+
+Closed Records and Tuples require the same fields and arity. A resolved binding
+keeps its first inferred schema. A unique finite intrinsic signature can supply
+nested argument context; ambiguity remains an error. An unused deferred value
+is still checked. No data kernel or stored read runs to infer these types.
+
+Lowering emits inferred parameter and declaration types. It retains constructor
+and result ascriptions where the checked schema cannot be reconstructed from
+the lowered children, including empty Maps. Repeated `Plan`/`Load` cycles
+preserve both the type and executable JSON. The
+[conversion table](../jel.md#135-operators-and-conversion) distinguishes inference,
+representation checks, callable views and the explicitly supported Opt wrapping
+from unsupported numeric, Str and element coercions.
+
+`opt(value)` infers its checked payload type. `opt<T>(value)` supplies that type
+and can infer closure parameters or empty collection schemas. `opt<T>()` and
+`opt<T>(none)` construct absence. The inferred builtin and typed constructor
+share the runtime conversion logic under `code/value`. These data kernels are
+ordinary intrinsics and run during evaluation.
+
+An Opt call with a default lowers to an explicit binding and guard using
+`jel.guard.optPresent.v1`; the present branch invokes the strict
+`jel.code.opt.call.v1` function and the absent branch evaluates the default.
+The guard and both branches survive JSON loading. No optional evaluation
+instructions or implicit fallback functions are stored outside the expression.
 
 Checking expands pipelines to calls with Str callees, ascriptions and
 lexical bindings. Literal Tuples become argument lists directly. General Tuple expressions are bound

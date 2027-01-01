@@ -127,12 +127,15 @@ A Map can use non-string keys and need not be representable as a JSON object.
 
 ### 2.3 Absence, null, emptiness and errors
 
-`opt<V>` is a tagged sum, with constructors conceptually named `Some(v)` and `None` (`none` in examples). An opt is not a sequence, and absence is not an implicit conversion to null or an empty collection.
+`opt<V>` holds a present V or absence. `opt(value)` infers the payload type;
+`opt<V>(value)` supplies it. `opt<V>()` and `opt<V>(none)` both construct absence.
+An Opt is not a sequence, and absence is not an implicit conversion to null or
+an empty collection.
 
 | Expression or condition | Meaning |
 | --- | --- |
 | `none` | No value of the expected type is present. |
-| `Some(null)` | A value is present, and that value is null. |
+| `opt(null)` | A value is present, and that value is null. |
 | `[]` | An empty List. |
 | `map {}` | An empty Map, with types inferred from context or explicitly provided. |
 | `0` | A numeric value. |
@@ -145,7 +148,27 @@ For `map<K, opt<V>>`, looking up a missing key yields `None`; looking up an exis
 is not absent. Bare null is not implicitly wrapped into an Opt. The `none`
 literal has type `none` and is assignable to any `opt<T>`.
 
-Opts are not implicitly unwrapped or lifted through arbitrary operators in the initial design. A program must handle absence explicitly, using matching, `unwrap`, `orElse`, or another operation with a declared missing-value policy.
+An Opt value is callable. `x()` returns its payload and errors on absence.
+`x(default)` returns the payload when present; on absence it evaluates and
+returns the default. The callee runs once, and an unused default is not evaluated.
+The default must be assignable to the payload type. Null, zero and false are
+present payloads and do not select the default.
+
+```jel
+opt(0)()                  // 0
+opt<int>()(7)             // 7
+opt(3)(1 / 0)             // 3; default is not evaluated
+opt<null>(null) != none   // true
+opt<int>()()              // evaluation error: absent value
+```
+
+`opt(value)` is equivalent to `opt<T>(value)` for the checked type T of value.
+Existing compatible Opts are preserved by a typed construction. A value whose
+type is exactly the requested nested payload is wrapped: `opt(opt(3))` has type
+`opt<opt<int>>`, while `opt<int>(opt(3))` has type `opt<int>`. `opt(none)` is absent.
+Calling `opt<func<int,int>>(func($x){$x})` supplies the payload's parameter types.
+Ascription `value : opt<T>` checks compatibility without wrapping a bare T.
+Opts remain explicit under other operators.
 
 ### 2.4 Collection semantics
 
@@ -604,7 +627,7 @@ zipWith($a, $b, "inner", func($x, $y) { $x + $y })
 // map {"b": 22, "c": 33}
 
 zipWith($a, $b, "outer", func($x, $y) {
-    orElse($x, 0) + orElse($y, 0)
+    $x(0) + $y(0)
 })
 // map {"a": 10, "b": 22, "c": 33, "d": 4}
 ```
@@ -827,6 +850,10 @@ $population("Amsterdam")      // opt<int> for a map<str, int>
 $temperature($t)              // opt<float> for a map<timestamp, float>
 $f(3)                         // value of a regular function
 ```
+
+An `opt<V>` value also participates in application: `x()` strictly unwraps V,
+and `x(default)` supplies a lazy fallback of type V. An explicit view as
+`func<(),V>` or `func<V,V>` uses ordinary function argument evaluation.
 
 A Map can participate in higher-order operations that accept its callable signature. It cannot automatically substitute for a callable returning an unwrapped `V` unless totality over the relevant domain has been checked or a fallback is provided.
 
@@ -1251,6 +1278,45 @@ Where multiple numeric types participate, the implementation must define promoti
 
 Runtime type checks may narrow a value only when the necessary guarantee is already established or has been validated. They do not silently perform value conversion.
 
+The implemented conversion rules are shared by `T(value)` and `value ~> T`.
+The meta-type call `type(value)` is the reflection exception.
+
+| Operation | Behavior |
+| --- | --- |
+| Equal or assignable types | Preserve the value; for example, `number(3)` keeps its Int representation. |
+| Compatible narrowing | Validate the value at runtime, for example, `int($value)` when `$value : any`. |
+| Structural literals | Recursively supply expected List elements, Tuple items, Record fields and Map keys/values. Field names and Tuple arity must match. |
+| Callable specialization | An expected `func<A,R>` can bind an operator, partial, Map or Opt to that signature. |
+| `opt<T>(value)` | Preserve a compatible Opt, wrap a compatible payload, or construct absence from `none`. Nested Opts preserve each presence layer. |
+| `opt(value)`, `opt<T>()` | Infer the payload schema, or construct typed absence. |
+| Numeric or Str coercion | No default conversion: `int(1.5)`, `float(1)`, `str(1)` and `int("1")` are errors. |
+| Element conversions | No implicit recursive wrapping or coercion: `list<opt<int>>([1])` is an error. |
+
+Ascription (`value : T`) supplies the same expected types but only accepts
+assignable values or callable specialization. It never inserts Opt wrapping or
+runtime narrowing. Native structural values are validated recursively. Stored
+collections are validated by their declared schemas without reading entries;
+a cast cannot claim a narrower stored schema by inspecting its contents.
+Nominal descriptors retain their declaration identity. Reinterpreting a known
+base or a different nominal type requires an explicitly registered conversion;
+narrowing `any` to a nominal descriptor validates its declared representation.
+
+Expected types reach nested functions and their results, call arguments,
+blocks and lexical aliases. For example:
+
+```jel
+type<{xs:list<int>}>({xs: []})
+list<func<int,int>>([func($x) { $x }, (+)(_, 1)])
+func<int,list<int>>(func($x) { [] })
+$xs := [[]]; $xs : list<list<int>>
+```
+
+A binding can wait for its first use to supply missing types. Once inferred,
+its schema stays fixed; later uses cannot specialize it incompatibly. A named
+intrinsic with one matching signature can supply aggregate argument types.
+Ambiguous signatures require explicit type information. These checks do not
+evaluate user functions, stored values or data intrinsics.
+
 ## 14. Type reflection
 
 ### 14.1 Type values and type constructors
@@ -1295,9 +1361,10 @@ $t.value                // int
 
 `type` describes runtime descriptors rather than a foundational universe of all mathematical types. This does not imply unrestricted dependent types or a type-theoretic universe containing itself.
 
-A type value known during compilation is callable with exactly one value
-argument. Calling the meta-type, `type(x)`, performs reflection. Other
+A type value known during compilation normally takes one value argument. Calling the meta-type, `type(x)`, performs reflection. Other
 descriptors use the checked cast and expected-type inference of `x ~> T`.
+`opt<T>` additionally wraps compatible payloads and accepts no arguments to
+construct absence.
 Casts can supply missing function parameter types or an intrinsic's result
 type. They validate runtime narrowing; impossible casts are compilation errors.
 Default casts do not coerce `int` to `float` or `str`. Additional conversions

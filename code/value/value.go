@@ -1,4 +1,4 @@
-// Package value implements casts, schema reflection and Tuple access.
+// Package value implements checked conversions, Opt calls, reflection and Tuple access.
 package value
 
 import (
@@ -9,8 +9,8 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// Cast checks a representation-preserving type change. Assignability in either
-// direction permits widening and narrowing; disjoint domains are rejected.
+// castPossible checks compatible representation-preserving changes.
+// Optional wrapping is selected separately by conversionFor.
 func castPossible(source, target types.Type) bool {
 	if source.AssignableTo(target) || target.AssignableTo(source) {
 		return true
@@ -52,18 +52,20 @@ func bindCast(signature *types.FuncType) (lang.Intrinsic, bool, error) {
 	if len(params) != 1 {
 		return lang.Intrinsic{}, false, fmt.Errorf("Cast requires one argument")
 	}
-	if !castPossible(params[0], target) {
-		return lang.Intrinsic{}, false, fmt.Errorf("cannot cast %s to %s", params[0], target)
+	convert, err := conversionFor(params[0], target)
+	if err != nil {
+		return lang.Intrinsic{}, false, err
 	}
 	return lang.Intrinsic{Name: "Cast", Func: lang.FuncValue{Signature: signature, Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 		value, err := lang.Read(run.Context, args[0])
 		if err != nil {
 			return nil, err
 		}
-		if err := target.Validate(value); err != nil {
+		result, err := convert(value)
+		if err != nil {
 			return nil, fmt.Errorf("cast to %s: %w", target, err)
 		}
-		return value, nil
+		return result, nil
 	}}}, true, nil
 }
 
@@ -116,6 +118,19 @@ var DescriptionType = types.RecordOf(map[string]types.Type{
 // BindIntrinsic resolves the complete signature of a value intrinsic.
 func BindIntrinsic(name string, signature *types.FuncType) (lang.Intrinsic, bool, error) {
 	switch name {
+	case "Opt":
+		params := signature.Parameters()
+		if len(params) != 1 || !signature.Result().Equal(types.OptOf(params[0])) {
+			return lang.Intrinsic{}, false, fmt.Errorf("Opt requires one argument and its optional result")
+		}
+		apply, err := Opt(params[0])
+		return lang.Intrinsic{Name: name, Func: lang.FuncValue{Signature: signature, Apply: apply}}, true, err
+	case "jel.guard.optPresent.v1":
+		params := signature.Parameters()
+		if len(params) != 1 || params[0].Kind() != types.KindOpt || !signature.Result().Equal(types.BoolType) {
+			return lang.Intrinsic{}, false, fmt.Errorf("optional presence predicate requires one Opt and a Bool result")
+		}
+		return lang.Intrinsic{Name: name, Func: lang.FuncValue{Signature: signature, Apply: optPresent}}, true, nil
 	case "Cast":
 		return bindCast(signature)
 	case "TypeOf":

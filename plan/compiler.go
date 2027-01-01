@@ -56,6 +56,7 @@ type annotation struct {
 	number         float64
 	expanded       expr.Expr
 	intrinsic      *lang.Intrinsic
+	expected       types.Type
 }
 
 type compilation struct {

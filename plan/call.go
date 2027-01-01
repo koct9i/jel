@@ -17,22 +17,50 @@ func (c *compilation) funcNeedsInputs(n *expr.Func) bool {
 	return false
 }
 
-// An unannotated closure can receive its input types from a call, a
-// selected signature or a higher-order callback constraint. Partial
-// application passes those hints through its blanks.
-func (c *compilation) needsInputs(e expr.Expr) bool {
+// Defer inference when a value can use context from its eventual use. Known
+// type constructors supply their own context; checked values have one fixed
+// schema even when their source contains unannotated parameters or empty lists.
+func (c *compilation) needsContext(e expr.Expr) bool {
+	if e.Type() != nil && e.Type().Valid() {
+		return false
+	}
 	if _, _, ok := c.intrinsicSelector(e); ok && c.state(e).expanded == nil {
 		return true
 	}
 	switch n := e.(type) {
 	case *expr.Func:
-		return c.funcNeedsInputs(n)
+		return c.funcNeedsInputs(n) || c.needsContext(n.Body)
 	case *expr.Ref:
-		return c.state(n).sym.pending != nil
+		sym := c.state(n).sym
+		return sym.pending != nil || sym.typ == types.UnresolvedType
+	case *expr.ListExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.MapExpr:
+		children := expr.Children(e)
+		if len(children) == 0 {
+			switch e.(type) {
+			case *expr.ListExpr, *expr.MapExpr:
+				return true
+			}
+			return false
+		}
+		for _, child := range children {
+			if c.needsContext(child) {
+				return true
+			}
+		}
+	case *expr.Block:
+		return c.needsContext(n.Result)
 	case *expr.Call:
+		if value, known := c.constantValue(n.Callee); known {
+			if _, typed := value.(types.Type); typed {
+				return false
+			}
+		}
+		if c.needsContext(n.Callee) {
+			return true
+		}
 		for _, arg := range n.Args {
-			if _, ok := arg.(*expr.Blank); ok {
-				return c.needsInputs(n.Callee)
+			if c.needsContext(arg) {
+				return true
 			}
 		}
 	}
@@ -47,20 +75,36 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 		}
 		return c.selectIntrinsic(call, inputs, want, true)
 	}
-	if !c.needsInputs(e) {
+	if fn, ok := e.(*expr.Func); ok {
+		return c.checkFunc(fn, inputs, result...)
+	}
+	if !c.needsContext(e) {
 		return c.check(e)
 	}
 	var t types.Type
 	var err error
 	switch n := e.(type) {
-	case *expr.Func:
-		t, err = c.checkFunc(n, inputs)
 	case *expr.Ref:
-		t, err = c.withInputs(c.state(n).sym.pending, inputs, result...)
-		c.state(n).sym.typ = t
-		c.state(n).sym.pending = nil
+		sym := c.state(n).sym
+		if sym.pending == nil {
+			return c.check(e)
+		}
+		t, err = c.withInputs(sym.pending, inputs, result...)
+		if err == nil {
+			sym.typ, sym.pending = t, nil
+		}
 	case *expr.Call:
+		if len(result) > 0 {
+			c.state(n).expected = result[0]
+		}
 		t, err = c.bindCall(n, inputs)
+	case *expr.Block:
+		if len(result) > 0 {
+			c.state(n).expected = types.Signature(inputs, result[0])
+		}
+		t, err = c.checkBlock(n, inputs)
+	default:
+		return c.check(e)
 	}
 	if err != nil {
 		return types.InvalidType, err
@@ -70,13 +114,49 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 }
 
 func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementation, error) {
-	if n, ok := e.(*expr.ListExpr); ok && len(n.Items) == 0 && want.Kind() == types.KindList {
-		n.SetType(want)
-		return nil, want.Check()
+	previous := c.state(e).expected
+	view, err := c.ascribeExpected(e, want)
+	if err != nil {
+		c.state(e).expected = previous
 	}
-	if n, ok := e.(*expr.MapExpr); ok && want.Kind() == types.KindMap {
-		_, err := c.checkMap(n, want)
+	return view, err
+}
+
+func (c *compilation) ascribeExpected(e expr.Expr, want types.Type) (*lang.Implementation, error) {
+	if ref, ok := e.(*expr.Ref); ok {
+		sym := c.state(ref).sym
+		if sym.pending != nil {
+			value := sym.pending
+			view, err := c.ascribe(value, want)
+			if err != nil {
+				return nil, err
+			}
+			sym.typ, sym.pending = value.Type(), nil
+			ref.SetType(sym.typ)
+			return view, nil
+		}
+	}
+	if construction(e) {
+		if _, matched, err := childTypes(e, want); matched {
+			if err != nil {
+				return nil, fmt.Errorf("%s: literal is not assignable to %s: %w", e.Origin(), want, err)
+			}
+			c.state(e).expected = want
+			_, err := c.check(e)
+			return nil, err
+		}
+	}
+	switch e.(type) {
+	case *expr.Block:
+		c.state(e).expected = want
+		_, err := c.check(e)
 		return nil, err
+	case *expr.Func:
+		if want.Kind() == types.KindFunc {
+			c.state(e).expected = want
+		}
+	case *expr.Call, *expr.Projection:
+		c.state(e).expected = want
 	}
 	var inputs []types.Type
 	sig, isFunc := want.(*types.FuncType)
@@ -110,7 +190,7 @@ func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementatio
 	}
 	if isFunc {
 		switch actual.Kind() {
-		case types.KindOperator, types.KindPartial, types.KindMap:
+		case types.KindOperator, types.KindPartial, types.KindMap, types.KindOpt:
 			return c.checker.ResolveAs(sig.Result(), actual, inputs...)
 		}
 	}
@@ -126,7 +206,7 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 	}
 	target := types.Type(types.UnresolvedType)
 	var err error
-	if !c.needsInputs(n.Callee) {
+	if !c.needsContext(n.Callee) {
 		target, err = c.check(n.Callee)
 		if err != nil {
 			return types.InvalidType, err
@@ -146,9 +226,19 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 	if target.Equal(types.TypeType) {
 		return types.InvalidType, fmt.Errorf("type call requires a compile-time type value")
 	}
-	var params []types.Type
-	if fn, ok := target.(*types.FuncType); ok {
-		params = fn.Parameters()
+	if opt, ok := target.(*types.OptType); ok && len(n.Args) == 1 {
+		if _, blank := n.Args[0].(*expr.Blank); !blank {
+			return c.bindOptDefault(n, opt)
+		}
+	}
+	params := callParameters(target)
+	if target == types.UnresolvedType {
+		params = c.parameterHints(n.Callee)
+	}
+	if target == lang.OpOpt && len(n.Args) == 1 && c.needsContext(n.Args[0]) {
+		if want := c.state(n).expected; want != nil && want.Kind() == types.KindOpt {
+			params = []types.Type{want.Element()}
+		}
 	}
 	args := make([]types.Type, len(n.Args))
 	partial := false
@@ -159,7 +249,7 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 			partial = true
 			continue
 		}
-		if i < len(params) {
+		if i < len(params) && params[i].Valid() {
 			c.state(n).views[i], err = c.ascribe(e, params[i])
 			args[i] = params[i]
 		} else {
@@ -174,7 +264,13 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 					hint = []types.Type{args[0].Value(), args[1].Value()}
 				}
 			}
-			args[i], err = c.withInputs(e, hint)
+			var result []types.Type
+			if target == lang.OpMapEach && i == 1 {
+				if want := c.state(n).expected; want != nil && want.Kind() == types.KindList {
+					result = []types.Type{want.Element()}
+				}
+			}
+			args[i], err = c.withInputs(e, hint, result...)
 		}
 		if err != nil {
 			return types.InvalidType, err
@@ -187,9 +283,16 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 				hint[i], inputs = inputs[0], inputs[1:]
 			}
 		}
-		target, err = c.withInputs(n.Callee, hint)
+		var result []types.Type
+		if want := c.state(n).expected; want != nil {
+			result = []types.Type{want}
+		}
+		target, err = c.withInputs(n.Callee, hint, result...)
 		if err != nil {
 			return types.InvalidType, err
+		}
+		if opt, ok := target.(*types.OptType); ok && len(n.Args) == 1 && !partial {
+			return c.bindOptDefault(n, opt)
 		}
 	}
 	if partial {
@@ -211,6 +314,11 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 }
 
 func (c *compilation) bindTypeCall(n *expr.Call, target types.Type) (types.Type, error) {
+	if target.Kind() == types.KindOpt && len(n.Args) == 0 {
+		none := &expr.None{}
+		none.SetOrigin(n.Origin())
+		n.Args = []expr.Expr{none}
+	}
 	if len(n.Args) != 1 {
 		return types.InvalidType, fmt.Errorf("type call requires exactly one argument, got %d", len(n.Args))
 	}
@@ -244,5 +352,35 @@ func (c *compilation) bindTypeCall(n *expr.Call, target types.Type) (types.Type,
 	expanded.SetOriginal(n.Original())
 	c.state(n).expanded = expanded
 	n.SetType(expanded.Type())
+	return n.Type(), nil
+}
+
+// bindOptDefault keeps the callee and fallback in the public expression core.
+// The callee runs once; the fallback runs only on the absent branch.
+func (c *compilation) bindOptDefault(n *expr.Call, opt *types.OptType) (types.Type, error) {
+	payload, err := c.typeSyntax(opt.Element(), n.Origin())
+	if err != nil {
+		return types.InvalidType, err
+	}
+	fallback := typed(&expr.Ascription{Expr: n.Args[0], TypeExpr: payload}, opt.Element())
+	fallback.SetOrigin(n.Args[0].Origin())
+	fallback.SetOriginal(n.Args[0].Original())
+	block, err := c.bindOnce(n.Callee, n.Origin(), func(ref *expr.Ref) (expr.Expr, error) {
+		unwrap := &expr.Call{Callee: ref}
+		unwrap.SetOrigin(n.Origin())
+		guard := &expr.Guard{Predicate: "jel.guard.optPresent.v1", Checks: []*expr.Ref{ref}, Then: unwrap, Else: fallback}
+		guard.SetOrigin(n.Origin())
+		guard.SetOriginal(n.Original())
+		return guard, nil
+	})
+	if err != nil {
+		return types.InvalidType, err
+	}
+	if _, err = c.check(block); err != nil {
+		return types.InvalidType, err
+	}
+	block.SetOriginal(n.Original())
+	c.state(n).expanded = block
+	n.SetType(block.Type())
 	return n.Type(), nil
 }

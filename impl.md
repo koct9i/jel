@@ -115,9 +115,39 @@ the intrinsic is selected. `plan/pipeline.go` expands these forms before
 optimization. Literal Tuples become argument lists; general Tuple producers
 are bound once and read with typed `TupleAt` applications. Checked narrowing
 uses a `Cast` intrinsic, while widening and callable specialization reuse
-ascription and callable views. No operand is evaluated to infer its type.
+ascription and callable views. Optional construction also uses `Cast` to wrap
+bare payloads; the inferred `opt` builtin uses the same conversion builder.
+No operand is evaluated to infer its type.
 
-Known type values are callable with one value argument. `int(value)` and
+`plan/expected.go` shares recursive construction checking across Lists, Tuples,
+Records and Maps. Expected schemas flow through function parameters and results,
+ordinary call arguments, mapped callback results, blocks and pending lexical
+bindings. Per-child callable views use the same lowering path in each container.
+Tuple arity and closed Record fields are checked before their children. An
+unconstrained empty List synthesizes `list<any>`; an empty Map needs context.
+Bindings awaiting context are resolved at their first use, then retain that
+schema. Unused bindings are still checked. Finite intrinsic signatures may
+supply aggregate context only after unambiguous selection.
+
+Lowering preserves these contracts in public expression syntax. Inferred
+parameter and declaration types are explicit. A construction or function result
+gets an ascription when its checked type differs from the type reconstructible
+from its lowered children. Empty Maps also retain their schema this way.
+Checking and lowering share construction synthesis rules, so repeated JSON
+loading neither loses inferred schemas nor accumulates redundant ascriptions.
+Deferred Opt receivers still lower defaults through the lazy guard path.
+
+Conversion selection belongs to `code/value`, with the supported behavior and
+intentional rejections listed in the [language conversion rules](jel.md#135-operators-and-conversion).
+Compatible casts validate representations, while Opt construction can add one
+presence layer. Containers do not recursively convert elements. Native
+structures validate their contents; stored collections validate their schemas
+without data reads. Nominal descriptors retain their identities; no default
+conversion reinterprets a known base or different nominal type. Registered
+`Cast` entries can define additional explicit conversions.
+
+Known type values are callable with one value argument. `opt<T>()` supplies the
+absence literal as its implicit argument. `int(value)` and
 `$T := type<int>; $T(value)` use the same checked cast and expected-type
 inference as `value ~> int`. `plan/call.go` expands these calls through the
 pipeline cast helper; there is no separate runtime type-call operation.
@@ -141,7 +171,7 @@ explicit literal form; `x ~> type` retains checked-cast semantics.
 
 `expr.Call` represents the generic operator `()` (`lang.OpCall`). Its callee
 can be a compile-time Str naming an intrinsic, a known Type value, or a
-callable value such as a function, operator or Map. Str callees must be
+callable value such as a function, operator, Map or Opt. Str callees must be
 nonempty. Their optional leading type-expression argument selects the result;
 the remaining arguments are eager kernel inputs. Other callees receive type
 arguments normally. All callees and operands remain ordinary expression children.
@@ -329,7 +359,7 @@ literal has type `none`. Sets use null payloads: `set<K>` is `map<K, null>`.
 
 ## 6. Callable matching and binding
 
-A callable can be an operator, function, Map or partial. Static matching uses
+A callable can be an operator, function, Map, Opt or partial. Static matching uses
 `lang` patterns and runtime `types` descriptors. Invocation uses the same
 `lang.CallFunc` contract for all of them.
 
@@ -379,6 +409,14 @@ creates a callable view from an unbound kernel and actual value. A function
 value contains its signature and implementation, with no compiler or native
 binding backlink. Public reflection describes declarations and types without
 traversing captures.
+
+An Opt accepts zero or one argument. Strict calling returns its payload or
+errors on absence. A source default is checked against the payload type and
+lowers to a binding and `guard` using `jel.guard.optPresent.v1`; the present
+branch strictly calls the Opt and the absent branch evaluates the default.
+This preserves single evaluation, lexical context and skipped reads using the
+existing expression vocabulary. Optional construction and invocation kernels
+live in `code/value`, and registry binding stays in `code`.
 
 ### 6.4 Planning, loading and preparation
 

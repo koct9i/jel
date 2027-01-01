@@ -14,7 +14,7 @@ Intrinsic bodies live in subpackages:
 | `code/scalar` | Checked arithmetic, comparisons, unary operations and short circuits |
 | `code/collection` | Traversal, projection, alignment, map/reduce and fused kernels |
 | `code/call` | Application, partial routing and composition constructors |
-| `code/value` | Checked casts, reflection, Tuple access and native capture predicates |
+| `code/value` | Checked casts, Opt construction and calls, reflection, Tuple access and guard predicates |
 
 These subpackages depend on language contracts, types and storage. They import
 neither the registry nor the executor. Their builders receive checked schemas,
@@ -193,8 +193,25 @@ selected functions to `lang.Provider`. Evaluation invokes the prepared functions
 Custom rules and rewrites register every emitted intrinsic or family explicitly.
 Generated calls retain result selectors, child function expressions and immutable
 parameters. Loading binds the same names and signatures without cost selection
-or a serialized Go function. `Cast`, `TypeOf`, `TupleAt` and guard predicates are
-ordinary parameterized kernels. Casts validate compatible narrowing at runtime;
+or a serialized Go function. `Cast`, `Opt`, `TypeOf`, `TupleAt` and guard predicates
+are ordinary parameterized kernels. Casts validate compatible narrowing and wrap
+optional payloads at runtime;
 Tuple access checks the index and selected element type. The
 `jel.guard.nativeInt.v1` predicate inspects raw bindings without fetching stored
 scalars. Its representation-specific logic lives in `code/value`.
+
+`code/value` selects a conversion without evaluating data. Equal or assignable
+representations are preserved; compatible narrowing validates the result, and
+Opt construction can wrap a compatible payload. Native structural values are
+validated recursively, while stored collection checks use their schemas without
+enumeration. These checks do not convert individual container elements. Numeric
+and Str coercions require an explicit `Cast` registration. The compiler supplies
+expected types and callable views before selecting a runtime conversion; it
+does not execute it. See the [conversion rules](../jel.md#135-operators-and-conversion).
+
+`Opt` implements the inferred `opt(value)` constructor using the same conversion
+rules as `opt<T>(value)`. `jel.code.opt.call.v1` constructs a function whose first
+parameter is the Opt receiver; no default strictly unwraps, while one supplied
+value is the fallback. Source defaults are lazy: the compiler emits a binding
+and `jel.guard.optPresent.v1` around strict unwrapping and the fallback expression.
+The kernel registry accepts ordinary evaluated arguments from native callers.

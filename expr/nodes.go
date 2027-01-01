@@ -32,7 +32,7 @@ type ListExpr struct {
 	Items []Expr
 }
 
-// TupleExpr is a nonempty ordered product, distinct from a List.
+// TupleExpr is an ordered product, distinct from a List. It may be empty.
 type TupleExpr struct {
 	Info
 	Items []Expr

@@ -5,6 +5,7 @@ import (
 
 	callimpl "github.com/koct9i/jel/code/call"
 	"github.com/koct9i/jel/code/collection"
+	valueimpl "github.com/koct9i/jel/code/value"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
@@ -79,6 +80,14 @@ func (c *Checker) checkSlots(target types.Type, slots []types.Type) error {
 		return checkParams(t.Parameters(), slots, true)
 	case *types.MapType:
 		return checkParams([]types.Type{t.Key()}, slots, true)
+	case *types.OptType:
+		if len(slots) > 1 {
+			return fmt.Errorf("Opt accepts at most one default argument")
+		}
+		if len(slots) == 1 {
+			return checkParams([]types.Type{t.Element()}, slots, true)
+		}
+		return nil
 	case *types.OperatorType:
 		if t.Builtin() && t.Arity() == 1 && len(slots) == 1 {
 			return nil
@@ -212,4 +221,16 @@ func bindLookup(m types.Type, args []types.Type) (*Binding, error) {
 		return nil, err
 	}
 	return &Binding{Form: "map.lookup", Name: "jel.code.map.lookup.v1", Factory: true, Result: types.OptOf(m.Value()), Apply: collection.Lookup(m)}, nil
+}
+
+func bindOpt(opt *types.OptType, args []types.Type) (*Binding, error) {
+	if len(args) > 1 {
+		return nil, fmt.Errorf("Opt accepts at most one default argument")
+	}
+	if len(args) == 1 {
+		if err := checkParams([]types.Type{opt.Element()}, args, false); err != nil {
+			return nil, err
+		}
+	}
+	return &Binding{Form: "opt.call", Name: "jel.code.opt.call.v1", Factory: true, Result: opt.Element(), Apply: valueimpl.CallOpt}, nil
 }

@@ -279,7 +279,7 @@ func (c *compilation) checkNamedCall(n *expr.Call, name string, selector expr.Ty
 		if _, blank := arg.(*expr.Blank); blank {
 			return types.InvalidType, fmt.Errorf("intrinsic call requires value arguments")
 		}
-		if c.needsInputs(arg) {
+		if c.needsContext(arg) {
 			inputs[i] = types.BlankType // inference hint, never a runtime blank
 			continue
 		}
@@ -299,9 +299,6 @@ func (c *compilation) checkNamedCall(n *expr.Call, name string, selector expr.Ty
 	for i, arg := range args {
 		if inputs[i] != types.BlankType {
 			continue
-		}
-		if params[i].Kind() != types.KindFunc {
-			return types.InvalidType, fmt.Errorf("%s: cannot infer intrinsic argument %d", n.Origin(), i+1)
 		}
 		a.views[i], err = c.ascribe(arg, params[i])
 		if err != nil {

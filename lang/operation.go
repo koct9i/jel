@@ -36,6 +36,7 @@ var (
 	OpReduce    = types.NewOperator(types.OperatorDefinition{Name: "Reduce", Source: "reduce", Arity: 2, Callable: true, Builtin: true})
 	OpLookup    = types.NewOperator(types.OperatorDefinition{Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true})
 	OpRequire   = types.NewOperator(types.OperatorDefinition{Name: "Require", Source: "require", Arity: 2, Callable: true, Builtin: true})
+	OpOpt       = types.NewOperator(types.OperatorDefinition{Name: "Opt", Source: "opt", Arity: 1, Callable: true, Builtin: true})
 	OpZipWith   = types.NewOperator(types.OperatorDefinition{Name: "ZipWith", Source: "zipWith", Arity: 4, Callable: true, Builtin: true})
 	OpDescribe  = types.NewOperator(types.OperatorDefinition{Name: "Describe", Source: "describe", Arity: 1, Callable: true, Builtin: true})
 	OpSignature = types.NewOperator(types.OperatorDefinition{Name: "Signature", Source: "signature", Arity: 1, Callable: true, Builtin: true})
@@ -66,6 +67,7 @@ var definitions = []Op{
 	OpReduce,
 	OpLookup,
 	OpRequire,
+	OpOpt,
 	OpZipWith,
 	OpDescribe,
 	OpSignature,

@@ -40,8 +40,11 @@ func (t *MapType) validate(v any, path string) error {
 	return validateCollection(t, c, path)
 }
 
+// OptView exposes presence independently of the payload's Go representation.
+type OptView interface{ OptValue() (any, bool) }
+
 func (t *OptType) validate(v any, path string) error {
-	o, ok := v.(interface{ OptValue() (any, bool) })
+	o, ok := v.(OptView)
 	if !ok {
 		return mismatch(path, t, v)
 	}

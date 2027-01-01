@@ -57,53 +57,23 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		return types.TypeType, nil
 	case *expr.Ref:
 		sym := c.state(n).sym
+		if sym != nil && sym.pending != nil {
+			typ, err := c.check(sym.pending)
+			if err != nil {
+				return types.InvalidType, err
+			}
+			sym.typ, sym.pending = typ, nil
+		}
 		if sym == nil || !sym.typ.Valid() {
 			return types.InvalidType, fmt.Errorf("%s: missing type for $%s", n.Origin(), n.Name)
 		}
 		return sym.typ, nil
-	case *expr.ListExpr:
-		if len(n.Items) == 0 && n.Type() != nil && n.Type().Kind() == types.KindList {
-			return n.Type(), nil
-		}
-		element := types.AnyType
-		for i, item := range n.Items {
-			t, err := c.check(item)
-			if err != nil {
-				return types.InvalidType, err
-			}
-			if i == 0 {
-				element = t
-			} else if !element.Equal(t) {
-				element = types.AnyType
-			}
-		}
-		return types.ListOf(element), nil
-	case *expr.TupleExpr:
-		items := make([]types.Type, len(n.Items))
-		for i, item := range n.Items {
-			t, err := c.check(item)
-			if err != nil {
-				return types.InvalidType, err
-			}
-			items[i] = t
-		}
-		return types.TupleOf(items...), nil
-	case *expr.RecordExpr:
-		fields := make(map[string]types.Type, len(n.Fields))
-		for _, name := range sortedKeys(n.Fields) {
-			t, err := c.check(n.Fields[name])
-			if err != nil {
-				return types.InvalidType, err
-			}
-			fields[name] = t
-		}
-		return types.RecordOf(fields), nil
-	case *expr.MapExpr:
-		return c.checkMap(n, nil)
+	case *expr.ListExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.MapExpr:
+		return c.checkConstruction(e)
 	case *expr.Func:
 		return c.checkFunc(n, nil)
 	case *expr.Block:
-		return c.checkBlock(n)
+		return c.checkBlock(n, nil)
 	case *expr.Call:
 		t, err := c.bindCall(n, nil)
 		if err != nil {
@@ -125,8 +95,8 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			return types.InvalidType, err
 		}
 		if args.Left.Kind() != types.KindNone && args.Right.Kind() != types.KindNone {
-			args.Left = inferEmptyList(n.Left, args.Right)
-			args.Right = inferEmptyList(n.Right, args.Left)
+			args.Left = c.inferEmptyList(n.Left, args.Right)
+			args.Right = c.inferEmptyList(n.Right, args.Left)
 		}
 		implementation, err := c.checker.Resolve(n.Op, args.Left, args.Right)
 		if err != nil {
@@ -147,6 +117,7 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 				element = types.BoolType
 			}
 			list.SetType(types.ListOf(element))
+			c.state(list).expected = list.Type()
 		}
 		t, err := c.check(n.Operand)
 		if err != nil {
@@ -174,13 +145,14 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 
 // Empty syntax takes an element schema from its operation context. This is a
 // literal inference rule, not assignment between unrelated collection types.
-func inferEmptyList(e expr.Expr, other types.Type) types.Type {
+func (c *compilation) inferEmptyList(e expr.Expr, other types.Type) types.Type {
 	if list, ok := e.(*expr.ListExpr); ok && len(list.Items) == 0 && list.Type().Element().Equal(types.AnyType) {
 		element := other
 		if other.Kind() == types.KindList {
 			element = other.Element()
 		}
 		list.SetType(types.ListOf(element))
+		c.state(list).expected = list.Type()
 	}
 	return e.Type()
 }
@@ -213,16 +185,32 @@ func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body
 		return types.InvalidType, fmt.Errorf("%s: %s requires a list or map, got %s", e.Origin(), name, src)
 	}
 	c.state(e).item.typ = t
-	result, err := c.check(body)
+	var result types.Type
+	if want := c.state(e).expected; op == lang.OpProject && want != nil && (want.Kind() == types.KindList || want.Kind() == types.KindMap) {
+		result = want.Element()
+		if want.Kind() == types.KindMap {
+			result = want.Value()
+		}
+		c.state(e).view, err = c.ascribe(body, result)
+	} else {
+		result, err = c.check(body)
+	}
 	if err != nil {
 		return types.InvalidType, err
 	}
 	return c.bind(e, body.Origin(), op, src, result)
 }
 
-func (c *compilation) checkFunc(n *expr.Func, inputs []types.Type) (types.Type, error) {
+func (c *compilation) checkFunc(n *expr.Func, inputs []types.Type, resultHint ...types.Type) (types.Type, error) {
+	a := c.state(n)
+	var want types.Type
+	if expected, ok := a.expected.(*types.FuncType); ok {
+		inputs, want = expected.Parameters(), expected.Result()
+	} else if len(resultHint) > 0 {
+		want = resultHint[0]
+	}
 	params := make([]types.Type, len(n.Params))
-	for i, sym := range c.state(n).symbols {
+	for i, sym := range a.symbols {
 		if sym.typ == types.UnresolvedType {
 			if len(inputs) != len(params) || inputs[i] == types.BlankType {
 				return types.InvalidType, fmt.Errorf("%s: cannot infer parameter %s", n.Origin(), sym.name)
@@ -231,7 +219,14 @@ func (c *compilation) checkFunc(n *expr.Func, inputs []types.Type) (types.Type, 
 		}
 		params[i] = sym.typ
 	}
-	result, err := c.check(n.Body)
+	var result types.Type
+	var err error
+	if want != nil {
+		a.view, err = c.ascribe(n.Body, want)
+		result = want
+	} else {
+		result, err = c.check(n.Body)
+	}
 	if err != nil {
 		return types.InvalidType, err
 	}
@@ -239,18 +234,21 @@ func (c *compilation) checkFunc(n *expr.Func, inputs []types.Type) (types.Type, 
 	if err := sig.Check(); err != nil {
 		return types.InvalidType, err
 	}
+	if want != nil && a.expected == nil {
+		a.expected = sig
+	}
 	n.SetType(sig)
 	return sig, nil
 }
 
-func (c *compilation) checkBlock(n *expr.Block) (types.Type, error) {
+func (c *compilation) checkBlock(n *expr.Block, inputs []types.Type) (types.Type, error) {
 	a := c.state(n)
 	for i, b := range n.Bindings {
 		sym := a.symbols[i]
 		var err error
 		if b.Type != nil {
 			a.views[i], err = c.ascribe(b.Value, sym.typ)
-		} else if c.needsInputs(b.Value) {
+		} else if c.needsContext(b.Value) {
 			sym.pending = b.Value
 		} else {
 			sym.typ, err = c.check(b.Value)
@@ -263,65 +261,28 @@ func (c *compilation) checkBlock(n *expr.Block) (types.Type, error) {
 			sym.value, sym.constant = value, true
 		}
 	}
-	t, err := c.check(n.Result)
+	var t types.Type
+	var err error
+	if a.expected != nil {
+		a.view, err = c.ascribe(n.Result, a.expected)
+		t = a.expected
+	} else {
+		t, err = c.withInputs(n.Result, inputs)
+	}
 	if err != nil {
 		return types.InvalidType, err
 	}
 	for _, sym := range a.symbols {
+		if sym.pending != nil {
+			sym.typ, err = c.check(sym.pending)
+			if err != nil {
+				return types.InvalidType, fmt.Errorf("%s: %s: %w", n.Origin(), sym.name, err)
+			}
+			sym.pending = nil
+		}
 		if sym.typ == types.UnresolvedType {
 			return types.InvalidType, fmt.Errorf("%s: cannot infer signature of %s", n.Origin(), sym.name)
 		}
 	}
 	return t, nil
-}
-
-func (c *compilation) checkMap(n *expr.MapExpr, want types.Type) (types.Type, error) {
-	if want == nil && len(n.Entries) == 0 {
-		return types.InvalidType, fmt.Errorf("%s: an empty map needs a type annotation", n.Origin())
-	}
-	key, value := types.Type(types.UnresolvedType), types.Type(types.AnyType)
-	a := c.state(n)
-	a.views = make([]*lang.Implementation, 2*len(n.Entries))
-	for i, entry := range n.Entries {
-		if want != nil {
-			for j, item := range []expr.Expr{entry.Left, entry.Right} {
-				target := want.Key()
-				if j == 1 {
-					target = want.Value()
-				}
-				view, err := c.ascribe(item, target)
-				if err != nil {
-					return types.InvalidType, fmt.Errorf("%s: map entry %d: %w", n.Origin(), i+1, err)
-				}
-				a.views[2*i+j] = view
-			}
-			continue
-		}
-		kt, err := c.check(entry.Left)
-		if err != nil {
-			return types.InvalidType, err
-		}
-		vt, err := c.check(entry.Right)
-		if err != nil {
-			return types.InvalidType, err
-		}
-		if i == 0 {
-			key, value = kt, vt
-		} else {
-			if !kt.Equal(key) {
-				return types.InvalidType, fmt.Errorf("%s: map keys have different types %s and %s", n.Origin(), key, kt)
-			}
-			if !vt.Equal(value) {
-				value = types.AnyType
-			}
-		}
-	}
-	if want == nil {
-		want = types.MapOf(key, value)
-	}
-	if err := want.Check(); err != nil {
-		return types.InvalidType, fmt.Errorf("%s: map schema: %w", n.Origin(), err)
-	}
-	n.SetType(want)
-	return want, nil
 }

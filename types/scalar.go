@@ -94,7 +94,7 @@ func (NoneValue) MarshalJSON() ([]byte, error) {
 }
 
 func (t *None) validate(v any, path string) error {
-	if opt, ok := v.(interface{ OptValue() (any, bool) }); ok {
+	if opt, ok := v.(OptView); ok {
 		if _, present := opt.OptValue(); !present {
 			return nil
 		}

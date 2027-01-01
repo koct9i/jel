@@ -5,6 +5,7 @@ import (
 
 	callimpl "github.com/koct9i/jel/code/call"
 	"github.com/koct9i/jel/code/collection"
+	valueimpl "github.com/koct9i/jel/code/value"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
@@ -93,6 +94,12 @@ func (c *Checker) builtin(operator lang.Op, args []types.Type) (*Binding, error)
 		return nil, fmt.Errorf("expected %d arguments, got %d", n, len(args))
 	}
 	switch operator {
+	case lang.OpOpt:
+		apply, err := valueimpl.Opt(args[0])
+		if err != nil {
+			return nil, err
+		}
+		return &Binding{Name: operator.Name(), Form: "opt", Result: types.OptOf(args[0]), Apply: apply}, nil
 	case lang.OpMapEach, lang.OpReduce:
 		return nil, fmt.Errorf("expected list and compatible callback")
 	case lang.OpLookup:

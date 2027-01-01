@@ -294,23 +294,32 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		}
 	}
 	a := c.state(e)
-	if n, ok := e.(*expr.MapExpr); ok {
-		children := make([]expr.Expr, 0, 2*len(n.Entries))
-		for i, entry := range n.Entries {
-			for j, item := range []expr.Expr{entry.Left, entry.Right} {
-				want := n.Type().Key()
-				if j == 1 {
-					want = n.Type().Value()
-				}
-				value, err := c.lowerView(item, a.views[2*i+j], want)
-				if err != nil {
-					return nil, err
-				}
-				children = append(children, value)
+	if construction(e) {
+		children := expr.Children(e)
+		expected, _, err := childTypes(e, e.Type())
+		if err != nil {
+			return nil, err
+		}
+		for i, child := range children {
+			var view *lang.Implementation
+			if i < len(a.views) {
+				view = a.views[i]
+			}
+			children[i], err = c.lowerView(child, view, expected[i])
+			if err != nil {
+				return nil, err
 			}
 		}
 		out := c.rebuild(e, children)
 		c.state(out).views = nil
+		actual := make([]types.Type, len(children))
+		for i, child := range children {
+			actual[i] = child.Type()
+		}
+		inferred, err := constructionType(out, actual)
+		if err != nil || !inferred.Equal(e.Type()) {
+			return c.explicitType(out, e.Type())
+		}
 		return out, nil
 	}
 	if n, ok := e.(*expr.Guard); ok {
@@ -319,11 +328,19 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		}
 	}
 	if n, ok := e.(*expr.Func); ok {
-		body, err := c.lower(n.Body)
+		result := n.Type().(*types.FuncType).Result()
+		body, err := c.lowerView(n.Body, a.view, result)
 		if err != nil {
 			return nil, err
 		}
+		if !body.Type().Equal(result) {
+			body, err = c.explicitType(body, result)
+			if err != nil {
+				return nil, err
+			}
+		}
 		out := c.rebuild(e, []expr.Expr{body}).(*expr.Func)
+		c.state(out).view = nil
 		// Lowered call signatures must stand on their own. Inference through
 		// source applications may no longer be available after serialization.
 		for i := range out.Params {
@@ -345,19 +362,39 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 			}
 			children = append(children, value)
 		}
-		value, err := c.lower(n.Result)
+		value, err := c.lowerView(n.Result, a.view, n.Type())
 		if err != nil {
 			return nil, err
 		}
+		if !value.Type().Equal(n.Type()) {
+			value, err = c.explicitType(value, n.Type())
+			if err != nil {
+				return nil, err
+			}
+		}
 		children = append(children, value)
-		out := c.rebuild(e, children)
+		out := c.rebuild(e, children).(*expr.Block)
 		c.state(out).views = nil
+		c.state(out).view = nil
+		for i := range out.Bindings {
+			if out.Bindings[i].Type == nil {
+				out.Bindings[i].Type, err = c.typeSyntax(a.symbols[i].typ, n.Origin())
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 		return out, nil
 	}
 	if n, ok := e.(*expr.Ascription); ok {
 		value, err := c.lowerView(n.Expr, a.view, n.Type())
 		if err != nil {
 			return nil, err
+		}
+		if existing, ok := value.(*expr.Ascription); ok && existing.TypeExpr.Resolved().Equal(n.Type()) {
+			existing.SetOriginal(n.Original())
+			existing.SetOrigin(n.Origin())
+			return existing, nil
 		}
 		out := c.rebuild(e, []expr.Expr{value})
 		c.state(out).view = nil
@@ -477,39 +514,17 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 	case *expr.Field:
 		args = []expr.Expr{n.Base}
 	case *expr.Logical:
-		body, err := c.lower(n.Right)
-		if err != nil {
-			return nil, err
-		}
-		fn := typed(&expr.Func{Body: body}, types.Signature(nil, body.Type()))
+		fn := typed(&expr.Func{Body: n.Right}, types.Signature(nil, n.Right.Type()))
 		c.state(fn).symbols = nil
-		left, err := c.lower(n.Left)
-		if err != nil {
-			return nil, err
-		}
-		args = []expr.Expr{left, fn}
+		args = []expr.Expr{n.Left, fn}
 	case *expr.Filter:
-		body, err := c.lower(n.Predicate)
-		if err != nil {
-			return nil, err
-		}
-		fn := c.contextFunc(body, a.item)
-		base, err := c.lower(n.Base)
-		if err != nil {
-			return nil, err
-		}
-		args = []expr.Expr{base, fn}
+		args = []expr.Expr{n.Base, c.contextFunc(n.Predicate, a.item)}
 	case *expr.Projection:
-		body, err := c.lower(n.Body)
-		if err != nil {
-			return nil, err
-		}
-		fn := c.contextFunc(body, a.item)
-		base, err := c.lower(n.Base)
-		if err != nil {
-			return nil, err
-		}
-		args = []expr.Expr{base, fn}
+		body := c.contextFunc(n.Body, a.item)
+		c.state(body).view = a.view
+		result := implementation.Args()[1]
+		body.SetType(types.Signature([]types.Type{a.item.typ}, result))
+		args = []expr.Expr{n.Base, body}
 	case *expr.Call:
 		var err error
 		target, err = c.lower(n.Callee)

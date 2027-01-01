@@ -49,7 +49,7 @@ func builtinFamilies(r Registry) map[string]Family {
 			}}
 		}
 	}
-	add([]string{"Cast", "TypeOf", "TupleAt", "jel.guard.nativeInt.v1"}, valueimpl.BindIntrinsic)
+	add([]string{"Cast", "Opt", "TypeOf", "TupleAt", "jel.guard.nativeInt.v1", "jel.guard.optPresent.v1"}, valueimpl.BindIntrinsic)
 	for _, name := range []string{lang.OpEq.Name(), lang.OpNe.Name()} {
 		result[name] = Family{Name: name, Bind: func(sig *types.FuncType) (lang.Intrinsic, error) {
 			return scalar.BindAbsence(name, sig)
@@ -65,7 +65,7 @@ func builtinFamilies(r Registry) map[string]Family {
 		return r.syntaxConstructor(name, sig, output)
 	})
 	add([]string{
-		"jel.code.partial.v1", "jel.code.func.v1", "jel.code.map.lookup.v1",
+		"jel.code.partial.v1", "jel.code.func.v1", "jel.code.map.lookup.v1", "jel.code.opt.call.v1",
 		"jel.code.MapEach.v1", "jel.code.ScaleList.v1", "jel.code.ShiftList.v1",
 		"jel.code.Reduce.v1", "jel.code.SumInt.v1", "jel.code.ProductInt.v1",
 		"jel.code.lookup.v1", "jel.code.require.v1", "jel.code.map.zipExact.v1",
@@ -210,6 +210,8 @@ func operationBuilder(selected *Binding) (func([]lang.FuncValue) lang.CallFunc, 
 		return func([]lang.FuncValue) lang.CallFunc { return callimpl.Func }, nil
 	case "jel.code.map.lookup.v1":
 		return func([]lang.FuncValue) lang.CallFunc { return collection.Lookup(target) }, nil
+	case "jel.code.opt.call.v1":
+		return func([]lang.FuncValue) lang.CallFunc { return valueimpl.CallOpt }, nil
 	case "jel.code.MapEach.v1":
 		return func(children []lang.FuncValue) lang.CallFunc {
 			return collection.MapEach(result, callimpl.Invocation(children[0]))
