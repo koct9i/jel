@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
@@ -15,7 +15,7 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-type planner func(expr.Expr, lang.FuncValue) (exec.BinaryFunc, bool)
+type planner func(expr.Expr, lang.FuncValue) (code.BinaryFunc, bool)
 
 func (p planner) Prepare(e lang.Expr, local lang.FuncValue) (lang.FuncValue, bool, error) {
 	apply, ok := p(e.(expr.Expr), local)
@@ -35,7 +35,7 @@ func TestMixedCodeExpressions(t *testing.T) {
 		"9007199254740993 > 9007199254740992.0": true,
 		"9007199254740993 - 9007199254740992.0": 0.0,
 	} {
-		p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 	latency := types.MapOf(host, types.DurationType)
 	tree := parse(t, "$latency * 3")
 	plans := 0
-	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
+	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (code.BinaryFunc, bool) {
 		plans++
 		if !hasIntrinsic(e, "Mul") || selectedForm(e) != "map.left" || !local.Signature.Result().Equal(latency) {
 			t.Fatal(e)
@@ -58,7 +58,7 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 		// Providers receive a copy of the expression they inspect.
 		e.(*expr.Call).Args[1] = &expr.Null{}
 		return nil, false
-	}), Operations: exec.Registry{}}
+	}), Operations: code.Registry{}}
 	p, err := compiler.Compile(tree, types.NeverType, map[string]expr.Type{"latency": latency})
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +94,11 @@ func TestCodeProvider(t *testing.T) {
 	failure := errors.New("provider failed")
 	ctx := t.Context()
 	calls := 0
-	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
+	compiler := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (code.BinaryFunc, bool) {
 		if !hasIntrinsic(e, "Gt") {
 			return nil, false
 		}
-		return func(run *exec.Run, x, y any) (any, error) {
+		return func(run *code.Run, x, y any) (any, error) {
 			calls++
 			if run.Context != ctx {
 				t.Fatal("lost context")
@@ -108,7 +108,7 @@ func TestCodeProvider(t *testing.T) {
 			}
 			return local.Apply(run, local, []any{lang.OperatorValue{Op: local.Signature.Parameters()[0].(*types.OperatorType)}, x, y})
 		}, true
-	}), Operations: exec.Registry{}}
+	}), Operations: code.Registry{}}
 	p, err := compiler.Compile(parse(t, "$ > 9007199254740992.0"), types.IntType, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -129,8 +129,8 @@ func TestCodeProvider(t *testing.T) {
 
 func TestCompilerOperationRegistry(t *testing.T) {
 	id := types.IntNative.Nominal("ID")
-	reg, err := exec.NewRegistry(map[exec.Op]exec.Operation{lang.OpAdd: {Overloads: []exec.Overload{
-		exec.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y }),
+	reg, err := code.NewRegistry(map[code.Op]code.Operation{lang.OpAdd: {Overloads: []code.Overload{
+		code.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y }),
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -143,19 +143,19 @@ func TestCompilerOperationRegistry(t *testing.T) {
 	if v, err := p.Eval(int64(1), nil); err != nil || v != int64(3) || p.Type() != id.Type() {
 		t.Fatal(v, err)
 	}
-	if _, err := plan.Compile(tree, id.Type(), nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:3: unsupported ID + int") {
+	if _, err := plan.Compile(tree, id.Type(), nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "1:3: unsupported ID + int") {
 		t.Fatal(err)
 	}
 }
 
 func TestEvaluationOwnsRun(t *testing.T) {
-	var runs []*exec.Run
-	c := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (exec.BinaryFunc, bool) {
-		return func(run *exec.Run, x, y any) (any, error) {
+	var runs []*code.Run
+	c := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (code.BinaryFunc, bool) {
+		return func(run *code.Run, x, y any) (any, error) {
 			runs = append(runs, run)
 			return local.Apply(run, local, []any{lang.OperatorValue{Op: local.Signature.Parameters()[0].(*types.OperatorType)}, x, y})
 		}, true
-	}), Operations: exec.Registry{}}
+	}), Operations: code.Registry{}}
 	p, err := c.Compile(parse(t, "(1 + 2) * 3"), types.NeverType, nil)
 	if err != nil {
 		t.Fatal(err)

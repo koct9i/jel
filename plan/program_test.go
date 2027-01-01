@@ -7,10 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
 )
 
@@ -34,7 +33,7 @@ func TestDocumentedProgram(t *testing.T) {
 	wire := decode(t, `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`)
 	for _, tree := range []*expr.Tree{source, wire} {
 		original := canonical(t, tree)
-		program, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.IntType}, exec.Registry{})
+		program, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.IntType}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +61,7 @@ func TestDocumentedProgram(t *testing.T) {
 		if !expr.Equal(tree, decode(t, string(data))) {
 			t.Fatalf("checked syntax changed: %s, %v", data, err)
 		}
-		if _, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.StrType}, exec.Registry{}); err == nil {
+		if _, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.StrType}, code.Registry{}); err == nil {
 			t.Fatal("accepted an incompatible second compilation")
 		}
 		if _, err := program.Eval(users(), expr.Record{"minimum": int64(18)}); err != nil {
@@ -101,15 +100,15 @@ func TestCompileErrors(t *testing.T) {
 		{`1 + true`, nil, "unsupported int + bool"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			if _, err := plan.Compile(parse(t, tc.source), root, tc.names, exec.Registry{}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := plan.Compile(parse(t, tc.source), root, tc.names, code.Registry{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
 		})
 	}
-	if _, err := plan.Compile(parse(t, `$`), types.NeverType, nil, exec.Registry{}); err == nil {
+	if _, err := plan.Compile(parse(t, `$`), types.NeverType, nil, code.Registry{}); err == nil {
 		t.Fatal("accepted an undeclared context")
 	}
-	if _, err := plan.Compile(parse(t, `1`), types.NeverType, map[string]expr.Type{"bad-name": expr.IntType}, exec.Registry{}); err == nil {
+	if _, err := plan.Compile(parse(t, `1`), types.NeverType, map[string]expr.Type{"bad-name": expr.IntType}, code.Registry{}); err == nil {
 		t.Fatal("accepted invalid external name")
 	}
 }
@@ -126,10 +125,10 @@ func TestCompileNilTypePanics(t *testing.T) {
 				}()
 				if target == "input" {
 					plan.
-						Compile(tree, typ, nil, exec.Registry{})
+						Compile(tree, typ, nil, code.Registry{})
 				} else {
 					plan.
-						Compile(tree, types.NeverType, map[string]expr.Type{"x": typ}, exec.Registry{})
+						Compile(tree, types.NeverType, map[string]expr.Type{"x": typ}, code.Registry{})
 				}
 			})
 		}
@@ -137,7 +136,7 @@ func TestCompileNilTypePanics(t *testing.T) {
 }
 
 func TestNullInput(t *testing.T) {
-	p, err := plan.Compile(parse(t, "$"), types.NullType, nil, exec.Registry{})
+	p, err := plan.Compile(parse(t, "$"), types.NullType, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +147,7 @@ func TestNullInput(t *testing.T) {
 
 func TestRuntimeValidation(t *testing.T) {
 	_, root := userSchema()
-	p, err := plan.Compile(parse(t, `.users[.age >= $minimum].name`), root, map[string]expr.Type{"minimum": expr.IntType}, exec.Registry{})
+	p, err := plan.Compile(parse(t, `.users[.age >= $minimum].name`), root, map[string]expr.Type{"minimum": expr.IntType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +192,7 @@ func TestNestedContextsAndShape(t *testing.T) {
 		{`.groups.({before:.label, picked:.users[.age >= $minimum].name, after:.label})`, `[{"after":"first","before":"first","picked":["Ada","Cy"]},{"after":"empty","before":"empty","picked":[]}]`},
 		{`.groups.users`, `[[{"age":18,"name":"Ada"},{"age":16,"name":"Bo"},{"age":25,"name":"Cy"}],[]]`},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), root, map[string]expr.Type{"minimum": expr.IntType}, exec.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), root, map[string]expr.Type{"minimum": expr.IntType}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +204,7 @@ func TestNestedContextsAndShape(t *testing.T) {
 			t.Fatalf("%s: %s, want %s", tc.source, got, tc.want)
 		}
 	}
-	if _, err := plan.Compile(parse(t, `.groups.users.name`), root, nil, exec.Registry{}); err == nil {
+	if _, err := plan.Compile(parse(t, `.groups.users.name`), root, nil, code.Registry{}); err == nil {
 		t.Fatal("implicitly projected through two collection layers")
 	}
 }
@@ -222,7 +221,7 @@ func TestScalarAndConstruction(t *testing.T) {
 		{`{name:"Ada"}.name`, `"Ada"`, "str"},
 		{`[1,2,3][$ >= 2]`, `[2,3]`, "list<int>"},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, code.Registry{})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.source, err)
 		}
@@ -250,7 +249,7 @@ func TestShortCircuit(t *testing.T) {
 		{`true and (` + overflow + `)`, true},
 		{`false or (` + overflow + `)`, true},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +270,7 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 			if i%2 == 1 {
 				kind, vars = expr.StrType, expr.Record{"x": "b", "y": "a"}
 			}
-			p, err := plan.Compile(trees[(i/2)%len(trees)], types.NeverType, map[string]expr.Type{"x": kind, "y": kind}, exec.Registry{})
+			p, err := plan.Compile(trees[(i/2)%len(trees)], types.NeverType, map[string]expr.Type{"x": kind, "y": kind}, code.Registry{})
 			if err != nil {
 				errors <- err
 				return
@@ -291,7 +290,7 @@ func TestConcurrentCompilationAndEvaluation(t *testing.T) {
 		t.Error(err)
 	}
 	_, root := userSchema()
-	p, err := plan.Compile(parse(t, `.users[.age >= $minimum].name`), root, map[string]expr.Type{"minimum": expr.IntType}, exec.Registry{})
+	p, err := plan.Compile(parse(t, `.users[.age >= $minimum].name`), root, map[string]expr.Type{"minimum": expr.IntType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +336,7 @@ func ExampleCompile() {
 	}
 	user := expr.RecordOf(map[string]expr.Type{"age": expr.IntType, "name": expr.StrType})
 	root := expr.RecordOf(map[string]expr.Type{"users": expr.ListOf(user)})
-	program, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.IntType}, exec.Registry{})
+	program, err := plan.Compile(tree, root, map[string]expr.Type{"minimum": expr.IntType}, code.Registry{})
 	if err != nil {
 		panic(err)
 	}

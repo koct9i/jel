@@ -1,4 +1,4 @@
-package exec
+package code
 
 import (
 	"cmp"
@@ -278,10 +278,10 @@ func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
 	return match, nil
 }
 
-func (c *Checker) Lookup(op Op, args ...types.Type) (*Executor, error) {
+func (c *Checker) Lookup(op Op, args ...types.Type) (*Kernel, error) {
 	return c.registry.Lookup(op, args...)
 }
-func (c *Checker) LookupField(base types.Type, name string) (*Executor, error) {
+func (c *Checker) LookupField(base types.Type, name string) (*Kernel, error) {
 	return LookupField(base, name)
 }
 

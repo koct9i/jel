@@ -1,9 +1,10 @@
-package exec
+package code
 
 import (
 	"fmt"
 	"slices"
 
+	callimpl "github.com/koct9i/jel/code/call"
 	"github.com/koct9i/jel/types"
 )
 
@@ -31,7 +32,7 @@ type Overload struct {
 }
 
 // Code is a native registry binding and extension-builder input. It remains
-// local to exec; shared compiler results contain expressions instead. Lifted
+// local to code; shared compiler results contain expressions instead. Lifted
 // bindings retain their element binding in Child. Treat bindings as immutable.
 type Code struct {
 	Op Op
@@ -144,7 +145,4 @@ func (o Overload) Check() error {
 }
 
 // Input routes a native partial capture or invocation argument.
-type Input struct {
-	Captured bool
-	Index    int
-}
+type Input = callimpl.Input

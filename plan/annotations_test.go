@@ -3,7 +3,7 @@ package plan
 import (
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
@@ -14,7 +14,7 @@ func TestCheckedExprTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := Compile(tree, types.NeverType, nil, exec.Registry{})
+	p, err := Compile(tree, types.NeverType, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestCheckedExecutors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := Compile(tree, types.IntType, nil, exec.Registry{})
+	p, err := Compile(tree, types.IntType, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}

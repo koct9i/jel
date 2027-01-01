@@ -1,6 +1,6 @@
 # Jel implementation design
 
-Implementation design draft · updated 31 December 2026 · Go 1.27.
+Implementation design draft · updated 1 January 2027 · Go 1.27.
 
 This document collects the Go architecture, runtime types, storage model, operation code, callable matching and expression planner. [Jel language design](jel.md) defines the language semantics and public syntax. Package READMEs provide usage examples for the current APIs.
 
@@ -25,12 +25,14 @@ The implementation uses Go 1.27 and separates syntax, runtime types, storage and
 | [`types`](types/README.md) | Runtime descriptors, name resolution, assignability and host schema validation |
 | [`store`](store/README.md) | Generic scalar and collection interfaces, in-memory storage and generated values |
 | [`lang`](lang/README.md) | Operation definitions, expression candidates, execution contracts and callable values |
-| [`exec`](exec/README.md) | Native operations, registry resolution, collection execution and expression emission |
+| [`code`](code/README.md) | Intrinsic registry, native declarations, signature binding and expression emission |
+| `code/scalar`, `code/collection`, `code/call`, `code/value` | Intrinsic implementations and composition constructors |
+| [`exec`](exec/README.md) | Invocation of checked kernels and function values |
 | [`plan`](plan/README.md) | Binding, checking, expression planning, preparation and runnable programs |
 | [`expr`](expr/README.md) | Source and JSON syntax, node structure, annotations, traversal and copying |
 | [`jel.go`](jel.go) | Command-line evaluation of a program supplied as arguments |
 
-`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. `types.OperatorType` owns immutable operator declaration and syntax metadata: name, source spelling, arity, precedence, evaluation convention and callable/builtin flags. `lang` declares built-in descriptor instances and holds separate indexes by name, source spelling and lexical builtin name. `lang.Op` aliases `*types.OperatorType`; built-in variables, AST operations, checked code and execution APIs carry these pointers directly. Every index references the same declared pointer; type checking, syntax and reflection share it. Text and JSON codecs resolve names, source spellings and syntax tags at their boundaries. Operator equality follows descriptor identity; aliases reuse pointers. Type keys preserve that declaration identity. `exec` implements execution using types and storage, and its compiler adapter emits `expr` nodes. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete engine. The CLI supplies `exec.Registry{}` for built-in execution.
+`types` depends on the Go standard library. `store` and `lang` use the runtime descriptors. `types.OperatorType` owns immutable operator declaration and syntax metadata: name, source spelling, arity, precedence, evaluation convention and callable/builtin flags. `lang` declares built-in descriptor instances and holds separate indexes by name, source spelling and lexical builtin name. `lang.Op` aliases `*types.OperatorType`; built-in variables, AST operations, checked code and execution APIs carry these pointers directly. Every index references the same declared pointer; type checking, syntax and reflection share it. Text and JSON codecs resolve names, source spellings and syntax tags at their boundaries. Operator equality follows descriptor identity; aliases reuse pointers. Type keys preserve that declaration identity. `code` owns registry resolution and emits `expr` nodes through its compiler adapter. Its subpackages implement kernels using shared language contracts, types and storage. `exec` consumes bound kernels and function values through its evaluation API. Intrinsic subpackages import neither `code` nor `exec`. `expr` uses `lang` and `types` for syntax and annotations. `plan` uses the contracts through a generic tree adapter, and its Jel compiler uses `expr` structures. The caller supplies the operation registry to `plan.Compiler`. Neither `expr` nor `plan` imports the concrete registry or executor. The CLI supplies `code.Registry{}` for built-in execution.
 
 | Stage | Input | Result |
 | --- | --- | --- |
@@ -93,7 +95,7 @@ A common embedded `Info` records origin, current type, original syntax and estim
 
 Resolution copies each occurrence and binds references to lexical symbols. Functions, blocks, filters and projections retain their scope rules when rebuilt. Checking resolves type annotations, infers callable inputs where a call supplies them, and produces valid expression candidates. Strict infix operations and explicit calls through an operator value use the same resolver. Short-circuit operators and item callbacks retain control over evaluation.
 
-`plan.Compiler` configures types, operations, rewrite rules, planning estimates and providers. `Compiler.Planning` supplies input statistics and expected program reuse. `Compiler.Estimate` adjusts the local cost of each candidate. `Compiler.Trace` receives comparisons between alternatives, including estimates and the reason for selection. A compilation owns its checker and planner caches. The expression checker consumes `lang.Resolver` and the planner consumes `lang.Implementations`, with both supplied by the same session. `Compiler.Operations` is an explicit `lang.Registry` dependency. The convenience function accepts that dependency as its last argument, as in `plan.Compile(tree, input, names, exec.Registry{})`.
+`plan.Compiler` configures types, operations, rewrite rules, planning estimates and providers. `Compiler.Planning` supplies input statistics and expected program reuse. `Compiler.Estimate` adjusts the local cost of each candidate. `Compiler.Trace` receives comparisons between alternatives, including estimates and the reason for selection. A compilation owns its checker and planner caches. The expression checker consumes `lang.Resolver` and the planner consumes `lang.Implementations`, with both supplied by the same session. `Compiler.Operations` is an explicit `lang.Registry` dependency. The convenience function accepts that dependency as its last argument, as in `plan.Compile(tree, input, names, code.Registry{})`.
 
 The generic `plan.Planner[E]` owns matching, cost propagation and selection.
 Its result is lowered to the executable expression vocabulary: values,
@@ -201,8 +203,10 @@ both source and lowered forms. `plan/compiler.go` coordinates binding, checking,
 planning, lowering and preparation; `plan/lower.go` emits the intrinsic tree.
 `plan/program.go` evaluates the small executable vocabulary. Its private state
 contains derived lexical bindings and prepared values, with no hidden guards,
-callable views or source-operation instructions. `exec` owns implementations,
-constructor binding and private facts that establish optimization legality.
+callable views or source-operation instructions. `code` owns registry declarations,
+constructor binding and private facts that establish optimization legality. Its
+subpackages implement intrinsic bodies. `exec.Executor` keeps the standalone
+evaluation API and invokes the checked functions supplied by `code`.
 Runtime code contracts remain immutable and separate from invocation values.
 
 The planner currently uses native layouts and one lexical environment per resolved occurrence. It distinguishes missing statistics from exact zero and propagates expected invocation counts through filters, projections and short circuits. The general environment, layout and provider costing model is developed in [expression planning](#7-expression-planning-and-optimization).
@@ -213,7 +217,7 @@ Run `go test ./...`, `go test -race ./...` and `go vet ./...` from the module ro
 
 Jel checks each operator against static types. A `lang.Implementation` pairs a function expression with local planning facts: form, metrics and element work. Its signature is derived from `Expr.Type()`, rather than copied into another executable object. Checking and planning use these candidates; lowering places the selected expression in the program.
 
-Native extension adapters such as `exec.Overload` and the native resolver's `exec.Code` binding remain in the concrete engine. They are not shared language contracts, expression annotations or runtime function backlinks. The native registration sketches below use these engine-local types.
+Native extension adapters such as `code.Overload` and the native resolver's `code.Code` binding belong to the registry package. They are not shared language contracts, expression annotations or runtime function backlinks. The native registration sketches below use these registry-local types.
 
 ### Intrinsic registry
 
@@ -225,7 +229,7 @@ complete keys are errors. The heterogeneous Map has value schema `any`, while
 checking a literal signature key refines a lookup to its exact function type.
 
 `lang.IntrinsicSource` exposes the Map without coupling the compiler to an
-engine or storage implementation. `exec.Registry.Intrinsics` supplies the
+engine or storage implementation. `code.Registry.Intrinsics` supplies the
 native overloads. Their names are the operator names, directly from `op.Name()`, for both language
 and host operations. For example, the native addition overloads are keyed by
 `Add` and their full function signatures.
@@ -605,7 +609,7 @@ func (fn Operator[A, B, R]) Bind(
 var IntAdd = Operator[int64, int64, int64](add[int64]).Bind(Int, Int, Int)
 ```
 
-The Go type `exec.Operator[A,B,R]` checks a concrete function signature. The Jel type `operator<Add>` identifies an entire callable family. The registry associates a checked Go implementation with the chosen operation. Fallible functions use `BinaryE`. The pattern examples below use the `OperatorPattern` constructor from `exec`.
+The Go type `code.Operator[A,B,R]` checks a concrete function signature. The Jel type `operator<Add>` identifies an entire callable family. The registry associates a checked Go implementation with the chosen operation. Fallible functions use `BinaryE`. The pattern examples below use the `OperatorPattern` constructor from `code`.
 
 The following declarations use illustrative Go helpers. `MapEach` and `Reduce` identify the builtin values `map` and `reduce`. Lexical functions retain their own identities. `T`, `F` and `R` are variables scoped to one rule.
 
@@ -1182,7 +1186,7 @@ containing the complete selected function expression. `Rule.Emit` may construct
 a custom replacement while preserving type, origin and total metrics. The
 planner validates candidate signatures and propagates selection errors. Host
 rewrites register named functions through `Registry.WithIntrinsics`;
-`exec.NamedImplementation` constructs a native candidate when useful.
+`code.NamedImplementation` constructs a native candidate when useful.
 
 Func expressions accept the current callable first, then the operation's
 ordered arguments. Non-callable forms use Unit in the first position. Lowering

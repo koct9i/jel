@@ -93,7 +93,7 @@ Map construction rejects duplicate keys. Map traversal has no ordering
 guarantee. Callers can safely retain or modify the key copies returned by
 traversal.
 
-For binary [Map operators](../exec/README.md#binary-code),
+For binary [Map operators](../code/README.md#binary-code),
 `memory.ZipExact` compares both key sets using the same equality rules
 as Map lookup. Unequal sets return `memory.ErrSupportMismatch` (use
 `errors.Is`). `store.Wrap` preserves key traversal for Maps, so generated

@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/koct9i/jel/lang"
 	"io"
 	"strconv"
 	"strings"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 

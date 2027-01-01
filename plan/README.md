@@ -89,7 +89,7 @@ outside the enclosing expression.
 
 `plan.Compile` uses the built-in type names. `plan.CompileWithTypes` accepts a
 resolver for additional names. Both take an operation registry and require non-nil input and external types.
-Supply `exec.Registry{}` for the built-in operations.
+Supply `code.Registry{}` for the built-in operations.
 Pass `types.NeverType` to leave `$` unbound, or `types.NullType` to bind it to a
 Jel null. A nil map of external names means no external variables.
 
@@ -106,7 +106,7 @@ tree, err := expr.Parse("([] : list<User>).name")
 if err != nil {
     return err
 }
-program, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, exec.Registry{})
+program, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, code.Registry{})
 if err != nil {
     return err
 }
@@ -270,7 +270,7 @@ if err != nil {
     return err
 }
 compiler := plan.Compiler{
-    Operations: exec.Registry{},
+    Operations: code.Registry{},
     Planning: plan.Snapshot{
         Inputs: map[string]plan.Stats{
             "": {Items: plan.Estimate{Value: 1024, Source: plan.Observed}},
@@ -306,7 +306,7 @@ patterns with omitted `Args` retain that subtree as an input. A non-nil
 argument list covers an eager operation. `When` checks additional conditions.
 Only a winning rewrite calls `Select`, returning a `lang.Implementation`
 whose `Expr` is the complete selected function expression.
-`exec.NamedImplementation` builds a native intrinsic candidate for custom
+`code.NamedImplementation` builds a native intrinsic candidate for custom
 rewrites; other backends can construct their own expressions. Register custom entries with `Registry.WithIntrinsics`. The
 named implementation must preserve the checked result, read order and errors. Lazy control flow, bindings and
 item scopes stay separate. The planner can optimize their children.

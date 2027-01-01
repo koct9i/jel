@@ -7,8 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 )
 
@@ -41,7 +42,7 @@ func evaluate(source string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	program, err := plan.Compile(tree, expr.NeverType, nil, exec.Registry{})
+	program, err := plan.Compile(tree, expr.NeverType, nil, code.Registry{})
 	if err != nil {
 		return err
 	}
@@ -60,11 +61,11 @@ func display(value any) any {
 	switch v := value.(type) {
 	case expr.Type:
 		return v.String()
-	case exec.OperatorValue:
+	case lang.OperatorValue:
 		return v.Type().String()
-	case exec.PartialValue:
+	case lang.PartialValue:
 		return v.Type().String()
-	case exec.FuncValue:
+	case lang.FuncValue:
 		return v.Type().String()
 	case expr.List:
 		out := make(expr.List, len(v))

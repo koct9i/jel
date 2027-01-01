@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
@@ -56,7 +56,7 @@ func TestOperatorSyntax(t *testing.T) {
 func evalCall(t *testing.T, source string) any {
 	t.Helper()
 	tree := parse(t, source)
-	p, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
+	p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
 	if err != nil {
 		t.Fatalf("%s: %v", source, err)
 	}
@@ -115,12 +115,12 @@ func TestCallDiagnostics(t *testing.T) {
 		"$f:=func($a:int,$b:int,$c:int){$a};$f(_,7,_)(3,5,8)",
 		"$f:=func($a:int,$b:int,$c:int){$a};$f(_,true,_)",
 	} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:") {
+		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "1:") {
 			t.Fatal(source, err)
 		}
 	}
 	for _, source := range []string{"reduce([] : list<int>, (+))", "reduce([] : list<int>, func($x,$y){$x+$y})", "reduce([9223372036854775807,1,-1],(+))"} {
-		p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,14 +132,14 @@ func TestCallDiagnostics(t *testing.T) {
 
 func TestCallbackPlans(t *testing.T) {
 	var forms []string
-	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (code.CallFunc, bool) {
 		form := selectedForm(e)
 		forms = append(forms, form)
 		if form == "ScaleList" && (!hasIntrinsic(e, "Mul") || !hasIntrinsic(e, "jel.code.partial.v1")) {
 			t.Fatal("missing callback expression", e)
 		}
 		return nil, false
-	}), Operations: exec.Registry{}}
+	}), Operations: code.Registry{}}
 	p, err := c.Compile(parse(t, `[reduce([2,3,4],(+)), reduce([2,3,4],(*)), reduce([2,3,4],func($x,$y){$x+$y}), map([] : list<float>, (*)(_,2))]`), types.NeverType, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -154,14 +154,14 @@ func TestCallbackPlans(t *testing.T) {
 
 func TestReusablePartialPlan(t *testing.T) {
 	plans := 0
-	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (code.CallFunc, bool) {
 		form := selectedForm(e)
 		plans++
 		if form != "partial" || !hasIntrinsic(e, "Mul") {
 			t.Fatal(form)
 		}
-		return func(r *exec.Run, v any, a []any) (any, error) { return local.Apply(r, local, a) }, true
-	}), Operations: exec.Registry{}}
+		return func(r *code.Run, v any, a []any) (any, error) { return local.Apply(r, local, a) }, true
+	}), Operations: code.Registry{}}
 	p, err := c.Compile(parse(t, `$double:=(*)(_, $factor);$hundred:=(*)(_,100);[$double(3.5),$hundred(3.5),$double(3.5)]`), types.NeverType, map[string]expr.Type{"factor": types.IntType})
 	if err != nil || plans != 1 {
 		t.Fatal(plans, err)
@@ -191,7 +191,7 @@ func TestCallMaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, src := range []string{`$("x")`, `$(_)("x")`, `lookup($,_)("x")`} {
-		p, err := plan.Compile(parse(t, src), schema, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, src), schema, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +201,7 @@ func TestCallMaps(t *testing.T) {
 		}
 	}
 	for _, src := range []string{`(+ )($,$other)`, `zipWith($,$other,"exact",(+))`, `lookup((+)($,$other),"x")`} {
-		p, err := plan.Compile(parse(t, src), schema, map[string]expr.Type{"other": schema}, exec.Registry{})
+		p, err := plan.Compile(parse(t, src), schema, map[string]expr.Type{"other": schema}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}

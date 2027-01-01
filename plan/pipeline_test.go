@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store/generated"
@@ -40,7 +40,7 @@ func TestPipelineExecutionAndReload(t *testing.T) {
 		{`(1,"s")`, types.Tuple{int64(1), "s"}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			c := plan.Compiler{Operations: exec.Registry{}}
+			c := plan.Compiler{Operations: code.Registry{}}
 			source := parse(t, tc.source)
 			before := canonical(t, source)
 			p := compilePlan(t, c, source, types.NeverType)
@@ -58,9 +58,9 @@ func TestPipelineExecutionAndReload(t *testing.T) {
 }
 
 func TestPipelineResultTypeGuidesIntrinsicMatch(t *testing.T) {
-	registry, err := (exec.Registry{}).WithIntrinsics(
-		exec.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil }}},
-		exec.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.StrType), Apply: func(*lang.Run, any, []any) (any, error) { return "selected", nil }}},
+	registry, err := (code.Registry{}).WithIntrinsics(
+		code.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil }}},
+		code.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.StrType), Apply: func(*lang.Run, any, []any) (any, error) { return "selected", nil }}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestPipelineTupleReadsOnceInOrder(t *testing.T) {
 	names := map[string]types.Type{"left": types.IntType, "right": types.IntType, "pair": types.TupleOf(types.IntType, types.IntType)}
 	for _, source := range []string{`($left,$right) ~> "Add" ~> int`, `$pair ~> "Add" ~> int`} {
 		reads = nil
-		c := plan.Compiler{Operations: exec.Registry{}}
+		c := plan.Compiler{Operations: code.Registry{}}
 		p, err := c.Compile(parse(t, source), types.NeverType, names)
 		if err != nil {
 			t.Fatal(err)
@@ -122,11 +122,11 @@ func TestPipelineTupleReadsOnceInOrder(t *testing.T) {
 
 func TestPipelineCastRejectsImpossibleTypes(t *testing.T) {
 	for _, source := range []string{`1 ~> str`, `"1" ~> int`, `1 ~> float`, `[1,2] ~> "Add"`, `1 ~> "Add"`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil {
+		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil {
 			t.Fatal("accepted", source)
 		}
 	}
-	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, `$value: any := "wrong"; $value ~> int`), types.NeverType)
+	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, `$value: any := "wrong"; $value ~> int`), types.NeverType)
 	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "cast to int") {
 		t.Fatal(err)
 	}
@@ -134,18 +134,18 @@ func TestPipelineCastRejectsImpossibleTypes(t *testing.T) {
 
 func TestPipelineTupleArityAndInference(t *testing.T) {
 	callback := types.FuncOf(types.IntType, types.IntType)
-	registry, err := (exec.Registry{}).WithIntrinsics(
-		exec.Intrinsic{Name: "test.arity", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { return int64(9), nil }}},
-		exec.Intrinsic{Name: "test.arity", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.UnitType}, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { return int64(8), nil }}},
-		exec.Intrinsic{Name: "test.tuple", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.TupleOf(types.IntType, types.IntType)}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
+	registry, err := (code.Registry{}).WithIntrinsics(
+		code.Intrinsic{Name: "test.arity", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { return int64(9), nil }}},
+		code.Intrinsic{Name: "test.arity", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.UnitType}, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { return int64(8), nil }}},
+		code.Intrinsic{Name: "test.tuple", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.TupleOf(types.IntType, types.IntType)}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
 			pair := args[0].(types.Tuple)
 			return pair[0].(int64) + pair[1].(int64), nil
 		}}},
-		exec.Intrinsic{Name: "test.callback", Func: lang.FuncValue{Signature: types.Signature([]types.Type{callback}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
+		code.Intrinsic{Name: "test.callback", Func: lang.FuncValue{Signature: types.Signature([]types.Type{callback}, types.IntType), Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 			fn := args[0].(lang.FuncValue)
 			return fn.Apply(run, fn, []any{int64(4)})
 		}}},
-		exec.Intrinsic{Name: "test.type", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.TypeType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
+		code.Intrinsic{Name: "test.type", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.TypeType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
 			if !args[0].(types.Type).Equal(types.IntType) {
 				t.Fatal(args)
 			}
@@ -181,13 +181,13 @@ func TestPipelineTupleArityAndInference(t *testing.T) {
 func TestPipelineEvaluatesInputBeforeCalleeAndArguments(t *testing.T) {
 	var events []string
 	fnType := types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)
-	registry, err := (exec.Registry{}).WithIntrinsics(
-		exec.Intrinsic{Name: "test.input", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { events = append(events, "input"); return int64(1), nil }}},
-		exec.Intrinsic{Name: "test.callee", Func: lang.FuncValue{Signature: types.Signature(nil, fnType), Apply: func(*lang.Run, any, []any) (any, error) {
+	registry, err := (code.Registry{}).WithIntrinsics(
+		code.Intrinsic{Name: "test.input", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { events = append(events, "input"); return int64(1), nil }}},
+		code.Intrinsic{Name: "test.callee", Func: lang.FuncValue{Signature: types.Signature(nil, fnType), Apply: func(*lang.Run, any, []any) (any, error) {
 			events = append(events, "callee")
 			return lang.FuncValue{Signature: fnType, Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64), nil }}, nil
 		}}},
-		exec.Intrinsic{Name: "test.argument", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { events = append(events, "argument"); return int64(2), nil }}},
+		code.Intrinsic{Name: "test.argument", Func: lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) { events = append(events, "argument"); return int64(2), nil }}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestPipelineEvaluatesInputBeforeCalleeAndArguments(t *testing.T) {
 }
 
 func TestPipelineTypeTargetChecksOrInfersInput(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	known := compilePlan(t, c, parse(t, `(1,2) ~> "Add" ~> number`), types.NeverType)
 	if !known.Type().Equal(types.NumberType) {
 		t.Fatal(known.Type())
@@ -225,7 +225,7 @@ func TestPipelineTypeTargetChecksOrInfersInput(t *testing.T) {
 }
 
 func TestPipelineTargetsUseCompileTimeValues(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	p := compilePlan(t, c, decode(t, `{"block":[{":=":["target",{"type":"int"}]},{":=":["name",{"str":"Add"}]},{"~>":[{"tuple":[1,2]},{"$":"name"},{"$":"target"}]}]}`), types.NeverType)
 	p = reloadProgram(t, c, p, types.NeverType, nil)
 	if got, err := p.Eval(nil, nil); err != nil || got != int64(3) {

@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
 )
 
 func TestJSONBuiltinAndStrValues(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, tc := range []struct {
 		wire string
 		want any
@@ -43,7 +43,7 @@ func TestJSONBuiltinAndStrValues(t *testing.T) {
 }
 
 func TestStrTypeUsesStrName(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, wire := range []string{`"string"`, `{"type":"string"}`} {
 		if _, err := c.Compile(decode(t, wire), types.NeverType, nil); err == nil || !strings.Contains(err.Error(), `"string"`) {
 			t.Fatal("accepted the old type name", wire, err)

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store/generated"
@@ -15,15 +15,15 @@ import (
 func TestReflectionPreservesArgumentEvaluation(t *testing.T) {
 	calls := 0
 	failure := errors.New("argument failed")
-	registry, err := (exec.Registry{}).WithIntrinsics(
-		exec.Intrinsic{Name: "test.read", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(
+		code.Intrinsic{Name: "test.read", Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.IntType),
 			Apply: func(*lang.Run, any, []any) (any, error) {
 				calls++
 				return int64(3), nil
 			},
 		}},
-		exec.Intrinsic{Name: "test.fail", Func: lang.FuncValue{
+		code.Intrinsic{Name: "test.fail", Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return nil, failure },
 		}},
@@ -66,7 +66,7 @@ func TestReflectionReadsStoredScalarAtEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	names := map[string]types.Type{"value": types.IntType}
 	p, err := c.Compile(parse(t, `type($value)`), types.NeverType, names)
 	if err != nil {

@@ -1,9 +1,10 @@
-package exec
+package code
 
 import (
 	"fmt"
 
-	"github.com/koct9i/jel/store"
+	callimpl "github.com/koct9i/jel/code/call"
+	"github.com/koct9i/jel/code/collection"
 	"github.com/koct9i/jel/types"
 )
 
@@ -193,72 +194,26 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, e
 		route, child = composed, child.Child
 	}
 	k := &Code{Op: child.Op, Form: "partial", Child: child, Route: route, Overload: Overload{Result: child.Result}}
-	k.Call = partialCall(p, route, child)
+	k.Call = callimpl.Partial(p, route, child.Invoke)
 	c.builders[k] = func(children []*Code) (*Code, error) {
 		out := *k
 		out.Child = children[0]
-		out.Call = partialCall(p, route, out.Child)
+		out.Call = callimpl.Partial(p, route, out.Child.Invoke)
 		return &out, nil
 	}
 	return k, nil
-}
-
-func partialCall(p *types.PartialType, route []Input, child *Code) CallFunc {
-	return func(run *Run, callee Value, args []Value) (Value, error) {
-		var captures []Value
-		for schema := p; schema != nil; schema, _ = schema.Target().(*types.PartialType) {
-			v, ok := callee.(PartialValue)
-			if !ok || v.Schema == nil || !schema.Equal(v.Schema) {
-				return nil, fmt.Errorf("invalid %s value", schema)
-			}
-			if schema == p && schema.Target().Kind() != types.KindPartial {
-				captures = v.Captures
-			} else {
-				captures = append(captures, v.Captures...)
-			}
-			callee = v.Target
-		}
-		if len(captures)+len(args) != len(route) {
-			return nil, fmt.Errorf("invalid capture count for %s", p)
-		}
-		values := make([]Value, len(route))
-		for i, src := range route {
-			if src.Captured {
-				values[i] = captures[src.Index]
-			} else {
-				values[i] = args[src.Index]
-			}
-		}
-		return child.Invoke(run, callee, values...)
-	}
 }
 
 func bindFunc(f *types.FuncType, args []types.Type) (*Code, error) {
 	if err := checkParams(f.Parameters(), args, false); err != nil {
 		return nil, err
 	}
-	return &Code{Form: "func", Overload: Overload{Result: f.Result()}, Call: func(run *Run, v Value, args []Value) (Value, error) {
-		fn, ok := v.(FuncValue)
-		if !ok || fn.Apply == nil {
-			return nil, fmt.Errorf("expected function, got %T", v)
-		}
-		return fn.Apply(run, v, args)
-	}}, nil
+	return &Code{Form: "func", Overload: Overload{Result: f.Result()}, Call: callimpl.Func}, nil
 }
 
 func bindLookup(m types.Type, args []types.Type) (*Code, error) {
 	if err := checkParams([]types.Type{m.Key()}, args, false); err != nil {
 		return nil, err
 	}
-	return &Code{Form: "map.lookup", Overload: Overload{Result: types.OptionOf(m.Value())}, Call: func(run *Run, v Value, args []Value) (Value, error) {
-		view, err := mapView(m, v)
-		if err != nil {
-			return nil, err
-		}
-		src, ok := view.(store.Lookup[any, any])
-		if !ok {
-			return nil, fmt.Errorf("%s does not support lookup", m)
-		}
-		return src.Lookup(run.Context, args[0])
-	}}, nil
+	return &Code{Form: "map.lookup", Overload: Overload{Result: types.OptionOf(m.Value())}, Call: collection.Lookup(m)}, nil
 }

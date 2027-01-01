@@ -5,10 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/store/memory"
@@ -35,7 +34,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, ".users[.age >= 18].name"), root, nil, exec.Registry{})
+	p, err := plan.Compile(parse(t, ".users[.age >= 18].name"), root, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +52,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 		}
 	}
 
-	p, err = plan.Compile(parse(t, "$users[.age >= 18].(.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, exec.Registry{})
+	p, err = plan.Compile(parse(t, "$users[.age >= 18].(.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +95,14 @@ func TestGeneratorEvalContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	constant, err := plan.Compile(parse(t, "1"), schema, nil, exec.Registry{})
+	constant, err := plan.Compile(parse(t, "1"), schema, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v, err := constant.EvalContext(ctx, a, nil); err != nil || v != int64(1) || calls != 0 {
 		t.Fatalf("read unused input %v, %v", v, err)
 	}
-	filter, err := plan.Compile(parse(t, "$[$ >= 0]"), schema, nil, exec.Registry{})
+	filter, err := plan.Compile(parse(t, "$[$ >= 0]"), schema, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +122,7 @@ func TestTypeKeyLookupInExpressions(t *testing.T) {
 		parse(t, "$registry(signature((+) : func<(int, int), int>))"),
 		decode(t, `{"$registry":[{"type":{"->":[{"tuple":["int","int"]},"int"]}}]}`),
 	} {
-		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, exec.Registry{})
+		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}

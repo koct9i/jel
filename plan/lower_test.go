@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
@@ -73,7 +73,7 @@ func TestExecutableRoundTrip(t *testing.T) {
 		`describe((+) : func<(int,int),int>).commutative`,
 	} {
 		t.Run(source, func(t *testing.T) {
-			c := plan.Compiler{Operations: exec.Registry{}}
+			c := plan.Compiler{Operations: code.Registry{}}
 			p := compilePlan(t, c, parse(t, source), types.NeverType)
 			if !expr.Equal(parse(t, source), decode(t, string(p.SourceJSON()))) {
 				t.Fatal("source JSON changed")
@@ -103,7 +103,7 @@ func TestExecutableStoredMapAndNominalKeys(t *testing.T) {
 	for _, source := range []string{`$ * 2`, `$ + $`, `lookup($, $key)`, `$[$ > 2].($ * 3)`} {
 		t.Run(source, func(t *testing.T) {
 			names := map[string]types.Type{"key": host}
-			c := plan.Compiler{Operations: exec.Registry{}}
+			c := plan.Compiler{Operations: code.Registry{}}
 			p, err := c.Compile(parse(t, source), schema, names)
 			if err != nil {
 				t.Fatal(err)
@@ -136,7 +136,7 @@ func TestExecutableStoredMapAndNominalKeys(t *testing.T) {
 }
 
 func TestExecutableGuardAndReadOrder(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	names := map[string]types.Type{"x": types.ListOf(types.FloatType), "a": types.IntType, "b": types.IntType}
 	p := planMaps(t, c)
 	if _, ok := p.Root().(*expr.Guard); !ok {
@@ -144,7 +144,7 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 	}
 	p = reloadProgram(t, c, p, types.NeverType, names)
 	var prepared []string
-	c.Provider = callPlanner(func(e expr.Expr, local lang.FuncValue) (exec.CallFunc, bool) {
+	c.Provider = callPlanner(func(e expr.Expr, local lang.FuncValue) (code.CallFunc, bool) {
 		form := selectedForm(e)
 		prepared = append(prepared, form)
 		return nil, false
@@ -199,7 +199,7 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 }
 
 func TestExecutableChoiceSurvivesReload(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	p := compilePlan(t, c, parse(t, `([1,2]*2)>3`), types.NeverType)
 	c.Estimate = preferUnfused
 	p = reloadProgram(t, c, p, types.NeverType, nil)
@@ -209,7 +209,7 @@ func TestExecutableChoiceSurvivesReload(t *testing.T) {
 }
 
 func TestExecutableNamedRewrite(t *testing.T) {
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.add.v1", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.add.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64), nil },
 	}})
@@ -225,7 +225,7 @@ func TestExecutableNamedRewrite(t *testing.T) {
 	if value, err := p.Eval(nil, nil); err != nil || value != int64(3) {
 		t.Fatal(value, err)
 	}
-	if _, err := plan.Compile(decode(t, string(executableJSON(t, p))), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
+	if _, err := plan.Compile(decode(t, string(executableJSON(t, p))), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
 		t.Fatal(err)
 	}
 	c.Rewrites = []plan.Rule[expr.Expr]{{Name: "missing", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
@@ -237,12 +237,12 @@ func TestExecutableNamedRewrite(t *testing.T) {
 }
 
 func TestExecutableFailureRetainsOrigin(t *testing.T) {
-	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, `([1,9223372036854775807]*2)>3`), types.NeverType)
+	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, `([1,9223372036854775807]*2)>3`), types.NeverType)
 	_, want := p.Eval(nil, nil)
 	if want == nil {
 		t.Fatal("missing arithmetic failure")
 	}
-	p = reloadProgram(t, plan.Compiler{Operations: exec.Registry{}}, p, types.NeverType, nil)
+	p = reloadProgram(t, plan.Compiler{Operations: code.Registry{}}, p, types.NeverType, nil)
 	_, err := p.Eval(nil, nil)
 	if err == nil || err.Error() != want.Error() {
 		t.Fatal(err, want)
@@ -252,15 +252,15 @@ func TestExecutableFailureRetainsOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, `$+1`), types.IntType)
-	p = reloadProgram(t, plan.Compiler{Operations: exec.Registry{}}, p, types.IntType, nil)
+	p = compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, `$+1`), types.IntType)
+	p = reloadProgram(t, plan.Compiler{Operations: code.Registry{}}, p, types.IntType, nil)
 	if _, err := p.Eval(input, nil); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
 }
 
 func TestExecutableConstructorsUseSuppliedChildren(t *testing.T) {
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.offset.v1", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.offset.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64) + 10, nil },
 	}})
@@ -297,8 +297,8 @@ func TestExecutableCustomOperatorIdentity(t *testing.T) {
 	// A host declaration can share a display name with a language operator.
 	declared := types.OperatorOf("Add")
 	alias := declared
-	registry, err := exec.NewRegistry(map[exec.Op]exec.Operation{declared: {
-		Overloads: []exec.Overload{exec.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b })}, Lift: exec.LiftExact,
+	registry, err := code.NewRegistry(map[code.Op]code.Operation{declared: {
+		Overloads: []code.Overload{code.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b })}, Lift: code.LiftExact,
 	}})
 	if err != nil {
 		t.Fatal(err)

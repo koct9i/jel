@@ -1,4 +1,6 @@
-package exec
+// Package code owns intrinsic registration, signature binding and executable
+// expression emission. Its subpackages implement the kernels consumed by exec.
+package code
 
 import (
 	"context"

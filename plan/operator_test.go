@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/plan"
-
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/types"
@@ -56,7 +55,7 @@ func TestOperators(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
 			for _, input := range []*expr.Tree{tree, decode(t, canonical(t, tree))} {
-				p, err := plan.Compile(input, types.NeverType, nil, exec.Registry{})
+				p, err := plan.Compile(input, types.NeverType, nil, code.Registry{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -77,7 +76,7 @@ func TestOperators(t *testing.T) {
 
 func TestOperatorErrors(t *testing.T) {
 	for _, source := range []string{`1 = "1"`, `"a" + "b"`, `true < false`, `[1,"2"] * 3`, `[[1]] + 2`, `[1,2][[true,false]]`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil {
+		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil {
 			t.Errorf("accepted %s", source)
 		}
 	}
@@ -99,7 +98,7 @@ func TestOperatorErrors(t *testing.T) {
 		{"[1] - [2,3]", "list lengths differ"},
 		{"1 / [1,0,2]", "list index 1"},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +129,7 @@ func TestStoredListOperators(t *testing.T) {
 		{"$ * 2", 3}, {"$ + $", 6}, {"[3,6,9] - $", 3}, {"$ - [-1,-2,-3]", 3},
 	} {
 		calls = 0
-		p, err := plan.Compile(parse(t, tc.source), schema, nil, exec.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), schema, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +151,7 @@ func TestStoredListOperators(t *testing.T) {
 		}
 	}
 	calls = 0
-	p, err := plan.Compile(parse(t, "$ + [1]"), schema, nil, exec.Registry{})
+	p, err := plan.Compile(parse(t, "$ + [1]"), schema, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +171,7 @@ func TestStoredListOperators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = plan.Compile(parse(t, "$ + $right"), schema, map[string]expr.Type{"right": schema}, exec.Registry{})
+	p, err = plan.Compile(parse(t, "$ + $right"), schema, map[string]expr.Type{"right": schema}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +197,7 @@ func TestMixedStoredOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, "$ * $scale"), schema, map[string]expr.Type{"scale": types.FloatType}, exec.Registry{})
+	p, err := plan.Compile(parse(t, "$ * $scale"), schema, map[string]expr.Type{"scale": types.FloatType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +218,7 @@ func TestMixedStoredOperands(t *testing.T) {
 
 func TestFloatLiteralSpelling(t *testing.T) {
 	tree := parse(t, "1.2500e+1")
-	p, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
+	p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}

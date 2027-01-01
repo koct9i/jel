@@ -1,10 +1,11 @@
-package exec
+package code
 
 import (
 	"fmt"
 	"slices"
 	"strings"
 
+	valueimpl "github.com/koct9i/jel/code/value"
 	"github.com/koct9i/jel/types"
 )
 
@@ -34,7 +35,7 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 			return nil, fmt.Errorf("%s requires specialization", t)
 		}
 	case OpDescribe:
-		result = descriptionType
+		result = valueimpl.DescriptionType
 		registry := c.registry
 		return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
 			return registry.describe(t, args[0]), nil
@@ -42,27 +43,6 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 	}
 	return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
 }
-
-// TypeOf reflects the selected argument schema without inspecting collection
-// contents. Its argument is evaluated by the caller before invocation.
-func bindTypeOf(signature *types.FuncType) (Intrinsic, bool, error) {
-	params := signature.Parameters()
-	if len(params) != 1 || !signature.Result().Equal(types.TypeType) {
-		return Intrinsic{}, false, fmt.Errorf("TypeOf requires one argument and a type result")
-	}
-	return Intrinsic{Name: "TypeOf", Func: FuncValue{
-		Signature: signature,
-		Apply: func(*Run, Value, []Value) (Value, error) {
-			return params[0], nil
-		},
-	}}, true, nil
-}
-
-var descriptionType = types.RecordOf(map[string]types.Type{
-	"type": types.TypeType, "operator": types.StrType, "overloads": types.ListOf(types.TypeType), "rules": types.ListOf(types.StrType),
-	"signature": types.AnyType, "target": types.AnyType, "slots": types.ListOf(types.AnyType),
-	"commutative": types.AnyType, "associative": types.AnyType, "pure": types.AnyType, "mayFail": types.AnyType, "identity": types.AnyType,
-})
 
 // Describe returns only public type and rule data. It never traverses captures.
 func (r Registry) Describe(v interface{ Type() types.Type }) types.Record {

@@ -87,13 +87,15 @@ uses cost to resolve semantic ambiguity.
 
 `FuncValue` contains a signature and runtime implementation. It has no
 backlink to a compiler or native code tree. Native registration adapters,
-including `exec.Overload` and the native resolver's binding cache, belong to
-[exec](../exec/README.md). Expressions and the planner do not import that engine.
+including `code.Overload` and the native resolver's binding cache, belong to
+[code](../code/README.md). Its subpackages implement the intrinsics, and
+[exec](../exec/README.md) invokes bound functions. Expressions and the planner
+do not import either concrete package.
 
 An expression compiler receives its registry explicitly:
 
 ```go
-compiler := plan.Compiler{Operations: exec.Registry{}}
+compiler := plan.Compiler{Operations: code.Registry{}}
 program, err := compiler.Compile(tree, types.NeverType, nil)
 ```
 

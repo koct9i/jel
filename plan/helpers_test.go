@@ -2,14 +2,14 @@ package plan_test
 
 import (
 	"fmt"
-	"github.com/koct9i/jel/exec"
-	"github.com/koct9i/jel/lang"
-	"github.com/koct9i/jel/plan"
-	"github.com/koct9i/jel/types"
 	"strings"
 	"testing"
 
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
+	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/plan"
+	"github.com/koct9i/jel/types"
 )
 
 func decode(t *testing.T, data string) *expr.Tree {
@@ -100,7 +100,7 @@ func namedImplementation(name string, m plan.Match[expr.Expr]) (*lang.Implementa
 	for i, input := range m.Inputs {
 		args[i] = input.Type()
 	}
-	return exec.NamedImplementation(name, target, args, root.Type(), types.Resolver{})
+	return code.NamedImplementation(name, target, args, root.Type(), types.Resolver{})
 }
 
 type callPlanner func(expr.Expr, lang.FuncValue) (lang.CallFunc, bool)

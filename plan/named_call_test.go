@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
 )
 
 func TestCallCalleeValues(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, source := range []string{
 		`"Add"(1, 2)`,
 		`$name := "Add"; $name(1, 2)`,
@@ -44,7 +44,7 @@ func TestCallCalleeValues(t *testing.T) {
 }
 
 func TestCallRequiresKnownIntrinsicName(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, source := range []string{
 		`$name(1, 2)`,
 		`func($name: str) { $name(1, 2) }("Add")`,
@@ -61,7 +61,7 @@ func TestCallRequiresKnownIntrinsicName(t *testing.T) {
 	}
 	// Runtime-produced names must not execute kernels during compilation.
 	calls := 0
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.name", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.name", Func: lang.FuncValue{
 		Signature: types.Signature(nil, types.StrType),
 		Apply: func(*lang.Run, any, []any) (any, error) {
 			calls++
@@ -79,7 +79,7 @@ func TestCallRequiresKnownIntrinsicName(t *testing.T) {
 }
 
 func TestCallTypeArgumentsRemainValues(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, tc := range []struct {
 		source string
 		want   types.Type
@@ -98,7 +98,7 @@ func TestCallTypeArgumentsRemainValues(t *testing.T) {
 
 func TestNamedCallExecutesOnlyAtRuntime(t *testing.T) {
 	calls := int64(0)
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.next", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.next", Func: lang.FuncValue{
 		Signature: types.Signature(nil, types.IntType),
 		Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
 			if len(args) != 0 {
@@ -132,14 +132,14 @@ func TestNamedCallExecutesOnlyAtRuntime(t *testing.T) {
 func TestNamedCallMatchesStaticTypes(t *testing.T) {
 	left, right := types.Nominal("ID", types.IntType), types.Nominal("ID", types.IntType)
 	first, second := types.OperatorOf("same"), types.OperatorOf("same")
-	var entries []exec.Intrinsic
+	var entries []code.Intrinsic
 	for i, typ := range []types.Type{left, right, first, second, types.TypeType, types.AnyType} {
-		entries = append(entries, exec.Intrinsic{Name: "test.type", Func: lang.FuncValue{
+		entries = append(entries, code.Intrinsic{Name: "test.type", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{typ}, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return int64(i), nil },
 		}})
 	}
-	registry, err := (exec.Registry{}).WithIntrinsics(entries...)
+	registry, err := (code.Registry{}).WithIntrinsics(entries...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestNamedCallMatchesStaticTypes(t *testing.T) {
 
 func TestNamedCallPreparesTheSelectedKernel(t *testing.T) {
 	provider := codeObserver{offered: make(map[string]int), called: make(map[string]int)}
-	c := plan.Compiler{Operations: exec.Registry{}, Provider: provider}
+	c := plan.Compiler{Operations: code.Registry{}, Provider: provider}
 	p := compilePlan(t, c, parse(t, `"Add"(1, 2)`), types.NeverType)
 	if provider.offered["native"] != 1 || len(provider.offered) != 1 || len(provider.called) != 0 {
 		t.Fatal(provider)
@@ -187,7 +187,7 @@ func TestNamedCallPreparesTheSelectedKernel(t *testing.T) {
 
 func TestNamedCallResultUsesOrdinaryCallableViews(t *testing.T) {
 	calls := 0
-	registry, err := (exec.Registry{}).WithIntrinsics(exec.Intrinsic{Name: "test.make.add", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.make.add", Func: lang.FuncValue{
 		Signature: types.Signature(nil, lang.OpAdd),
 		Apply: func(*lang.Run, any, []any) (any, error) {
 			calls++

@@ -6,13 +6,14 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/exec"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/store/generated"
 	"github.com/koct9i/jel/types"
 )
 
-func lookup(t *testing.T, op exec.Op, args ...types.Type) *exec.Executor {
+func lookup(t *testing.T, op code.Op, args ...types.Type) *exec.Executor {
 	t.Helper()
 	e, err := exec.Lookup(op, args...)
 	if err != nil {
@@ -26,7 +27,7 @@ func TestLookup(t *testing.T) {
 	a := types.ListOf(i)
 	v := types.List{int64(2), int64(5)}
 	for _, tc := range []struct {
-		op     exec.Op
+		op     code.Op
 		args   []types.Type
 		result types.Type
 		input  []any
@@ -58,7 +59,7 @@ func TestLookupRejectsUnsupportedSignatures(t *testing.T) {
 	i := types.IntType
 	id := types.Nominal("ID", i)
 	for _, tc := range []struct {
-		op   exec.Op
+		op   code.Op
 		args []types.Type
 	}{
 		{lang.OpAdd, nil}, {lang.OpAdd, []types.Type{i}}, {lang.OpAdd, []types.Type{i, i, i}},
@@ -91,6 +92,65 @@ func TestExecutorReuse(t *testing.T) {
 	}
 }
 
+func TestFuncExecutor(t *testing.T) {
+	type contextKey struct{}
+	calls := 0
+	var observedRun *lang.Run
+	signature := types.Signature([]types.Type{types.IntType}, types.IntType)
+	fn := lang.FuncValue{Signature: signature, Apply: func(run *lang.Run, callee any, args []any) (any, error) {
+		calls++
+		observedRun = run
+		if !callee.(lang.FuncValue).Signature.Equal(signature) {
+			t.Fatal("lost the callable signature")
+		}
+		return args[0].(int64) + run.Context.Value(contextKey{}).(int64), nil
+	}}
+	e, err := exec.New(fn)
+	if err != nil || e == nil {
+		t.Fatal(e, err)
+	}
+	if !e.Type().Equal(types.IntType) || e.Code() != nil {
+		t.Fatal("unexpected function metadata", e.Type(), e.Code())
+	}
+	for _, offset := range []int64{2, 5} {
+		ctx := context.WithValue(t.Context(), contextKey{}, offset)
+		got, err := e.Eval(ctx, int64(3))
+		if err != nil || got != int64(3)+offset {
+			t.Fatal(got, err)
+		}
+	}
+	run := &lang.Run{Context: context.WithValue(t.Context(), contextKey{}, int64(7))}
+	if got, err := e.EvalRun(run, int64(3)); err != nil || got != int64(10) || observedRun != run {
+		t.Fatal(got, err, observedRun)
+	}
+	if _, err := e.Eval(run.Context); err == nil {
+		t.Fatal("accepted a missing operand")
+	}
+	ctx, cancel := context.WithCancel(run.Context)
+	cancel()
+	if _, err := e.Eval(ctx, int64(3)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatal("invoked the function with invalid arguments or a canceled context", calls)
+	}
+}
+
+func TestNewRejectsUnpreparedFuncs(t *testing.T) {
+	fn := lang.FuncValue{Signature: types.Signature(nil, types.IntType), Apply: func(*lang.Run, any, []any) (any, error) {
+		t.Fatal("executed a function during validation")
+		return nil, nil
+	}}
+	for _, invalid := range []lang.FuncValue{
+		{}, {Signature: fn.Signature}, {Apply: fn.Apply},
+		{Signature: new(types.FuncType), Apply: fn.Apply},
+	} {
+		if e, err := exec.New(invalid); err == nil || e != nil {
+			t.Fatal("accepted an unprepared function", e, err)
+		}
+	}
+}
+
 func TestLogicalOperands(t *testing.T) {
 	calls := 0
 	failure := errors.New("right operand failed")
@@ -105,7 +165,7 @@ func TestLogicalOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []exec.Op{lang.OpAnd, lang.OpOr} {
+	for _, op := range []code.Op{lang.OpAnd, lang.OpOr} {
 		e := lookup(t, op, types.BoolType, types.BoolType)
 		stop := op == lang.OpOr
 		for _, operand := range []any{right, s} {
@@ -140,14 +200,5 @@ func TestNavigation(t *testing.T) {
 	got, err := project.Eval(ctx, adults, func(any) (any, error) { return "adult", nil })
 	if err != nil || !project.Type().Equal(types.ListOf(types.StrType)) || !reflect.DeepEqual(got, types.List{"adult"}) {
 		t.Fatal(got, err, project.Type())
-	}
-}
-
-func TestUnsupportedBuiltinDeclaration(t *testing.T) {
-	for _, args := range [][]types.Type{nil, {types.IntType}} {
-		operator := types.NewOperator(types.OperatorDefinition{Name: "Custom", Source: "custom", Arity: len(args), Callable: true, Builtin: true})
-		if _, err := (exec.Registry{}).Checker().Resolve(operator, args...); err == nil {
-			t.Fatal("builtin metadata supplied an implementation for an undeclared builtin")
-		}
 	}
 }

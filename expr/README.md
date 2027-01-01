@@ -118,7 +118,7 @@ tree, err := expr.Parse("1 + 2")
 if err != nil {
     return err
 }
-program, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
+program, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
 ```
 
 See the [compiler and execution guide](../plan/README.md#type-resolution) for type

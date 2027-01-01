@@ -1,9 +1,10 @@
-package exec
+package code
 
 import (
 	"fmt"
 
-	"github.com/koct9i/jel/store/memory"
+	callimpl "github.com/koct9i/jel/code/call"
+	"github.com/koct9i/jel/code/collection"
 	"github.com/koct9i/jel/types"
 )
 
@@ -28,11 +29,7 @@ func mapRule() CallRule {
 			result := types.ListOf(b["R"])
 			return &Code{Form: "MapEach", Overload: Overload{Result: result},
 				Metrics: Metrics{Work: 3, Allocations: 1, Traversals: 1},
-				Call: func(run *Run, _ Value, args []Value) (Value, error) {
-					return mapList(run.Context, args[0], result, func(x any) (any, error) {
-						return callback.Invoke(run, args[1], x)
-					})
-				}}, nil
+				Call:    collection.MapEach(result, callback.Invoke)}, nil
 		},
 		Implementations: []Implementation{vector("ScaleList", OpMul), vector("ShiftList", OpAdd)},
 	}
@@ -40,20 +37,11 @@ func mapRule() CallRule {
 
 func mapRight(k *Code) CallFunc {
 	callback := k.Children[0]
-	op := callback.Child
-	return func(run *Run, _ Value, args []Value) (Value, error) {
-		partial, ok := args[1].(PartialValue)
-		if !ok || len(partial.Captures) != 1 {
-			return nil, fmt.Errorf("expected a right partial")
-		}
-		right := partial.Captures[0]
-		return mapList(run.Context, args[0], k.Result, func(x any) (any, error) {
-			if op == nil {
-				return callback.Invoke(run, partial, x)
-			}
-			return op.Invoke(run, partial.Target, x, right)
-		})
+	var direct callimpl.Invoke
+	if callback.Child != nil {
+		direct = callback.Child.Invoke
 	}
+	return collection.MapRight(k.Result, callback.Invoke, direct)
 }
 
 // canScaleShift restricts fusion to the standard checked Float operations.
@@ -71,27 +59,6 @@ func (c *Checker) canScaleShift(scale, shift *Code) bool {
 			child.Left == types.FloatType && child.Right == types.IntType && child.Result == types.FloatType
 	}
 	return valid(scale, OpMul) && valid(shift, OpAdd)
-}
-
-// ScaleShift applies two checked operations with their original rounding
-// points. Its caller verifies both the signature and capture construction.
-func ScaleShift(scale, shift *Code) CallFunc {
-	mul, add := scale.Children[0].Child, shift.Children[0].Child
-	return func(run *Run, _ Value, args []Value) (Value, error) {
-		m, okM := args[1].(PartialValue)
-		a, okA := args[2].(PartialValue)
-		if !okM || !okA || len(m.Captures) != 1 || len(a.Captures) != 1 {
-			return nil, fmt.Errorf("expected two right partials")
-		}
-		factor, offset := m.Captures[0], a.Captures[0]
-		return mapList(run.Context, args[0], shift.Result, func(x any) (any, error) {
-			v, err := mul.Eval(run, x, factor)
-			if err != nil {
-				return nil, err
-			}
-			return add.Eval(run, v, offset)
-		})
-	}
 }
 
 func reduceRule() CallRule {
@@ -113,42 +80,11 @@ func reduceRule() CallRule {
 }
 
 func reduction(child *Code, direct bool) CallFunc {
-	return func(run *Run, _ Value, args []Value) (Value, error) {
-		next, stop := listReader(run.Context, args[0])
-		defer stop()
-		var acc Value
-		for i := 0; ; i++ {
-			if err := run.Context.Err(); err != nil {
-				return nil, err
-			}
-			item, err, ok := next()
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				if i == 0 {
-					return nil, fmt.Errorf("cannot reduce an empty list without an initial value")
-				}
-				return acc, nil
-			}
-			x, err := Read(run.Context, item)
-			if err != nil {
-				return nil, err
-			}
-			if i == 0 {
-				acc = x
-				continue
-			}
-			if direct && child.Call == nil {
-				acc, err = child.Eval(run, acc, x)
-			} else {
-				acc, err = child.Invoke(run, args[1], acc, x)
-			}
-			if err != nil {
-				return nil, fmt.Errorf("list index %d: %w", i, err)
-			}
-		}
+	invoke := child.Invoke
+	if direct && child.Call == nil {
+		invoke = func(run *Run, _ Value, args ...Value) (Value, error) { return child.Eval(run, args[0], args[1]) }
 	}
+	return collection.Reduce(invoke)
 }
 
 func (c *Checker) builtin(operator Op, args []types.Type) (*Code, error) {
@@ -180,9 +116,7 @@ func lookupRule() CallRule {
 		Requires: []CallConstraint{{m, Args(key), Option(value)}},
 		Build: func(_ Bindings, kids []*Code) (*Code, error) {
 			child := kids[0]
-			return &Code{Form: "lookup", Overload: Overload{Result: child.Result}, Call: func(r *Run, _ Value, a []Value) (Value, error) {
-				return child.Invoke(r, a[0], a[1])
-			}}, nil
+			return &Code{Form: "lookup", Overload: Overload{Result: child.Result}, Call: collection.ApplyMap(child.Invoke)}, nil
 		},
 	}
 }
@@ -195,17 +129,7 @@ func requireRule() CallRule {
 		Requires: []CallConstraint{{m, Args(key), Option(value)}},
 		Build: func(b Bindings, kids []*Code) (*Code, error) {
 			lookup := kids[0]
-			return &Code{Form: "require", Overload: Overload{Result: b["V"]}, Call: func(run *Run, _ Value, args []Value) (Value, error) {
-				option, err := lookup.Invoke(run, args[0], args[1])
-				if err != nil {
-					return nil, err
-				}
-				value, present := option.(interface{ OptionValue() (any, bool) }).OptionValue()
-				if !present {
-					return nil, fmt.Errorf("missing map key %v", args[1])
-				}
-				return value, nil
-			}}, nil
+			return &Code{Form: "require", Overload: Overload{Result: b["V"]}, Call: collection.Require(lookup.Invoke)}, nil
 		},
 	}
 }
@@ -221,22 +145,7 @@ func zipRule() CallRule {
 			child := kids[0]
 			left, right := types.MapOf(vars["K"], vars["A"]), types.MapOf(vars["K"], vars["B"])
 			out := types.MapOf(vars["K"], vars["R"])
-			return &Code{Form: "map.zipExact", Metrics: Metrics{Work: 3, Allocations: 3, Traversals: 2}, Overload: Overload{Result: out}, Call: func(run *Run, _ Value, values []Value) (Value, error) {
-				if values[2] != "exact" {
-					return nil, fmt.Errorf("only exact alignment is supported")
-				}
-				x, err := mapView(left, values[0])
-				if err != nil {
-					return nil, err
-				}
-				y, err := mapView(right, values[1])
-				if err != nil {
-					return nil, err
-				}
-				return memory.ZipExact(run.Context, x, y, out, func(l, r any) (any, error) {
-					return child.Invoke(run, values[3], l, r)
-				})
-			}}, nil
+			return &Code{Form: "map.zipExact", Metrics: Metrics{Work: 3, Allocations: 3, Traversals: 2}, Overload: Overload{Result: out}, Call: collection.ZipWith(left, right, out, child.Invoke)}, nil
 		},
 	}
 }

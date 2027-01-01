@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store/generated"
@@ -68,7 +68,7 @@ func TestFirstClassBuiltins(t *testing.T) {
 		{`$true:=false; (true,$true)`, types.Tuple{true, false}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			c := plan.Compiler{Operations: exec.Registry{}}
+			c := plan.Compiler{Operations: code.Registry{}}
 			source := parse(t, tc.source)
 			before := canonical(t, source)
 			p := compilePlan(t, c, source, types.NeverType)
@@ -93,7 +93,7 @@ func TestBuiltinVariableFallbackCompatibility(t *testing.T) {
 		{`$map([1,2], (*)(_,2))`, types.List{int64(2), int64(4)}},
 		{`$reduce([1,2,3], (+))`, int64(6)},
 	} {
-		p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, tc.source), types.NeverType)
+		p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, tc.source), types.NeverType)
 		if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Fatal(tc.source, got, err)
 		}
@@ -110,7 +110,7 @@ func TestLiteralTypeNamesValidateRuntimeCasts(t *testing.T) {
 		{"unit", types.UnitType, struct{}{}},
 		{"type", types.TypeType, types.IntType},
 	} {
-		c := plan.Compiler{Operations: exec.Registry{}}
+		c := plan.Compiler{Operations: code.Registry{}}
 		names := map[string]types.Type{"value": types.AnyType}
 		source := `$value ~> type<` + tc.name + `>`
 		p, err := c.Compile(parse(t, source), types.NeverType, names)
@@ -128,7 +128,7 @@ func TestLiteralTypeNamesValidateRuntimeCasts(t *testing.T) {
 }
 
 func TestSingletonDescriptorsRequireTypeSyntax(t *testing.T) {
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, source := range []string{
 		`nullType`, `unitType`, `type<nullType>`, `type<unitType>`,
 		`null(null)`, `unit(unit)`, `type<null>(1)`, `type<unit>(1)`,
@@ -150,7 +150,7 @@ func TestExplicitContextAndBuiltinNames(t *testing.T) {
 	}
 	input := types.RecordOf(map[string]types.Type{"map": types.IntType, "int": types.StrType, "true": types.BoolType})
 	value := types.Record{"map": int64(9), "int": "field", "true": flag}
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	p := compilePlan(t, c, parse(t, `(map([1],func($x:int){$x+1}),.map,int(2),.int,true)`), input)
 	p = reloadProgram(t, c, p, input, nil)
 	want := types.Tuple{types.List{int64(2)}, int64(9), int64(2), "field", true}
@@ -180,7 +180,7 @@ func TestDeclaredTypeValuesInBuiltinNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := plan.Compiler{Types: resolver, Operations: exec.Registry{}}
+	c := plan.Compiler{Types: resolver, Operations: code.Registry{}}
 	for _, source := range []string{`lower`, `app.id`, `$T:=app.id; $T`, `type(app.id) ~> type`} {
 		p := compilePlan(t, c, parse(t, source), types.NeverType)
 		p = reloadProgram(t, c, p, types.NeverType, nil)

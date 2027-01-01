@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/types"
@@ -13,7 +13,7 @@ import (
 func TestListAndFuncSyntaxAndExecution(t *testing.T) {
 	list := types.ListOf(types.IntType)
 	fn := types.FuncOf(list, types.IntType)
-	c := plan.Compiler{Operations: exec.Registry{}}
+	c := plan.Compiler{Operations: code.Registry{}}
 	for _, tc := range []struct {
 		source, wire string
 		typ          types.Type
@@ -61,7 +61,7 @@ func TestListAndFuncTypeNames(t *testing.T) {
 	for _, source := range []string{`array<int>`, `function<int,int>`, `function($x:int){$x}`} {
 		tree, err := expr.Parse(source)
 		if err == nil {
-			_, err = plan.Compile(tree, types.NeverType, nil, exec.Registry{})
+			_, err = plan.Compile(tree, types.NeverType, nil, code.Registry{})
 		}
 		if err == nil {
 			t.Fatal("accepted an old type or keyword spelling", source)

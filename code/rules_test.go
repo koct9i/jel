@@ -1,30 +1,30 @@
-package exec_test
+package code_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 var testOp = types.OperatorOf("test")
 
-func testRule(name string, args ...exec.Pattern) exec.CallRule {
-	return exec.CallRule{Name: name, Tier: exec.TierStructural, Callable: exec.OperatorPattern(testOp), Args: args,
-		Build: func(b exec.Bindings, children []*exec.Code) (*exec.Code, error) {
-			return &exec.Code{Form: name, Overload: exec.Overload{Result: types.IntType}, Call: func(*exec.Run, any, []any) (any, error) { return int64(1), nil }}, nil
+func testRule(name string, args ...code.Pattern) code.CallRule {
+	return code.CallRule{Name: name, Tier: code.TierStructural, Callable: code.OperatorPattern(testOp), Args: args,
+		Build: func(b code.Bindings, children []*code.Code) (*code.Code, error) {
+			return &code.Code{Form: name, Overload: code.Overload{Result: types.IntType}, Call: func(*code.Run, any, []any) (any, error) { return int64(1), nil }}, nil
 		}}
 }
 
 func TestCandidateIsolationAndPriorities(t *testing.T) {
-	x := exec.Var("X")
+	x := code.Var("X")
 	same := testRule("same", x, x)
-	other := testRule("other", exec.Any(), x)
+	other := testRule("other", code.Any(), x)
 	target := testOp
-	for _, rules := range [][]exec.CallRule{{same, other}, {other, same}} {
-		reg := must(exec.NewRegistry(nil, rules...))
+	for _, rules := range [][]code.CallRule{{same, other}, {other, same}} {
+		reg := must(code.NewRegistry(nil, rules...))
 		c := reg.Checker()
 		k := must(c.Resolve(target, types.IntType, types.FloatType))
 		if k.Form != "other" {
@@ -34,46 +34,46 @@ func TestCandidateIsolationAndPriorities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	i := exec.Exact(types.IntType)
+	i := code.Exact(types.IntType)
 	exact := testRule("exact", i, i)
-	exact.Tier = exec.TierExact
-	if _, err := exec.NewRegistry(nil, exact, exact); err == nil {
+	exact.Tier = code.TierExact
+	if _, err := code.NewRegistry(nil, exact, exact); err == nil {
 		t.Fatal("duplicate exact rule")
 	}
-	reg := must(exec.NewRegistry(nil, other, exact, same))
+	reg := must(code.NewRegistry(nil, other, exact, same))
 	if k := must(reg.Checker().Resolve(target, types.IntType, types.IntType)); k.Form != "exact" {
 		t.Fatal(k)
 	}
 }
 
 func TestConstraintOrderAndCycles(t *testing.T) {
-	i, f := exec.Exact(types.IntType), exec.Exact(types.FloatType)
-	x, y := exec.Var("X"), exec.Var("Y")
+	i, f := code.Exact(types.IntType), code.Exact(types.FloatType)
+	x, y := code.Var("X"), code.Var("Y")
 	rule := testRule("chain", i)
-	rule.Requires = []exec.CallConstraint{
-		{Callable: exec.OperatorPattern(lang.OpGt), Args: exec.Args(x, i), Result: y},
-		{Callable: exec.OperatorPattern(lang.OpAdd), Args: exec.Args(i, f), Result: x},
+	rule.Requires = []code.CallConstraint{
+		{Callable: code.OperatorPattern(lang.OpGt), Args: code.Args(x, i), Result: y},
+		{Callable: code.OperatorPattern(lang.OpAdd), Args: code.Args(i, f), Result: x},
 	}
 	target := testOp
-	reg := must(exec.NewRegistry(exec.Builtins(), rule))
+	reg := must(code.NewRegistry(code.Builtins(), rule))
 	k := must(reg.Checker().Resolve(target, types.IntType))
 	if k.Children[0].Result != types.BoolType || k.Children[1].Result != types.FloatType {
 		t.Fatal(k.Children)
 	}
 	rule.Requires = rule.Requires[:1]
-	reg = must(exec.NewRegistry(exec.Builtins(), rule))
+	reg = must(code.NewRegistry(code.Builtins(), rule))
 	if _, err := reg.Checker().Resolve(target, types.IntType); err == nil || !strings.Contains(err.Error(), "infer") {
 		t.Fatal(err)
 	}
-	rule.Requires = []exec.CallConstraint{{Callable: exec.OperatorPattern(testOp), Args: exec.Args(i), Result: i}}
-	reg = must(exec.NewRegistry(nil, rule))
+	rule.Requires = []code.CallConstraint{{Callable: code.OperatorPattern(testOp), Args: code.Args(i), Result: i}}
+	reg = must(code.NewRegistry(nil, rule))
 	if _, err := reg.Checker().Resolve(target, types.IntType); err == nil || !strings.Contains(err.Error(), "recursive") {
 		t.Fatal(err)
 	}
 }
 
 func TestCacheIdentity(t *testing.T) {
-	c := exec.Registry{}.Checker()
+	c := code.Registry{}.Checker()
 	i := types.IntType
 	a := must(c.Resolve(lang.OpAdd, i, i))
 	b := must(c.Resolve(lang.OpMul, i, i))
@@ -93,7 +93,7 @@ func TestCacheIdentity(t *testing.T) {
 	if k != must(c.Resolve(types.PartialOf(lang.OpDiv, types.BlankType, i), i)) {
 		t.Fatal("equivalent partial missed cache")
 	}
-	if k := must(c.Resolve(exec.OpMapEach, types.ListOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ListOf(types.FloatType)) {
+	if k := must(c.Resolve(code.OpMapEach, types.ListOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ListOf(types.FloatType)) {
 		t.Fatal(k)
 	}
 }

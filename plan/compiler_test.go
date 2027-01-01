@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/koct9i/jel/exec"
+	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
@@ -43,7 +43,7 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 	} {
 		t.Run(tc.form, func(t *testing.T) {
 			provider := codeObserver{offered: make(map[string]int), called: make(map[string]int)}
-			p, err := (plan.Compiler{Operations: exec.Registry{}, Provider: provider}).Compile(parse(t, tc.source), tc.schema, nil)
+			p, err := (plan.Compiler{Operations: code.Registry{}, Provider: provider}).Compile(parse(t, tc.source), tc.schema, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,10 +58,10 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 	}
 }
 
-type contractRegistry struct{ exec.Registry }
+type contractRegistry struct{ code.Registry }
 
 func (contractRegistry) NewChecker(resolver types.Resolver) lang.Checker {
-	return contractChecker{Checker: exec.Registry{}.NewChecker(resolver), resolver: resolver}
+	return contractChecker{Checker: code.Registry{}.NewChecker(resolver), resolver: resolver}
 }
 
 type contractChecker struct {
@@ -123,9 +123,9 @@ func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 		Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 			return namedImplementation("Add", m)
 		},
-		Emit: func(m plan.Match[expr.Expr], code *lang.Implementation, children []expr.Expr) expr.Expr {
-			callee := &expr.OperatorRef{Op: code.Callable().(*types.OperatorType)}
-			callee.SetType(code.Callable())
+		Emit: func(m plan.Match[expr.Expr], boundCode *lang.Implementation, children []expr.Expr) expr.Expr {
+			callee := &expr.OperatorRef{Op: boundCode.Callable().(*types.OperatorType)}
+			callee.SetType(boundCode.Callable())
 			out := &expr.Call{Callee: callee, Args: children}
 			out.SetType(m.Covered[0].Type())
 			out.SetOrigin(m.Covered[0].Origin())
@@ -133,7 +133,7 @@ func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 			return out
 		},
 	}
-	p, err := (plan.Compiler{Operations: exec.Registry{}, Rewrites: []plan.Rule[expr.Expr]{rule}}).Compile(parse(t, "1 + 2"), types.NeverType, nil)
+	p, err := (plan.Compiler{Operations: code.Registry{}, Rewrites: []plan.Rule[expr.Expr]{rule}}).Compile(parse(t, "1 + 2"), types.NeverType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestExpressionProviderPreservesSignature(t *testing.T) {
 		}, failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (plan.Compiler{Operations: exec.Registry{}, Provider: tc.provider}).Compile(parse(t, `"Add"(1,2)`), types.NeverType, nil)
+			_, err := (plan.Compiler{Operations: code.Registry{}, Provider: tc.provider}).Compile(parse(t, `"Add"(1,2)`), types.NeverType, nil)
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatal(err)
 			}
