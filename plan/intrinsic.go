@@ -28,7 +28,9 @@ func (c *compilation) builtin(name string) (*symbol, error) {
 		}
 		sym = &symbol{name: "$intr", typ: table.Type(), builtin: true, intrinsicMap: true, value: table}
 	} else if value, ok := lang.Builtin(name); ok {
-		sym = &symbol{name: "$" + name, typ: value.Type(), builtin: true, value: value}
+		sym = &symbol{name: name, typ: value.Type, builtin: true, constant: true, value: value.Value}
+	} else if typ, err := c.Types.Resolve(name); err == nil {
+		sym = &symbol{name: name, typ: types.TypeType, builtin: true, constant: true, value: typ}
 	}
 	if sym != nil {
 		if c.builtins == nil {
@@ -178,7 +180,7 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, imp
 		if !strict {
 			return implementation, nil
 		}
-		return nil, fmt.Errorf("intrinsic signature must be a Function, got %s", typ.Resolved())
+		return nil, fmt.Errorf("intrinsic signature must be a function, got %s", typ.Resolved())
 	}
 	if strict {
 		if _, err := c.resolveIntrinsic(name.Text, signature); err != nil {

@@ -275,7 +275,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 	case "@record":
 		obj, ok := payload.(map[string]any)
 		if !ok {
-			return nil, syntax(pos, "expected a Record object")
+			return nil, syntax(pos, "expected a record object")
 		}
 		return decodeRecord(obj, pos, false)
 	case "@type":
@@ -510,7 +510,7 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 		if name == "@record" {
 			fields, ok := payload.(map[string]any)
 			if !ok {
-				return nil, syntax(loc, "expected Record type fields")
+				return nil, syntax(loc, "expected record type fields")
 			}
 			out := typeAt(pos, &RecordType{Fields: make(map[string]TypeExpr, len(fields))})
 			for _, k := range sortedKeys(fields) {

@@ -23,6 +23,20 @@ func (s scope) declare(p expr.Parameter) (expr.Parameter, *symbol, error) {
 	return p, sym, nil
 }
 
+// Qualified type declarations share the builtin namespace. Explicit context
+// and lexical paths never participate in this lookup.
+func builtinPath(e expr.Expr) (string, bool) {
+	switch n := e.(type) {
+	case *expr.Ref:
+		return n.Name, n.Builtin
+	case *expr.Field:
+		if base, ok := builtinPath(n.Base); ok {
+			return base + "." + n.Name, true
+		}
+	}
+	return "", false
+}
+
 func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 	var out expr.Expr
 	a := &annotation{}
@@ -31,13 +45,13 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 		if n.Text != "-0" && !strings.ContainsAny(n.Text, ".eE") {
 			v, err := strconv.ParseInt(n.Text, 10, 64)
 			if err != nil {
-				return nil, fmt.Errorf("%s: literal %s overflows Int", n.Origin(), n.Text)
+				return nil, fmt.Errorf("%s: literal %s overflows int", n.Origin(), n.Text)
 			}
 			out = &expr.Integer{N: v}
 		} else {
 			v, err := strconv.ParseFloat(n.Text, 64)
 			if err != nil {
-				return nil, fmt.Errorf("%s: literal %s overflows Float", n.Origin(), n.Text)
+				return nil, fmt.Errorf("%s: literal %s overflows float", n.Origin(), n.Text)
 			}
 			out, a.number = &expr.Number{Text: n.Text}, v
 		}
@@ -168,8 +182,22 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, fmt.Errorf("%s: %w", n.Origin(), err)
 		}
 		return t, nil
+	case *expr.Field:
+		if name, ok := builtinPath(n); ok {
+			if typ, err := s.resolver.Resolve(name); err == nil {
+				value := typeAt(n.Origin(), &expr.TypeName{Name: name})
+				value.SetResolved(typ)
+				value.SetOriginal(e)
+				return value, nil
+			}
+		}
+		base, err := c.resolve(n.Base, s)
+		if err != nil {
+			return nil, err
+		}
+		out = &expr.Field{Base: base, Name: n.Name}
 	case *expr.Integer, *expr.String, *expr.Boolean, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
-		*expr.ArrayExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Field, *expr.Call, *expr.IntrinsicCall:
+		*expr.ArrayExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Call, *expr.IntrinsicCall:
 		children := expr.Children(e)
 		for i, child := range children {
 			x, err := c.resolve(child, s)

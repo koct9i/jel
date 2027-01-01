@@ -56,7 +56,7 @@ type MapExpr struct {
 type Ref struct {
 	Info
 	Name string
-	// Builtin bypasses lexical shadowing for compiler-generated references.
+	// Builtin denotes a bare name and bypasses lexical and context bindings.
 	Builtin bool
 }
 

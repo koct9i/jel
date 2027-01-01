@@ -13,7 +13,7 @@ methods expose original syntax and annotation setters for other layers. Concrete
 nodes keep the same representation when viewed through either interface.
 
 ```go
-tree, err := expr.Parse(`users[age >= $minimum].name`)
+tree, err := expr.Parse(`.users[.age >= $minimum].name`)
 if err != nil {
     return err
 }
@@ -36,10 +36,13 @@ are preserved. `Tree` also implements `json.Marshaler` and `json.Unmarshaler`.
 Go's `json.Marshal` may HTML-escape operator characters; use `EncodeJSON` for
 readable canonical bytes.
 
-`{"@builtin":"name"}` is an explicit builtin reference. It uses `Ref` with
-`Builtin: true` and retains its binding under lexical shadowing. Named-call
-compaction preserves this distinction. The compiler uses these references
-when materializing intrinsic function values through the builtin registry.
+Bare names are builtin references. `map` and `int` use `Ref` with
+`Builtin: true`, encoded as `{"@builtin":"map"}` or `{"@builtin":"int"}`.
+`$name` remains lexical; `$.name` and its shorthand `.name` read the current
+input or collection item. These bindings remain distinct under lexical
+shadowing and JSON loading.
+Builtin constants `true`, `false`, `null` and `unit` use the same resolution
+path and retain compact literal JSON encodings.
 
 The parser preserves each number's original spelling. Compilation treats
 plain signed 64-bit integers as Int and rejects larger integer literals.
@@ -51,25 +54,34 @@ and reports overflow. Serialized syntax retains the original spelling.
 from paths, filters and calls through prefix negation (`-`, `not`), multiplicative
 arithmetic, additive arithmetic, comparisons, `and`, `or`, ascription and
 pipelines, in that order. Strings use JSON quoting; arbitrary field labels can be written as
-`$."two words"`. Line and block comments are accepted. A directly signed numeric
+`."two words"` or `$."two words"`. A leading dot starts a context field; a dot
+after an expression continues that expression's path. Line and block comments
+are accepted. A directly signed numeric
 token such as `-1` is a literal; `-(1)` is a unary operation. Grouping parentheses
 disappear from the tree.
 
-`Format` preserves canonical syntax through parsing. `@builtin` references,
-contextual parameters, `@guard` and zero-binding
+`Format` preserves canonical syntax through parsing and uses `.name` for current
+context fields. Contextual parameters, `@guard` and zero-binding
 `@block` nodes have only JSON spellings; formatting them
 returns an error. Optional fields, refinements and generic declarations remain
 outside the draft type grammar. Named generic type constructors remain
 unresolved until compilation. Built-in constructors have checked arities.
 
-`type(T)` is a first-class type value, encoded as `{"@type":...}`. A known
-type value is callable with one value argument: `Int(value)` and
-`Array<Int>(value)` are checked casts, equivalent to `value ~> Int` and
-`value ~> Array<Int>`. Named types whose final component starts with a capital
-letter may appear directly as callees; other descriptors and names beginning
-with a keyword use `type(T)(value)`.
-Lexical aliases work too: `$T := type(Int); $T(value)`. Use `$.Int(value)`
-or `$.type(value)` to call context fields with conflicting names. Type calls
+`type<T>` is a first-class type value, encoded as `{"@type":...}`. A known
+type value is callable with one value argument: `int(value)` and
+`array<int>(value)` are checked casts, equivalent to `value ~> int` and
+`value ~> array<int>`. Named types are ordinary builtin values, regardless of
+capitalization; parameterized descriptors such as `array<int>` are also values.
+Calling the meta-type performs reflection: `type(3)` yields `int`, while
+`type(int)` and `type(type)` yield `type`. Explicit literals use `type<T>`;
+for example, `type<{a: int}>` is a record descriptor, whereas `type({a: int})`
+reflects a record containing a type value. A pipeline target `x ~> type`
+remains a checked cast; `x ~> type()` performs reflection.
+`type<T>` remains available for structural descriptors and names that conflict
+with grammar keywords. Lexical aliases work too: `$T := int; $T(value)`.
+The singleton types use `null` and `unit` in type syntax. Their descriptors
+are `type<null>` and `type<unit>` in expressions; the bare names remain values.
+Use `.int(value)` or `.type(value)` to call current context fields. Type calls
 require a compile-time type value and do not accept blank arguments.
 
 `NewTree` validates generated syntax. `Normalize` creates a canonical tree;
@@ -112,11 +124,11 @@ resolution, evaluation, custom providers and rewrite rules.
 `IntrinsicCall{Name: "Add", Args: ...}` represents the special operator `Ic`.
 Its JSON is `{"Ic":["Add",1,2]}` and its text is `Ic("Add", 1, 2)`.
 The first operand must be a nonempty literal name. An optional second type value
-selects the result, as in `{"Ic":["Add",{"@type":"Int"},1,2]}`. It is held in
+selects the result, as in `{"Ic":["Add",{"@type":"int"},1,2]}`. It is held in
 `Result TypeExpr` and is not passed. Only `Args` are evaluated and passed, once
 from left to right. Static argument types and the optional result type match
 the registry signature exactly. In text, a result selector is written as
-`Ic("Add", type(Int), 1, 2)`. To pass a type value as the first kernel argument, include
+`Ic("Add", type<int>, 1, 2)`. To pass a type value as the first kernel argument, include
 the result selector before it.
 Names do not resolve through lexical bindings. Blanks are invalid in `Ic`.
 `Children` visits the optional result type and the arguments; the name is syntax
@@ -135,7 +147,7 @@ The checks inspect raw references for native Int values or partials with one
 native Int capture. They never fetch stored scalars. Exactly one branch runs.
 `Children`, `Walk`, `Rebuild` and `Clone` include checks and both branches.
 
-In type syntax, `Partial<Target, _, Captured, ...>` describes the target and
+In type syntax, `partial<Target, _, Captured, ...>` describes the target and
 ordered argument slots. `_` is valid only as a partial slot. Program JSON
 contains resolved parameter types and named kernel applications, allowing the
 same node vocabulary to represent source and executable programs.
@@ -166,18 +178,18 @@ named intrinsic's arguments. A type target performs a checked cast or supplies
 an expected type for inference:
 
 ```jel
-(1, 2) ~> "Add" ~> Int
-function($x) { $x } ~> Function<Int, Int>
+(1, 2) ~> "Add" ~> int
+function($x) { $x } ~> function<int, int>
 ```
 
 ```json
-{"~>":[{"@tuple":[1,2]},"Add",{"@type":"Int"}]}
+{"~>":[{"@tuple":[1,2]},"Add",{"@type":"int"}]}
 ```
 
 A type immediately following an intrinsic target participates in result
 overload matching before ambiguity is reported. When the result is already
 determined, the compiler checks whether it admits the cast instead. Pipeline
-type targets can omit the `type(...)` wrapper. Pipelines retain their source structure
+type targets can omit the `type<...>` wrapper. Pipelines retain their source structure
 through the codec; checking expands them into the executable expression core.
 
 Pipeline targets may reference lexical constants containing a String or Type.

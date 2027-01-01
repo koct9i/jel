@@ -22,7 +22,7 @@ func NewScalar[V any](schema types.Type, generate func(context.Context) (V, erro
 // Each successful access invokes generate once and validates its result.
 func NewArray[V any](schema types.Type, n int, generate func(context.Context, int) (V, error)) (store.Array[V], error) {
 	if generate == nil {
-		return nil, fmt.Errorf("missing Array generator")
+		return nil, fmt.Errorf("missing array generator")
 	}
 	return collection.NewArray(schema, n, func(ctx context.Context, i int) (V, error) {
 		item, err := generate(ctx, i)
@@ -37,7 +37,7 @@ func NewArray[V any](schema types.Type, n int, generate func(context.Context, in
 // generate, which receives the stored key and must return a value of V.
 func NewMap[K, V any](schema types.Type, keys []K, generate func(context.Context, K) (V, error)) (store.SizedMap[K, V], error) {
 	if generate == nil {
-		return nil, fmt.Errorf("missing Map generator")
+		return nil, fmt.Errorf("missing map generator")
 	}
 	return collection.NewMap(schema, keys, func(ctx context.Context, _ int, key K) (V, error) {
 		item, err := generate(ctx, key)

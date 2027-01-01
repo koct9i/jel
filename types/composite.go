@@ -109,7 +109,7 @@ func (t *MapType) check(depth int) error {
 		return err
 	}
 	if !t.Key().Keyable() {
-		return fmt.Errorf("Map key type %s is not keyable", t.Key())
+		return fmt.Errorf("map key type %s is not keyable", t.Key())
 	}
 	return nil
 }
@@ -250,10 +250,10 @@ func TupleOf(elements ...Type) *TupleType {
 	}
 	return t
 }
-func (t *TupleType) String() string { return "Tuple<" + t.join(", ") + ">" }
+func (t *TupleType) String() string { return "tuple<" + t.join(", ") + ">" }
 func (t *TupleType) check(depth int) error {
 	if len(t.args) == 0 {
-		return fmt.Errorf("Tuple requires at least one type")
+		return fmt.Errorf("tuple requires at least one type")
 	}
 	return t.listType.check(depth)
 }

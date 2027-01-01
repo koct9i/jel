@@ -30,7 +30,7 @@ func NewArray[V any](schema types.Type, items []V) (store.Array[V], error) {
 	}
 	for i, item := range items {
 		if err := schema.Element().Validate(item); err != nil {
-			return nil, fmt.Errorf("Array index %d: %w", i, err)
+			return nil, fmt.Errorf("array index %d: %w", i, err)
 		}
 	}
 	return a, nil
@@ -51,7 +51,7 @@ func NewMap[K, V any](schema types.Type, entries []store.Entry[K, V]) (store.Siz
 	}
 	for i, item := range items {
 		if err := schema.Value().Validate(item); err != nil {
-			return nil, fmt.Errorf("Map entry %d: %w", i, err)
+			return nil, fmt.Errorf("map entry %d: %w", i, err)
 		}
 	}
 	return m, nil
@@ -72,7 +72,7 @@ func Materialize[K, V any](ctx context.Context, src store.Collection[K, V]) (sto
 				return nil, err
 			}
 			if any(entry.Key) != int64(len(items)) {
-				return nil, fmt.Errorf("expected Array index %d, got %v", len(items), entry.Key)
+				return nil, fmt.Errorf("expected array index %d, got %v", len(items), entry.Key)
 			}
 			items = append(items, entry.Value)
 		}
@@ -87,7 +87,7 @@ func Materialize[K, V any](ctx context.Context, src store.Collection[K, V]) (sto
 		if view, ok := store.Wrap(a).(store.Collection[K, V]); ok {
 			return view, nil
 		}
-		return nil, fmt.Errorf("expected int64 Array keys")
+		return nil, fmt.Errorf("expected int64 array keys")
 	case types.KindMap:
 		var entries []store.Entry[K, V]
 		for entry, err := range src.Entries(ctx) {

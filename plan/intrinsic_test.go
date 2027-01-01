@@ -16,7 +16,7 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-const intAddKey = `{"name":"Add","signature":{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}}`
+const intAddKey = `{"name":"Add","signature":{"@type":{"->":[{"tuple":["int","int"]},"int"]}}}`
 
 func intrinsicRootJSON(t *testing.T, p *plan.Program) []byte {
 	t.Helper()
@@ -41,18 +41,18 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 		{`$intr("Eq")("a", "a")`, true},
 		{`Ic("Add", 1, 2)`, int64(3)},
 		{`Ic("Add", 1, 2.5)`, float64(3.5)},
-		{`Ic("Add", 1, 2) : Number`, int64(3)},
-		{`Ic("Add", 1, 2) : Any`, int64(3)},
+		{`Ic("Add", 1, 2) : number`, int64(3)},
+		{`Ic("Add", 1, 2) : any`, int64(3)},
 		{`Ic("Eq", "a", "a")`, true},
 		{`Ic("Add", Ic("Mul", 2, 3), 4)`, int64(10)},
 		{`$intr := 0; Ic("Add", 1, 2)`, int64(3)},
-		{`($intr("Add") : Function<(Int, Int), Int>)(1, 2)`, int64(3)},
+		{`($intr("Add") : function<(int, int), int>)(1, 2)`, int64(3)},
 		{`$f := $intr("Add"); $f(1, 2)`, int64(3)},
 		{`$registry := $intr; $registry("Add")(1, 2)`, int64(3)},
-		{`$f := ($intr("Add") : Function<(Int, Int), Int>)(_, 2); $f(5)`, int64(7)},
-		{`$map([1, 2], ($intr("Add") : Function<(Int, Int), Int>)(_, 2))`, types.Array{int64(3), int64(4)}},
+		{`$f := ($intr("Add") : function<(int, int), int>)(_, 2); $f(5)`, int64(7)},
+		{`$map([1, 2], ($intr("Add") : function<(int, int), int>)(_, 2))`, types.Array{int64(3), int64(4)}},
 		{`$map([1, 2], $intr("Add")(_, 2))`, types.Array{int64(3), int64(4)}},
-		{`$require := function($a: Any, $b: Any) { 999 }; $intr("Add")(1, 2)`, int64(3)},
+		{`$require := function($a: any, $b: any) { 999 }; $intr("Add")(1, 2)`, int64(3)},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
@@ -126,7 +126,7 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 	}
 	for _, wire := range []string{
 		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, "Add", "missing", 1) + `]}`,
-		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, `},"Int"]`, `},"String"]`, 1) + `]}`,
+		`{"$require":[{"$":"intr"},` + strings.Replace(intAddKey, `},"int"]`, `},"string"]`, 1) + `]}`,
 	} {
 		if _, err := plan.Compile(decode(t, wire), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
 			t.Fatal("accepted a missing signature key", wire, err)
@@ -154,12 +154,12 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 		}
 	}
 	for _, source := range []string{
-		`($intr("test.result.v1") : Function<Int, String>)(1)`,
-		`$f : Function<Int, String> := $intr("test.result.v1"); $f(1)`,
-		`$f := $intr("test.result.v1"); ($f : Function<Int, String>)(1)`,
-		`Ic("test.result.v1", 1) : String`,
-		`$value : String := Ic("test.result.v1", 1); $value`,
-		`(function($value: String) { $value })(Ic("test.result.v1", 1) : String)`,
+		`($intr("test.result.v1") : function<int, string>)(1)`,
+		`$f : function<int, string> := $intr("test.result.v1"); $f(1)`,
+		`$f := $intr("test.result.v1"); ($f : function<int, string>)(1)`,
+		`Ic("test.result.v1", 1) : string`,
+		`$value : string := Ic("test.result.v1", 1); $value`,
+		`(function($value: string) { $value })(Ic("test.result.v1", 1) : string)`,
 	} {
 		p, err := plan.Compile(parse(t, source), types.NeverType, nil, registry)
 		if err != nil {
@@ -176,7 +176,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 			}
 		}
 	}
-	p, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"String"},1]}`), types.NeverType, nil, registry)
+	p, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"string"},1]}`), types.NeverType, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 	if got, err := p.Eval(nil, nil); err != nil || got != "selected" {
 		t.Fatal(got, err)
 	}
-	if _, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"Bool"},1]}`), types.NeverType, nil, registry); err == nil {
+	if _, err := plan.Compile(decode(t, `{"Ic":["test.result.v1",{"@type":"bool"},1]}`), types.NeverType, nil, registry); err == nil {
 		t.Fatal("accepted a missing result overload")
 	}
 }
@@ -281,7 +281,7 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 }
 
 func TestIntrinsicShadowingAndErrors(t *testing.T) {
-	source := `$intr := function($name: String) { function($a: Int, $b: Int) { 77 } }; $intr("Add")(1, 2)`
+	source := `$intr := function($name: string) { function($a: int, $b: int) { 77 } }; $intr("Add")(1, 2)`
 	p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestIntrinsicFunctionSignatures(t *testing.T) {
 		{`Ic("test.tuple", $tuple)`, 5},
 		{`$intr("test.operator")((+))`, 7},
 		{`Ic("test.operator", (+))`, 7},
-		{`($intr("test.callback") : Function<Function<Int, Int>, Int>)(function($x) { $x + 1 })`, 5},
+		{`($intr("test.callback") : function<function<int, int>, int>)(function($x) { $x + 1 })`, 5},
 		{`Ic("test.callback", function($x) { $x + 1 })`, 5},
 		{`$f := function($x) { $x + 1 }; Ic("test.callback", $f)`, 5},
 	} {
@@ -387,7 +387,7 @@ func TestIntrinsicLookupChecksRefinedType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "expected Function") {
+	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "expected function") {
 		t.Fatal("returned a value outside the refined type", err)
 	}
 }
@@ -417,8 +417,8 @@ func (c invalidFactoryChecker) BindIntrinsic(name string, signature *types.Funct
 }
 
 func TestIntrinsicResolverValidatesFactory(t *testing.T) {
-	tree := decode(t, `{"$require":[{"$":"intr"},{"name":"test.invalidFactory.v1","signature":{"@type":{"->":["Int","Int"]}}}]}`)
-	if _, err := plan.Compile(tree, types.NeverType, nil, invalidFactoryRegistry{}); err == nil || !strings.Contains(err.Error(), "must return a Function") {
+	tree := decode(t, `{"$require":[{"$":"intr"},{"name":"test.invalidFactory.v1","signature":{"@type":{"->":["int","int"]}}}]}`)
+	if _, err := plan.Compile(tree, types.NeverType, nil, invalidFactoryRegistry{}); err == nil || !strings.Contains(err.Error(), "must return a function") {
 		t.Fatal("accepted an invalid constructor from a resolver", err)
 	}
 }

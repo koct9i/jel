@@ -157,7 +157,8 @@ type parser struct {
 // Parse reads Jel expression syntax, including paths, calls, pipelines, blocks,
 // functions and type ascriptions. Strings use JSON quoting. Quoted path labels
 // can be written as $."two words".
-// Type values use type(T); capitalized names can be used directly as type callees.
+// Bare names denote builtins; .field and $.field read the current context.
+// Type literals use type<T>; type(value) reflects the argument's type.
 func Parse(src string) (*Tree, error) {
 	if !utf8.ValidString(src) {
 		return nil, syntax("1:1", "source is not valid UTF-8")
@@ -276,14 +277,14 @@ func (p *parser) prefix() (Expr, error) {
 	case tIdent:
 		switch t.text {
 		case "type":
-			if !p.take("(") {
-				return at(t.pos, &Field{Base: at(t.pos, &Ref{}), Name: t.text}), nil
+			if !p.take("<") {
+				return p.namedValue(t)
 			}
 			typ, err := p.typ(0)
 			if err != nil {
 				return nil, err
 			}
-			return typ, p.expect(")")
+			return typ, p.expect(">")
 		case "Ic":
 			if err := p.expect("("); err != nil {
 				return nil, err
@@ -306,17 +307,17 @@ func (p *parser) prefix() (Expr, error) {
 				}
 			}
 			return call, nil
-		case "true", "false":
-			return at(t.pos, &Boolean{Value: t.text == "true"}), nil
-		case "null":
-			return at(t.pos, &Null{}), nil
 		case "none":
 			return at(t.pos, &None{}), nil
-		case "unit":
-			return at(t.pos, &Unit{}), nil
 		case "map":
-			return p.mapExpr(t.pos)
+			if p.is("{") {
+				return p.mapExpr(t.pos)
+			}
+			return p.namedValue(t)
 		case "function":
+			if p.is("<") {
+				return p.namedValue(t)
+			}
 			return p.function(t.pos)
 		case "not":
 			e, err := p.expr(8)
@@ -326,16 +327,13 @@ func (p *parser) prefix() (Expr, error) {
 		case "and", "or":
 			return nil, syntax(t.pos, "expected expression")
 		default:
-			saved := p.i - 1
-			p.i = saved
-			if typ, err := p.typ(0); err == nil && p.is("(") && typeCallSyntax(typ) {
-				return typ, nil
-			}
-			p.i = saved + 1
-			return at(t.pos, &Field{Base: at(t.pos, &Ref{}), Name: t.text}), nil
+			return p.namedValue(t)
 		}
 	case tSymbol:
 		switch t.text {
+		case ".":
+			name, err := p.label()
+			return at(t.pos, &Field{Base: at(t.pos, &Ref{}), Name: name}), err
 		case "$":
 			name := ""
 			if p.tok().kind == tIdent && t.end == p.tok().start {
@@ -392,19 +390,23 @@ func (p *parser) prefix() (Expr, error) {
 	return nil, syntax(t.pos, "expected expression, got %q", t.text)
 }
 
-// A bare type is unambiguous in a pipeline target position. Calls keep their
-// ordinary expression grammar, including calls through contextual fields.
-func (p *parser) pipelineTarget(min int) (Expr, error) {
-	saved := p.i
-	tryType := p.is("{") || p.is("(")
-	if p.tok().kind == tIdent && p.tokens[p.i+1].text != "(" {
-		switch p.tok().text {
-		case "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or", "Ic":
-		default:
-			tryType = true
+func (p *parser) namedValue(t token) (Expr, error) {
+	saved := p.i - 1
+	p.i = saved
+	if typ, err := p.typ(0); err == nil {
+		if _, applied := typ.(*TypeApply); applied {
+			return typ, nil
 		}
 	}
-	if tryType {
+	p.i = saved + 1
+	return at(t.pos, &Ref{Name: t.text, Builtin: true}), nil
+}
+
+// Structural type targets retain their type grammar. Named targets use the
+// same builtin or lexical reference syntax as any other expression.
+func (p *parser) pipelineTarget(min int) (Expr, error) {
+	saved := p.i
+	if p.is("{") || p.is("(") {
 		if typ, err := p.typ(0); err == nil {
 			switch p.tok().text {
 			case "", "~>", ")", "]", "}", ",", ";":
@@ -522,7 +524,7 @@ func (p *parser) record(pos string) (Expr, error) {
 			return nil, err
 		}
 		if _, exists := out.Fields[name]; exists {
-			return nil, syntax(loc, "duplicate Record field %q", name)
+			return nil, syntax(loc, "duplicate record field %q", name)
 		}
 		if err := p.expect(":"); err != nil {
 			return nil, err
@@ -714,7 +716,7 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 				}
 				args = append(args, arg)
 			}
-			t = typeAt(start.pos, &TypeApply{Name: "Tuple", Args: args})
+			t = typeAt(start.pos, &TypeApply{Name: "tuple", Args: args})
 		}
 		return t, p.expect(")")
 	}
@@ -777,7 +779,7 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 			return nil, err
 		}
 	}
-	if name == "Function" {
+	if name == "function" {
 		name = "->"
 	}
 	if err := typeArity(name, len(args), len(args) != 1, start.pos); err != nil {

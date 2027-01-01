@@ -59,18 +59,18 @@ func TestExecutableRoundTrip(t *testing.T) {
 		`[[1,2],[3]].($[$>1].($*2))`,
 		`$__jel_context_0 := 7; [[1,2]].($[$>1].($+$__jel_context_0))`,
 		`$f:=function($a,$b){$a+$b};$f(1,2)`,
-		`$f:=(+) : Function<(Int,Int),Int>; $f(1,2)`,
+		`$f:=(+) : function<(int,int),int>; $f(1,2)`,
 		`$f:=(*)(_,2); $f(3)`,
-		`$f:=function($x:Function<Int,Int>){$x(3)};$f((* )(_,2))`,
+		`$f:=function($x:function<int,int>){$x(3)};$f((* )(_,2))`,
 		`$f:=function($x,$y){$x+$y};$g:=$f(_,2);$g(4)`,
 		`$map([1,2], function($x){$x + 1})`,
 		`$reduce([1,2,3],(+))`,
 		`$reduce([2,3,4],(*))`,
 		`([1,2] * 2) > 3`,
 		`$map($map([1.5,2.5],(*)(_,2)),(+)(_,3))`,
-		`$intr := function($x:Int){$x+1}; $require:=function($x:Int){$x+2}; $intr(1)+$require(2)`,
+		`$intr := function($x:int){$x+1}; $require:=function($x:int){$x+2}; $intr(1)+$require(2)`,
 		`$intr("Add")(1,2)`,
-		`$describe((+) : Function<(Int,Int),Int>).commutative`,
+		`$describe((+) : function<(int,int),int>).commutative`,
 	} {
 		t.Run(source, func(t *testing.T) {
 			c := plan.Compiler{Operations: exec.Registry{}}
@@ -182,7 +182,7 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 				t.Fatal(stored, overflow, reads)
 			}
 			if overflow {
-				if err == nil || !strings.Contains(err.Error(), "Array index 1") {
+				if err == nil || !strings.Contains(err.Error(), "array index 1") {
 					t.Fatal(result, err)
 				}
 			} else {

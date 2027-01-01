@@ -32,7 +32,7 @@ func TestFloatArithmetic(t *testing.T) {
 			op := lookup(t, tc.op, args.left, args.right)
 			got, err := op.Eval(t.Context(), args.a, args.b)
 			if err != nil || op.Type() != types.FloatType || got != args.want {
-				t.Errorf("%v %s %v got %v (%s), %v, want %v (Float)", args.a, tc.op, args.b, got, op.Type(), err, args.want)
+				t.Errorf("%v %s %v got %v (%s), %v, want %v (float)", args.a, tc.op, args.b, got, op.Type(), err, args.want)
 			}
 		}
 	}

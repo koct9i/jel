@@ -15,7 +15,7 @@ func TestBlanks(t *testing.T) {
 		}
 	}
 	if !exec.Blank().Match(types.BlankType, nil) || exec.Blank().Match(types.AnyType, nil) || exec.Exact(types.AnyType).Match(types.IntType, nil) {
-		t.Fatal("wrong blank or Any match")
+		t.Fatal("wrong blank or any match")
 	}
 	p := exec.Partial(exec.OperatorPattern(lang.OpMul), exec.Blank(), exec.Var("T"))
 	b := exec.Bindings{}

@@ -202,11 +202,27 @@ func (c *compilation) bindTypeCall(n *expr.Call, target types.Type) (types.Type,
 	if _, blank := n.Args[0].(*expr.Blank); blank {
 		return types.InvalidType, fmt.Errorf("type call requires a value argument")
 	}
-	typ, err := c.typeSyntax(target, n.Callee.Origin())
-	if err != nil {
-		return types.InvalidType, err
+	var expanded expr.Expr
+	var err error
+	if target.Equal(types.TypeType) {
+		actual, checkErr := c.check(n.Args[0])
+		if checkErr != nil {
+			return types.InvalidType, checkErr
+		}
+		if _, known := c.constantValue(n.Args[0]); known {
+			// Reflecting a pure literal needs no runtime work. Effectful
+			// arguments remain eager inputs to the ordinary named intrinsic.
+			expanded, err = c.typeSyntax(actual, n.Origin())
+		} else {
+			expanded, err = c.intrinsicCall("TypeOf", types.Signature([]types.Type{actual}, types.TypeType), n.Args)
+		}
+	} else {
+		var typ expr.TypeExpr
+		typ, err = c.typeSyntax(target, n.Callee.Origin())
+		if err == nil {
+			expanded, err = c.cast(n.Args[0], typ)
+		}
 	}
-	expanded, err := c.cast(n.Args[0], typ)
 	if err != nil {
 		return types.InvalidType, err
 	}

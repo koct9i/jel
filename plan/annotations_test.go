@@ -10,7 +10,7 @@ import (
 )
 
 func TestCheckedExprTypes(t *testing.T) {
-	tree, err := expr.Parse("1 : Number")
+	tree, err := expr.Parse("1 : number")
 	if err != nil {
 		t.Fatal(err)
 	}

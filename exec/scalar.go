@@ -38,7 +38,7 @@ func builtinOperations() map[Op]Operation {
 				Binary(types.BoolNative, types.BoolNative, types.BoolNative, func(a, b bool) bool { return (a == b) == equal }),
 				Overload{Left: types.NullType, Right: types.NullType, Result: types.BoolType, Eval: func(_ *Run, a, b any) (any, error) {
 					if a != nil || b != nil {
-						return nil, fmt.Errorf("expected Null operands, got %T and %T", a, b)
+						return nil, fmt.Errorf("expected null operands, got %T and %T", a, b)
 					}
 					return equal, nil
 				}},
@@ -98,7 +98,7 @@ func ordered[T cmp.Ordered](op Op, t types.Native[T]) []Overload {
 func scaleDuration(d time.Duration, n int64) (time.Duration, error) {
 	v, err := mulInt(int64(d), n)
 	if err != nil {
-		return 0, errors.New("scaling overflows Duration")
+		return 0, errors.New("scaling overflows duration")
 	}
 	return time.Duration(v), nil
 }
@@ -106,12 +106,12 @@ func scaleDuration(d time.Duration, n int64) (time.Duration, error) {
 func divideDuration(d time.Duration, n int64) (time.Duration, error) {
 	v, err := divInt(int64(d), n)
 	if err == errOverflow {
-		return 0, errors.New("division overflows Duration")
+		return 0, errors.New("division overflows duration")
 	}
 	return time.Duration(v), err
 }
 
-var errOverflow = errors.New("arithmetic overflows Int")
+var errOverflow = errors.New("arithmetic overflows int")
 
 type number interface{ int64 | float64 }
 
@@ -170,24 +170,24 @@ var unaryOps = map[unarySignature]func(any) (any, error){
 	{OpSub, types.KindInt}: func(x any) (any, error) {
 		v, ok := x.(int64)
 		if !ok {
-			return nil, fmt.Errorf("expected Int, got %T", x)
+			return nil, fmt.Errorf("expected int, got %T", x)
 		}
 		if v == math.MinInt64 {
-			return nil, errors.New("integer negation overflows Int")
+			return nil, errors.New("integer negation overflows int")
 		}
 		return -v, nil
 	},
 	{OpSub, types.KindFloat}: func(x any) (any, error) {
 		v, ok := x.(float64)
 		if !ok {
-			return nil, fmt.Errorf("expected Float, got %T", x)
+			return nil, fmt.Errorf("expected float, got %T", x)
 		}
 		return checkedFloat(-v)
 	},
 	{lang.OpNot, types.KindBool}: func(x any) (any, error) {
 		b, ok := x.(bool)
 		if !ok {
-			return nil, fmt.Errorf("expected Bool, got %T", x)
+			return nil, fmt.Errorf("expected bool, got %T", x)
 		}
 		return !b, nil
 	},
@@ -195,7 +195,7 @@ var unaryOps = map[unarySignature]func(any) (any, error){
 
 func checkedFloat(v float64) (float64, error) {
 	if math.IsInf(v, 0) || math.IsNaN(v) {
-		return 0, errors.New("non-finite Float result")
+		return 0, errors.New("non-finite float result")
 	}
 	return v, nil
 }

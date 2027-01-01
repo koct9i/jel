@@ -25,7 +25,7 @@ func mapArray(ctx context.Context, src any, result types.Type, apply func(any) (
 			v, err = apply(v)
 		}
 		if err != nil {
-			return nil, false, fmt.Errorf("Array index %d: %w", i, err)
+			return nil, false, fmt.Errorf("array index %d: %w", i, err)
 		}
 		i++
 		return v, true, nil
@@ -109,7 +109,7 @@ func arrayReader(ctx context.Context, src any) (next func() (any, error, bool), 
 	c, ok := types.AsCollection(src)
 	if !ok {
 		return func() (any, error, bool) {
-			return nil, fmt.Errorf("expected Array, got %T", src), true
+			return nil, fmt.Errorf("expected array, got %T", src), true
 		}, func() {}
 	}
 	pull, stop := iter.Pull2(c.Entries(ctx))

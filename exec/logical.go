@@ -12,7 +12,7 @@ import (
 // operand. Only read that operand when the left side is inconclusive.
 func lookupLogical(op Op, left, right types.Type) (*Executor, error) {
 	if !left.Equal(types.BoolType) || !right.Equal(types.BoolType) {
-		return nil, fmt.Errorf("%s requires Bool operands, got %s and %s", operatorLabel(op), left, right)
+		return nil, fmt.Errorf("%s requires bool operands, got %s and %s", operatorLabel(op), left, right)
 	}
 	stop := op == lang.OpOr
 	return &Executor{result: types.BoolType, arity: 2, run: func(ctx context.Context, args []any) (any, error) {
@@ -38,7 +38,7 @@ func readBool(ctx context.Context, v any) (bool, error) {
 	}
 	b, ok := x.(bool)
 	if !ok {
-		return false, fmt.Errorf("expected Bool, got %T", x)
+		return false, fmt.Errorf("expected bool, got %T", x)
 	}
 	return b, nil
 }

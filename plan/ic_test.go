@@ -28,7 +28,7 @@ func TestIcExecutesOnlyAtRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Operations: registry}
-	p := compilePlan(t, c, decode(t, `{"Ic":["test.next",{"@type":"Int"}]}`), types.NeverType)
+	p := compilePlan(t, c, decode(t, `{"Ic":["test.next",{"@type":"int"}]}`), types.NeverType)
 	p = reloadProgram(t, c, p, types.NeverType, nil)
 	if calls != 0 {
 		t.Fatal("compilation executed the kernel", calls)
@@ -67,8 +67,8 @@ func TestIcMatchesStaticTypes(t *testing.T) {
 		`{"Ic":["test.type",{"$":"right"}]}`,
 		`{"Ic":["test.type",{"$":"first"}]}`,
 		`{"Ic":["test.type",{"$":"second"}]}`,
-		`{"Ic":["test.type",{"@type":"Int"},{"@type":"Int"}]}`,
-		`{"Ic":["test.type",{":":[1,"Any"]}]}`,
+		`{"Ic":["test.type",{"@type":"int"},{"@type":"int"}]}`,
+		`{"Ic":["test.type",{":":[1,"any"]}]}`,
 	} {
 		p, err := c.Compile(decode(t, wire), types.NeverType, names)
 		if err != nil {
@@ -114,7 +114,7 @@ func TestIcResultUsesOrdinaryCallableViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Operations: registry}
-	p := compilePlan(t, c, parse(t, `(Ic("test.make.add") : Function<(Int, Int), Int>)(1, 2)`), types.NeverType)
+	p := compilePlan(t, c, parse(t, `(Ic("test.make.add") : function<(int, int), int>)(1, 2)`), types.NeverType)
 	p = reloadProgram(t, c, p, types.NeverType, nil)
 	if calls != 0 {
 		t.Fatal("compilation executed the kernel", calls)

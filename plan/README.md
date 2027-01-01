@@ -79,8 +79,8 @@ Hand-built nodes with a zero-value `Info` return nil before compilation.
 `types.TypeType` even while `Resolved()` is still `types.UnresolvedType`.
 Other parsed expressions start at `types.UnresolvedType`.
 The same type node can appear as a value or as an annotation. For example,
-`&expr.TypeName{Name: "Int"}` encodes as `{"@type":"Int"}` in a value position
-and as `"Int"` in `Ascription.TypeExpr`.
+`&expr.TypeName{Name: "int"}` encodes as `{"@type":"int"}` in a value position
+and as `"int"` in `Ascription.TypeExpr`.
 
 `plan.ResolveType` returns a separate tree of type nodes, each linked to its
 runtime descriptor. On success, `node.Resolved().Valid()` is true for every
@@ -102,7 +102,7 @@ env, err := types.NewResolver(map[string]types.Type{
 if err != nil {
     return err
 }
-tree, err := expr.Parse("([] : Array<User>).name")
+tree, err := expr.Parse("([] : array<User>).name")
 if err != nil {
     return err
 }
@@ -110,12 +110,12 @@ program, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, exec.Regi
 if err != nil {
     return err
 }
-fmt.Println(program.Type()) // Array<String>
+fmt.Println(program.Type()) // array<string>
 ```
 
 Ascription checks assignability without converting the value. A JSON
 `{"@type":"User"}` expression evaluates to the descriptor bound to `User` and
-has static type `Type`. Serializing the compiled program preserves the alias.
+has static type `type`. Serializing the compiled program preserves the alias.
 
 ## Execution
 
@@ -162,7 +162,7 @@ shares one fresh `lang.Run` across the expression and reads its own inputs.
 | Operands | Operators |
 | --- | --- |
 | Int or Float | `+`, `-`, `*`, `/`, `%`, unary `-` |
-| Duration and Int | `*` in either order, `Duration / Int` |
+| Duration and Int | `*` in either order, `duration / int` |
 | Int, Float or String | `<`, `<=`, `>`, `>=` |
 | Int, Float, String, Bool or Null | `=`, `!=` |
 | Bool | `not`, short-circuiting `and` and `or` |
@@ -186,7 +186,7 @@ lengths and pair by position. Comparisons produce one Bool per position.
 Use a projection to operate on nested Arrays.
 
 Binary arithmetic and comparisons also apply to one layer of a stored Map.
-For example, `$latency * 3` preserves the type `Map<Host, Duration>`,
+For example, `$latency * 3` preserves the type `map<Host, duration>`,
 including when the Map is empty. Duration scaling checks for overflow
 and division truncates to whole nanoseconds. Two Maps must have equal key
 schemas and exactly the same keys. Local execution materializes the result
@@ -216,7 +216,7 @@ Constructors describe parameterized implementations with explicit child kernel
 functions and immutable parameters. The name and complete function signature
 identify each entry; constructors bind the requested implementation without
 cost selection. An optional second operand supplies the result type:
-`{"Ic":["Add",{"@type":"Int"},1,2]}`. This selector completes the signature
+`{"Ic":["Add",{"@type":"int"},1,2]}`. This selector completes the signature
 without becoming a kernel argument. Generated calls retain it explicitly,
 including for parameterized constructors. Ordinary function calls invoke
 constructor results and lexical functions; `$intr` still exposes function values
@@ -350,7 +350,7 @@ Blocks allow sequential bindings at the top level, inside parentheses
 and in function bodies. Names resolve lexically, including the built-ins.
 An operator retains its identity across aliases. Each use can select a
 different signature. An ascription such as
-`(+) : Function<(Int, Int), Int>` restricts the callable to one signature.
+`(+) : function<(int, int), int>` restricts the callable to one signature.
 Ordinary functions capture their lexical environment. Unannotated
 parameters need a call or callback context that determines one signature.
 For example, `$reduce([1, 2, 3], function($x, $y) { $x + $y })` infers Int
@@ -361,21 +361,21 @@ fills the blanks left to right. `$map` and `$reduce` bind the callback before
 reading the Array. Reduction starts with the first value, proceeds left
 to right and reports an error for an empty Array. An empty Array can
 carry an element type through ascription, as in
-`$map([] : Array<Float>, (*)(_, 2))`.
+`$map([] : array<float>, (*)(_, 2))`.
 
 A supplied Map is callable by key and returns an Option, like
 `$lookup($prices, $sku)`. Use `$zipWith($a, $b, "exact", (+))` for
 a callback over aligned Map entries. Only exact alignment is supported.
 
 `$intr` is the registry's immutable Map of concrete functions, keyed by
-`{name: String, signature: Type}`. `$require($intr, key)` selects a present
+`{name: string, signature: type}`. `$require($intr, key)` selects a present
 entry and checks a literal signature key against the registry. Its resulting
 type is the selected function descriptor. Ordinary `$intr(key)` and
 `$lookup($intr, key)` return an Option of that function type.
 
 ```jel
 $intr("Add")(1, 2)
-($intr("Add") : Function<(Int, Int), Int>)(1, 2)
+($intr("Add") : function<(int, int), int>)(1, 2)
 ```
 
 The first form infers the key from static argument types; the second supplies
@@ -385,7 +385,7 @@ signature key, then lowers direct applications to `Ic`. `Program.Root()` exposes
 and recompilation. Generated `@builtin` references preserve binding even if
 local variables shadow `intr` or `require`. The source tree remains untouched.
 
-`$typeOf` returns a runtime descriptor. `$signature` requires a selected
+`$type` returns a runtime descriptor. `$signature` requires a selected
 signature when a family is overloaded. `$describe` reports overloads,
 rules, partial slots and selected properties. Unknown properties appear
 as null. The CLI prints type descriptors as strings. The compiler's
@@ -415,39 +415,54 @@ lexical bindings, prepared constants and selected intrinsic functions.
 
 ### Typed pipelines
 
+Bare names bind to immutable builtin values, independently of input fields and
+lexical declarations. `map` is the builtin operator, `int` is a Type value,
+and `true` is a Bool constant. `$map` may refer to a lexical variable, while
+`$.map`, also written `.map`, is a field in the current input or item. Unknown
+bare names never fall back to input fields. Filters and projections change `$`, preserving the
+builtin namespace. Type descriptors supplied by `Compiler.Types` are also
+available as values through this namespace.
+
 A call stage prepends the preceding value to its written arguments. The input
 runs before the stage's callee and arguments. A nonempty String target invokes
 an intrinsic using a Tuple's elements as its positional arguments:
 
 ```jel
 (1, 2) ~> "Add"
-(1, 2) ~> "Add" ~> Int
+(1, 2) ~> "Add" ~> int
 [1, 2, 3] ~> $reduce((+))
 ```
 
 A type target validates a cast or supplies missing input type information.
-For example, `function($x){$x} ~> Function<Int,Int>` infers the parameter type.
+For example, `function($x){$x} ~> function<int,int>` infers the parameter type.
 A type immediately after an intrinsic name supplies a result hint, so result
 overloads are resolved before reporting ambiguity. If no exact result overload
 exists, an independently determined result may still admit the cast; for
-example, `(1,2) ~> "Add" ~> Number` selects Int addition and widens its result.
+example, `(1,2) ~> "Add" ~> number` selects Int addition and widens its result.
 An impossible cast or unresolved signature remains a compilation error.
 
 Default casts preserve representations: widening follows assignability, and
-compatible narrowing validates the runtime value. `Any ~> Int` can fail at
-runtime; `Int ~> String` and `Int ~> Float` have no default cast. Existing
+compatible narrowing validates the runtime value. `any ~> int` can fail at
+runtime; `int ~> string` and `int ~> float` have no default cast. Existing
 callable specialization remains available. Registries can register explicit
 `Cast` signatures for additional conversions. This differs from `:`, which
 checks assignability without permitting runtime narrowing.
 
-A compile-time type value is also callable: `Int(value)` is equivalent to
-`value ~> Int`, and `Array<Int>(value)` uses the same cast and inference path.
-`type(T)` constructs a type value for binding or passing explicitly, as in
-`$T := type(Int); $T(value)`. Structural descriptors and lowercase type names
-use `type(T)(value)`. Type calls require exactly one value argument and reject
-blanks. They can infer unannotated function parameters and disambiguate
-intrinsic results, for example `String(Ic("test.result", 1))`. Checking expands
-them into the same ascriptions, callable views or `Cast` intrinsics used by
+A compile-time type value is also callable: `int(value)` is equivalent to
+`value ~> int`, and `array<int>(value)` uses the same cast and inference path.
+The meta-type is the reflection case: `type(3)` returns `int`, and `type(int)`
+returns `type`. Checking lowers effectful arguments to the ordinary `TypeOf`
+intrinsic; it reflects pure literal arguments directly without evaluating a
+kernel. Every argument still evaluates once, and its errors propagate.
+`x ~> type` retains checked-cast semantics; `x ~> type()` reflects its input.
+Singleton descriptors use explicit type literals in expressions, for example
+`type<null>(value)` or `value ~> type<unit>`. Bare `null` and `unit` are values.
+Named descriptors are directly available as values: `$T := int; $T(value)`.
+`type<T>` explicitly embeds type syntax, including structural descriptors and
+names that conflict with grammar keywords. Type calls require exactly one
+value argument and reject blanks. They can infer unannotated function parameters and disambiguate
+intrinsic results, for example `string(Ic("test.result", 1))`. Checking expands
+casts into the same ascriptions, callable views or `Cast` intrinsics used by
 pipeline casts. Runtime-dependent type values cannot select a static cast;
 compilation never invokes a kernel to discover a type-valued callee.
 

@@ -13,8 +13,8 @@ func TestCloneSyntaxAndAnnotations(t *testing.T) {
 		`[none, unit, null]`,
 		`map {"a" => 1, "b" => 2}`,
 		`$ ~> $map((+)(_, 1))`,
-		`function($x: Array<Int>) {$x : Array<Int>}`,
-		`$x: Int := 1; $x`,
+		`function($x: array<int>) {$x : array<int>}`,
+		`$x: int := 1; $x`,
 	} {
 		t.Run(source, func(t *testing.T) {
 			original := parse(t, source)
@@ -40,10 +40,10 @@ func TestCloneSyntaxAndAnnotations(t *testing.T) {
 			}
 		})
 	}
-	fn := parse(t, `function($x: Array<Int>) {$x}`).Root().(*expr.Function)
+	fn := parse(t, `function($x: array<int>) {$x}`).Root().(*expr.Function)
 	copy := expr.Clone(fn).(*expr.Function)
-	copy.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name = "String"
-	if fn.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name != "Int" {
+	copy.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name = "string"
+	if fn.Params[0].Type.(*expr.TypeApply).Args[0].(*expr.TypeName).Name != "int" {
 		t.Fatal("clone shared annotation syntax")
 	}
 }

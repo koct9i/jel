@@ -9,7 +9,7 @@ import (
 
 func TestOperatorNamesAndDeclarationIdentity(t *testing.T) {
 	named, err := lang.NamedOperator("Add")
-	if err != nil || named != lang.OpAdd || named.String() != "Operator<Add>" {
+	if err != nil || named != lang.OpAdd || named.String() != "operator<Add>" {
 		t.Fatal(named, err)
 	}
 	other := types.OperatorOf(lang.OpAdd.Name())
@@ -48,7 +48,7 @@ func TestOperationMetadataAndOwnership(t *testing.T) {
 			if !op.Callable() || op.Evaluation() != types.Eager {
 				t.Fatal(op)
 			}
-			if value, ok := lang.Builtin(op.Source()); !ok || value.Type() != op || value.Op != op {
+			if value, ok := lang.Builtin(op.Source()); !ok || value.Type != op || value.Value.(lang.OperatorValue).Op != op {
 				t.Fatal("builtin index lost the declaration", op)
 			}
 		}

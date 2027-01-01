@@ -13,10 +13,10 @@ func TestTupleAndPipelineSyntax(t *testing.T) {
 		{`()`, `{"@unit":null}`},
 		{`((1,2),)`, `{"@tuple":[{"@tuple":[1,2]}]}`},
 		{`(1,2) ~> $name`, `{"~>":[{"@tuple":[1,2]},{"$":"name"}]}`},
-		{`(1,2) ~> "Add" ~> Int`, `{"~>":[{"@tuple":[1,2]},"Add",{"@type":"Int"}]}`},
-		{`$ ~> Array<Int>`, `{"~>":[{"$":null},{"@type":{"Array":"Int"}}]}`},
-		{`$ ~> (Int | String)`, `{"~>":[{"$":null},{"@type":{"|":["Int","String"]}}]}`},
-		{`$ ~> {value: Int}`, `{"~>":[{"$":null},{"@type":{"@record":{"value":"Int"}}}]}`},
+		{`(1,2) ~> "Add" ~> int`, `{"~>":[{"@tuple":[1,2]},"Add",{"@builtin":"int"}]}`},
+		{`$ ~> array<int>`, `{"~>":[{"$":null},{"@type":{"array":"int"}}]}`},
+		{`$ ~> (int | string)`, `{"~>":[{"$":null},{"@type":{"|":["int","string"]}}]}`},
+		{`$ ~> {value: int}`, `{"~>":[{"$":null},{"@type":{"@record":{"value":"int"}}}]}`},
 		{`[1,2] ~> $reduce((+))`, `{"~>":[[1,2],{"$reduce":[{"@operator":"+"}]}]}`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {

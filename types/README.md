@@ -6,6 +6,16 @@ assignability and host schema validation. Type expression syntax belongs to
 [expr](../expr/README.md). [plan](../plan/README.md#type-resolution) resolves that
 syntax into runtime descriptors.
 
+Language names use lower camel case, including `int`, `array<int>` and
+`map<string, int>`. The descriptors for null, unit and type values are named
+`null`, `unit` and `type`. Bare `null` and `unit` denote literal values;
+`type<null>` and `type<unit>` denote their descriptors in expressions.
+Annotations and type arguments use `null` and `unit` directly. These
+spellings are shared by the resolver, descriptor display and serialized type
+syntax. Go API identifiers such as `types.IntType` and `types.Type` retain
+their exported names. Nominal declarations and aliases preserve their supplied
+names.
+
 Use the `types.Type` interface directly for schema fields, arguments and
 results. The concrete descriptor identifies the exact Jel type. For example,
 `types.IntType` holds a `*types.Int`, `types.ArrayOf(types.IntType)` returns
@@ -15,7 +25,7 @@ to a single member, so their constructors return `types.Type`.
 
 Generic mixins share operations across descriptors. The assignment mixin
 checks both schemas once and defaults to exact equality. Numeric scalars
-add widening to `Number`. Array, Bag and Option share element covariance.
+add widening to `number`. Array, Bag and Option share element covariance.
 Function arguments are contravariant and results are covariant.
 
 Use the shared primitive descriptors and constructors to obtain initialized
@@ -23,7 +33,7 @@ descriptors. Copy the interface when passing a descriptor around. A zero
 value of a concrete descriptor lacks the receiver binding that the
 constructor establishes.
 
-Every `Type` argument must be non-nil. Passing a nil interface or a typed nil
+Every `types.Type` argument must be non-nil. Passing a nil interface or a typed nil
 pointer is a programming error and panics. This includes type arguments,
 record fields and resolver declarations. Empty collections such as
 `RecordOf(nil)` are fine.
@@ -38,7 +48,7 @@ Two descriptors represent compiler states. They return false from
 * `types.InvalidType` marks an absent type property, such as a missing Record
   field. `Resolver.Resolve` also returns it alongside an error on failure.
 
-`Any`, `Never` and `Null` are valid Jel types. A Go nil value represents a
+`any`, `never` and `null` are valid Jel types. A Go nil value represents a
 Jel null when validated against `types.NullType`.
 
 The zero value of `types.Resolver` knows the built-ins. Use `NewResolver` to
@@ -65,14 +75,14 @@ if err != nil {
 key := types.RecordOf(map[string]types.Type{
     "host": host, "time": types.TimestampType,
 })
-series, err := env.Resolve("Map", key, sample)
+series, err := env.Resolve("map", key, sample)
 if err != nil {
     return err
 }
-fmt.Println(series) // Map<{host: infra.Host, time: Timestamp}, Float>
+fmt.Println(series) // map<{host: infra.Host, time: timestamp}, float>
 ```
 
-Each call to `Nominal` creates a declaration, even if its name and representation
+Each call to `types.Nominal` creates a declaration, even if its name and representation
 match an earlier declaration. To share identity, bind the same descriptor
 under multiple names. Binding a name to an existing descriptor creates a
 transparent alias. Built-in names are reserved.
@@ -84,25 +94,25 @@ and inadmissible keys. Compilation and `Validate` also check schemas.
 
 | Form | Rule |
 | --- | --- |
-| `Array`, `Bag`, `Option` | One element type |
-| `Tuple` | One or more ordered types |
-| `Map` | A keyable key type and a value type |
-| `Set<K>` | Alias for `Map<K, Unit>` |
-| `Function` or `->` | Argument type and result type |
+| `array`, `bag`, `option` | One element type |
+| `tuple` | One or more ordered types |
+| `map` | A keyable key type and a value type |
+| `set<K>` | Alias for `map<K, unit>` |
+| `function` or `->` | Argument type and result type |
 | `RecordOf` | A closed set of named fields |
 | `\|`, `&` | Two or more members in source syntax |
 
 `Equal` compares structural types. Record field order is insignificant.
 Unions and intersections flatten repeated operations and ignore duplicates
 and order. `AssignableTo` checks whether a static guarantee suffices for the
-destination. It allows `Never` as the bottom type, `Any` as the top type and
-numeric types under `Number`. Record fields must match by name. Map keys are
+destination. It allows `never` as the bottom type, `any` as the top type and
+numeric types under `number`. Record fields must match by name. Map keys are
 invariant, Map values covariant and function arguments contravariant.
 Union and intersection checks are conservative.
 
-The initial key policy admits Bool, Int, String, Timestamp, Duration, Null,
-Unit, Type, nominal types with keyable representations, and Records and Tuples
-of keyable components. A Type key is a descriptor value: `Array<Float>` and
+The initial key policy admits `bool`, `int`, `string`, `timestamp`, `duration`,
+`null`, `unit`, `type`, nominal types with keyable representations,
+and Records and Tuples of keyable components. A Type key is a descriptor value: `array<float>` and
 function descriptors can be keys even though Array and function values cannot.
 
 `types.KeyID(t)` returns an opaque process-local identity key for a checked
@@ -114,8 +124,8 @@ serialized type expressions resolve declarations through the supplied resolver.
 
 ## Callable descriptors
 
-Use `Function<K, Option<V>>` for a function that can return no value
-for a key. A `Map<K, V>` has the same lookup result and also supports
+Use `function<K, option<V>>` for a function that can return no value
+for a key. A `map<K, V>` has the same lookup result and also supports
 enumerating its entries.
 
 `OperatorType` owns immutable declaration identity and syntax metadata.
@@ -160,10 +170,10 @@ schema declaring a nominal type establishes its identity at the boundary.
 | Jel type | Go representation |
 | --- | --- |
 | Bool, Int, String | `bool`, `int64`, `string` |
-| Float, Decimal | `float64`, a valid numeric `json.Number` |
+| Float, Decimal | `float64`, a valid numeric `json.number` |
 | Number | Any of the Int, Float or Decimal representations |
 | Null, Unit | `nil`, `struct{}{}` |
-| Timestamp, Duration | `time.Time`, `time.Duration` |
+| Timestamp, Duration | `time.Time`, `time.duration` |
 | Record | `types.Record` or `map[string]any` |
 | Array | `types.Array`, `[]any` or a typed `store.Array[V]` |
 | Map | A typed `store.Map[K, V]` |

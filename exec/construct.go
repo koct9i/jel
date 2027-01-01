@@ -46,6 +46,9 @@ func (c *Checker) BindIntrinsic(name string, signature *types.FunctionType) (Int
 	if name == "Cast" {
 		return bindCast(signature)
 	}
+	if name == "TypeOf" {
+		return bindTypeOf(signature)
+	}
 	if name == "TupleAt" {
 		return bindTupleAt(signature)
 	}
@@ -54,7 +57,7 @@ func (c *Checker) BindIntrinsic(name string, signature *types.FunctionType) (Int
 	}
 	output, ok := signature.Result().(*types.FunctionType)
 	if !ok {
-		return Intrinsic{}, false, fmt.Errorf("constructor %s must return a Function", name)
+		return Intrinsic{}, false, fmt.Errorf("constructor %s must return a function", name)
 	}
 	params := signature.Parameters()
 	constructor := func(apply CallFunc) (Intrinsic, bool, error) {
@@ -263,7 +266,7 @@ func (c *Checker) executorConstructor(name string, signature, output *types.Func
 			}
 			body, ok := args[1].(*types.FunctionType)
 			if !ok {
-				return nil, fmt.Errorf("deferred body must be a Function")
+				return nil, fmt.Errorf("deferred body must be a function")
 			}
 			if form == "and" || form == "or" {
 				if len(body.Parameters()) != 0 {

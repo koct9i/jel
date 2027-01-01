@@ -14,14 +14,25 @@ descriptors.
 ```go
 op := lang.OpAdd
 fmt.Println(op.Name(), op.Arity()) // Add 2
-fmt.Println(op) // Operator<Add>
+fmt.Println(op) // operator<Add>
 ```
 
 `lang` maintains separate indexes for names in type syntax, source spellings
-and lexical builtin names. Name resolution belongs at text and JSON boundaries:
+and builtin values. Name resolution belongs at text and JSON boundaries:
 `lang.NamedOperator("Add")`, `LookupSource("+")` and `Builtin("map")` recover
 the declared instances. Code that already has an operator reads its properties
 directly. Dispatch and pattern indexes use descriptor pointers.
+
+`Builtin(name)` returns a `Constant` containing its static `Constant.Type` and
+immutable `Value`. The namespace includes operator values such as `map`, type
+values such as `int` and `type`, and literal
+constants `true`, `false`, `null` and `unit`.
+The null and unit descriptors use explicit `type<null>` and `type<unit>`
+syntax in expression positions. Their bare names select the literal values.
+Parameterized descriptors use type syntax such as `array<int>`. The compiler
+extends the namespace with descriptors supplied by its type resolver and with
+the program's intrinsic Map. Bare names bypass lexical shadowing; `$name`
+selects lexical bindings, and `.name` or `$.name` selects current context fields.
 
 `types.NewOperator(types.OperatorDefinition{...})` creates a new declaration
 with syntax metadata. `types.OperatorOf(name)` declares a callable operator
@@ -82,7 +93,7 @@ compiler := plan.Compiler{Operations: exec.Registry{}}
 program, err := compiler.Compile(tree, types.NeverType, nil)
 ```
 
-`IntrinsicKeyType` describes `{name: String, signature: Type}`.
+`IntrinsicKeyType` describes `{name: string, signature: type}`.
 `IntrinsicMapType` is its Map to heterogeneous functions. Every `Intrinsic`
 pairs a name with a `FunctionValue`. `Check` validates names, complete
 signatures, implementations and constructor results; `Key` creates the
@@ -96,12 +107,12 @@ parameters. `Intrinsic.Factory` promises a pure constructor: it must not invoke
 children or read runtime inputs. Preparation may evaluate these constructors.
 Ordinary kernels run only during program evaluation.
 
-A known Type value can be called with one value argument. The expression
-compiler treats `T(value)` as the checked cast `value ~> T`, including expected
-types for inference, and lowers it to ordinary executable expressions. This
-requires a compile-time descriptor; kernels are never executed to discover
-type-valued callees. Type calls use the existing cast implementations rather
-than a separate runtime callable contract.
+A known Type value can be called with one value argument. Calling `type`
+reflects its argument; other descriptors perform the checked cast `value ~> T`,
+including expected types for inference. The compiler lowers both cases to
+ordinary executable expressions. Reflection uses the named `TypeOf` intrinsic
+for effectful arguments. Explicit type literals use `type<T>`. Kernels are
+never executed to discover type-valued callees.
 
 `Provider.Prepare(expression, local)` receives an inspection copy of the actual
 executable expression and its local function. It returns an equivalent function,

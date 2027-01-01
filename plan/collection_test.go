@@ -35,7 +35,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, "users[age >= 18].name"), root, nil, exec.Registry{})
+	p, err := plan.Compile(parse(t, "$.users[$.age >= 18].name"), root, nil, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 		}
 	}
 
-	p, err = plan.Compile(parse(t, "$users[age >= 18].(name)"), types.NeverType, map[string]expr.Type{"users": mapType}, exec.Registry{})
+	p, err = plan.Compile(parse(t, "$users[$.age >= 18].($.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, exec.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +120,8 @@ func TestTypeKeyLookupInExpressions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tree := range []*expr.Tree{
-		parse(t, "$registry($signature((+) : Function<(Int, Int), Int>))"),
-		decode(t, `{"$registry":[{"@type":{"->":[{"Tuple":["Int","Int"]},"Int"]}}]}`),
+		parse(t, "$registry($signature((+) : function<(int, int), int>))"),
+		decode(t, `{"$registry":[{"@type":{"->":[{"tuple":["int","int"]},"int"]}}]}`),
 	} {
 		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, exec.Registry{})
 		if err != nil {

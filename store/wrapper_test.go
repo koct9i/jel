@@ -69,7 +69,7 @@ func TestWrapperNull(t *testing.T) {
 		t.Fatal(v, ok)
 	}
 	if _, err := w.Lookup(t.Context(), ""); err == nil {
-		t.Fatal("accepted invalid key for Null")
+		t.Fatal("accepted invalid key for null")
 	}
 }
 

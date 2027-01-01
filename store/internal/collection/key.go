@@ -58,7 +58,7 @@ func appendKey(b []byte, key any) ([]byte, error) {
 	default:
 		r, ok := types.AsRecord(k)
 		if !ok {
-			return nil, fmt.Errorf("unsupported Map key %T", key)
+			return nil, fmt.Errorf("unsupported map key %T", key)
 		}
 		for _, name := range slices.Sorted(maps.Keys(r)) {
 			var err error

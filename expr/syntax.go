@@ -64,48 +64,22 @@ func Reserved(key string) bool {
 
 func sourceOperator(source string) lang.Op { op, _ := lang.LookupSource(source); return op }
 
-func bareField(s string) bool {
-	if !ValidIdentifier(s) {
-		return false
-	}
-	switch s {
-	case "_", "true", "false", "null", "none", "unit", "function", "map", "not", "and", "or", "Ic":
-		return false
-	}
-	return true
-}
-
-func capitalizedTypeName(name string) bool {
-	if i := strings.LastIndexByte(name, '.'); i >= 0 {
-		name = name[i+1:]
-	}
-	for _, r := range name {
-		return unicode.IsUpper(r) || unicode.IsTitle(r)
-	}
-	return false
-}
-
-func typeCallSyntax(t TypeExpr) bool {
-	var name string
-	switch n := t.(type) {
-	case *TypeName:
-		name = n.Name
-	case *TypeApply:
-		if n.Name == "->" {
-			return true
-		}
-		name = n.Name
-	}
-	first, _, _ := strings.Cut(name, ".")
-	return capitalizedTypeName(name) && bareField(first) && first != "type"
-}
-
 func pipelineStage(e Expr) bool {
 	if nilNode(e) {
 		return false
 	}
 	switch n := e.(type) {
-	case *Call, *Ref, TypeExpr:
+	case *Ref:
+		if n.Builtin {
+			if constant, ok := lang.Builtin(n.Name); ok {
+				switch constant.Value.(type) {
+				case bool, nil, struct{}:
+					return false
+				}
+			}
+		}
+		return true
+	case *Call, *Field, TypeExpr:
 		return true
 	case *String:
 		return n.Text != ""

@@ -54,7 +54,7 @@ func (t *OperatorType) Precedence() int        { return t.definition.Precedence 
 func (t *OperatorType) Evaluation() Evaluation { return t.definition.Evaluation }
 func (t *OperatorType) Callable() bool         { return t.definition.Callable }
 func (t *OperatorType) Builtin() bool          { return t.definition.Builtin }
-func (t *OperatorType) String() string         { return "Operator<" + t.Name() + ">" }
+func (t *OperatorType) String() string         { return "operator<" + t.Name() + ">" }
 
 func (t *OperatorType) check(int) error {
 	if t.Name() == "" {

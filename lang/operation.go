@@ -37,7 +37,6 @@ var (
 	OpLookup    = types.NewOperator(types.OperatorDefinition{Name: "Lookup", Source: "lookup", Arity: 2, Callable: true, Builtin: true})
 	OpRequire   = types.NewOperator(types.OperatorDefinition{Name: "Require", Source: "require", Arity: 2, Callable: true, Builtin: true})
 	OpZipWith   = types.NewOperator(types.OperatorDefinition{Name: "ZipWith", Source: "zipWith", Arity: 4, Callable: true, Builtin: true})
-	OpTypeOf    = types.NewOperator(types.OperatorDefinition{Name: "TypeOf", Source: "typeOf", Arity: 1, Callable: true, Builtin: true})
 	OpDescribe  = types.NewOperator(types.OperatorDefinition{Name: "Describe", Source: "describe", Arity: 1, Callable: true, Builtin: true})
 	OpSignature = types.NewOperator(types.OperatorDefinition{Name: "Signature", Source: "signature", Arity: 1, Callable: true, Builtin: true})
 )
@@ -68,16 +67,14 @@ var definitions = []Op{
 	OpLookup,
 	OpRequire,
 	OpZipWith,
-	OpTypeOf,
 	OpDescribe,
 	OpSignature,
 }
 
 // Every index retains the declared descriptor; no parallel type table is built.
 var (
-	byName    = make(map[string]Op)
-	bySource  = make(map[string]Op)
-	byBuiltin = make(map[string]Op)
+	byName   = make(map[string]Op)
+	bySource = make(map[string]Op)
 )
 
 func init() {
@@ -85,7 +82,7 @@ func init() {
 		byName[definition.Name()] = definition
 		bySource[definition.Source()] = definition
 		if definition.Builtin() {
-			byBuiltin[definition.Source()] = definition
+			byBuiltin[definition.Source()] = Constant{Type: definition, Value: OperatorValue{Op: definition}}
 		}
 	}
 }
@@ -116,13 +113,4 @@ func NamedOperator(name string) (types.Type, error) {
 		return op, nil
 	}
 	return types.InvalidType, fmt.Errorf("unknown operator identity %q", name)
-}
-
-// Builtin supplies a predefined function value by its lexical source name.
-func Builtin(name string) (OperatorValue, bool) {
-	op, ok := byBuiltin[name]
-	if !ok {
-		return OperatorValue{}, false
-	}
-	return OperatorValue{Op: op}, true
 }

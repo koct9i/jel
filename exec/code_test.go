@@ -88,7 +88,7 @@ func matrixRule(_ *exec.Checker, op exec.Op, a, b types.Type) (*exec.Code, error
 	}
 	out := matrix(len(a.Args()), len(b.Args()[0].Args()))
 	return &exec.Code{Op: op, Form: "matrix.mul", Overload: exec.Overload{
-		Left: a, Right: b, Result: out, Eval: func(*exec.Run, any, any) (any, error) { panic("empty Map read a value") },
+		Left: a, Right: b, Result: out, Eval: func(*exec.Run, any, any) (any, error) { panic("empty map read a value") },
 	}}, nil
 }
 
@@ -221,7 +221,7 @@ func TestExactSupport(t *testing.T) {
 		t.Fatal("relabeled keys from a different nominal domain")
 	}
 	if _, err := exec.Lookup(lang.OpAdd, types.MapOf(host, left), types.IntType); err == nil {
-		t.Fatal("lifted two Map layers")
+		t.Fatal("lifted two map layers")
 	}
 }
 

@@ -66,9 +66,9 @@ func TestIntrinsicCallMalformedSyntax(t *testing.T) {
 
 func TestIntrinsicCallResultSelector(t *testing.T) {
 	for _, wire := range []string{
-		`{"Ic":["Add",{"@type":"Int"},1,2]}`,
-		`{"Ic":["zero",{"@type":"String"}]}`,
-		`{"Ic":["type",{"@type":"Int"},{"@type":"String"}]}`,
+		`{"Ic":["Add",{"@type":"int"},1,2]}`,
+		`{"Ic":["zero",{"@type":"string"}]}`,
+		`{"Ic":["type",{"@type":"int"},{"@type":"string"}]}`,
 	} {
 		tree := decode(t, wire)
 		call := tree.Root().(*expr.IntrinsicCall)

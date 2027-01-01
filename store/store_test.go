@@ -123,7 +123,7 @@ func TestMapBackends(t *testing.T) {
 	keys[0] = "changed"
 	for _, src := range []store.SizedMap[string, store.Option[any]]{m, g} {
 		if src.Type() != schema || schema.Validate(src) != nil || must(src.Len(ctx)) != 2 {
-			t.Fatal("lost Map schema or length")
+			t.Fatal("lost map schema or length")
 		}
 		set := map[string]bool{}
 		for key, err := range src.Keys(ctx) {
@@ -176,7 +176,7 @@ func TestCompositeKeys(t *testing.T) {
 		return v, nil
 	}
 	if _, err := memory.NewMap(schema, []store.Entry[any, int64]{{Key: k}, {Key: same}}); err == nil {
-		t.Fatal("duplicate Record key accepted")
+		t.Fatal("duplicate record key accepted")
 	}
 	m := must(generated.NewMap(schema, []types.Record{k, other}, gen))
 	k["labels"].(types.Tuple)[0] = "changed"

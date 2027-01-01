@@ -88,7 +88,7 @@ func TestScaleShift(t *testing.T) {
 			reads = nil
 			args["b"] = offset
 			_, err = p.Eval(nil, args)
-			if err == nil || !strings.Contains(err.Error(), "Array index 1") || previous != "" && err.Error() != previous || !reflect.DeepEqual(reads, []string{"0", "1"}) {
+			if err == nil || !strings.Contains(err.Error(), "array index 1") || previous != "" && err.Error() != previous || !reflect.DeepEqual(reads, []string{"0", "1"}) {
 				t.Fatal(err, previous, reads)
 			}
 			previous = err.Error()
@@ -107,7 +107,7 @@ func TestScaleShiftBoundaries(t *testing.T) {
 		"$map($map([1.5], (*)(2,_)), (+)(_,1))",
 		"$map($map([1.5], (*)(_,2)), (+)(1,_))",
 		"$map($map([1.5], (*)(_,2)), (+)(_,1+1))",
-		"$map:=function($xs:Array<Float>,$op:Any){$xs}; $map($map([1.5],(*)(_,2)),(+)(_,1))",
+		"$map:=function($xs:array<float>,$op:any){$xs}; $map($map([1.5],(*)(_,2)),(+)(_,1))",
 	} {
 		p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, source), types.NeverType)
 		if err := expr.Walk(p.Root(), func(e expr.Expr) error {
@@ -120,7 +120,7 @@ func TestScaleShiftBoundaries(t *testing.T) {
 		}
 	}
 	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, "$map($map([1,9223372036854775807], (*)(_,2)), (+)(_,9223372036854775807))"), types.NeverType)
-	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "Array index 1") || p.Metrics().Traversals != 2 {
+	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "array index 1") || p.Metrics().Traversals != 2 {
 		t.Fatal(err)
 	}
 	p = compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, parse(t, "$mul:=(*)(_,2); $add:=(+)(_,1); $map($map([1.5],$mul),$add)"), types.NeverType)
@@ -177,7 +177,7 @@ func TestPlanningUnknownAndEmpty(t *testing.T) {
 			counts = append(counts, d.Stats.Items)
 		}
 	}, Operations: exec.Registry{}}
-	compilePlan(t, c, parse(t, "[$map([] : Array<Float>, (*)(_,2)), $map($, (*)(_,2))]"), types.ArrayOf(types.FloatType))
+	compilePlan(t, c, parse(t, "[$map([] : array<float>, (*)(_,2)), $map($, (*)(_,2))]"), types.ArrayOf(types.FloatType))
 	if len(counts) != 2 || !counts[0].Known() || counts[0].Value != 0 || counts[1].Known() {
 		t.Fatal(counts)
 	}

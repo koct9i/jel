@@ -19,7 +19,7 @@ func TestResolvedTypeSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree := parse(t, "function($x: Map<{host: Host, time: Timestamp}, Option<Sample | Int>>) { $x }")
+	tree := parse(t, "function($x: map<{host: Host, time: timestamp}, option<Sample | int>>) { $x }")
 	syntax := tree.Root().(*expr.Function).Params[0].Type
 	bound, err := plan.ResolveType(syntax, r)
 	if err != nil {
@@ -48,9 +48,9 @@ func TestResolvedTypeSyntax(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cycle := &expr.TypeApply{Name: "Array"}
+	cycle := &expr.TypeApply{Name: "array"}
 	cycle.Args = []expr.TypeExpr{cycle}
-	for _, bad := range []expr.TypeExpr{nil, cycle, &expr.TypeApply{Name: "Int"}, &expr.TypeName{Name: "Missing"}, &expr.UnionType{}} {
+	for _, bad := range []expr.TypeExpr{nil, cycle, &expr.TypeApply{Name: "int"}, &expr.TypeName{Name: "Missing"}, &expr.UnionType{}} {
 		if _, err := plan.ResolveType(bad, r); err == nil {
 			t.Errorf("accepted invalid %T", bad)
 		}
@@ -71,15 +71,15 @@ func TestCompileRejectsPlaceholderSchemas(t *testing.T) {
 
 func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 	// Reuse one type expression as an array element and an annotation.
-	var typ expr.TypeExpr = &expr.TypeName{Name: "Type"}
+	var typ expr.TypeExpr = &expr.TypeName{Name: "type"}
 	tree, err := expr.NewTree(&expr.Ascription{
-		Expr:     &expr.ArrayExpr{Items: []expr.Expr{typ, &expr.TypeName{Name: "Int"}}},
-		TypeExpr: &expr.TypeApply{Name: "Array", Args: []expr.TypeExpr{typ}},
+		Expr:     &expr.ArrayExpr{Items: []expr.Expr{typ, &expr.TypeName{Name: "int"}}},
+		TypeExpr: &expr.TypeApply{Name: "array", Args: []expr.TypeExpr{typ}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wire = `{":":[[{"@type":"Type"},{"@type":"Int"}],{"Array":"Type"}]}`
+	const wire = `{":":[[{"@type":"type"},{"@type":"int"}],{"array":"type"}]}`
 	if got := canonical(t, tree); got != wire {
 		t.Fatalf("unexpected type encoding %s", got)
 	}
@@ -99,7 +99,7 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 }
 
 func TestTypeExprTraversal(t *testing.T) {
-	tree := decode(t, `{"@type":{"Array":"Int"}}`)
+	tree := decode(t, `{"@type":{"array":"int"}}`)
 	root := tree.Root().(*expr.TypeApply)
 	bound, err := plan.ResolveType(root, types.Resolver{})
 	if err != nil {
@@ -116,7 +116,7 @@ func TestTypeExprTraversal(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(origins, []string{"#/@type", "#/@type/Array"}) {
+		if !reflect.DeepEqual(origins, []string{"#/@type", "#/@type/array"}) {
 			t.Fatalf("unexpected origins %v", origins)
 		}
 	}
@@ -130,11 +130,11 @@ func TestTypeExprEvaluation(t *testing.T) {
 		wire string
 		want types.Type
 	}{
-		{`{"@type":"Int"}`, types.IntType},
-		{`{"@type":{"Array":"Int"}}`, types.ArrayOf(types.IntType)},
-		{`{"@type":{"@record":{"x":"Int"}}}`, types.RecordOf(map[string]types.Type{"x": types.IntType})},
-		{`{"@type":{"|":["Int","String"]}}`, types.UnionOf(types.IntType, types.StringType)},
-		{`{"@type":{"&":["Int","Number"]}}`, types.IntersectionOf(types.IntType, types.NumberType)},
+		{`{"@type":"int"}`, types.IntType},
+		{`{"@type":{"array":"int"}}`, types.ArrayOf(types.IntType)},
+		{`{"@type":{"@record":{"x":"int"}}}`, types.RecordOf(map[string]types.Type{"x": types.IntType})},
+		{`{"@type":{"|":["int","string"]}}`, types.UnionOf(types.IntType, types.StringType)},
+		{`{"@type":{"&":["int","number"]}}`, types.IntersectionOf(types.IntType, types.NumberType)},
 	} {
 		tree := decode(t, tc.wire)
 		p, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
@@ -149,7 +149,7 @@ func TestTypeExprEvaluation(t *testing.T) {
 }
 
 func TestTypeExpressionsAndEnvironments(t *testing.T) {
-	tree := decode(t, `{"@type":{"Map":[{"@record":{"id":"app.ID"}},{"Array":"String"}]}}`)
+	tree := decode(t, `{"@type":{"map":[{"@record":{"id":"app.ID"}},{"array":"string"}]}}`)
 	syntax := tree.Root().(expr.TypeExpr)
 	original := canonical(t, tree)
 	for _, repr := range []types.Type{types.IntType, types.StringType} {
@@ -165,7 +165,7 @@ func TestTypeExpressionsAndEnvironments(t *testing.T) {
 				t.Fatal(err)
 			}
 			if p.Type() != types.TypeType {
-				t.Fatalf("got %s, want Type", p.Type())
+				t.Fatalf("got %s, want type", p.Type())
 			}
 			v, err := p.Eval(nil, nil)
 			if err != nil {
@@ -183,15 +183,15 @@ func TestTypeExpressionsAndEnvironments(t *testing.T) {
 			}
 		})
 	}
-	if _, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), `#/@type: Map argument 1: field "id": unknown type "app.ID"`) {
+	if _, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), `#/@type: map argument 1: field "id": unknown type "app.ID"`) {
 		t.Fatalf("missing type name diagnostic: %v", err)
 	}
 }
 
 func TestAscription(t *testing.T) {
 	for _, tree := range []*expr.Tree{
-		parse(t, `([] : Array<{name: String}>).name`),
-		decode(t, `{".":[{":":[[],{"Array":{"@record":{"name":"String"}}}]},"name"]}`),
+		parse(t, `([] : array<{name: string}>).name`),
+		decode(t, `{".":[{":":[[],{"array":{"@record":{"name":"string"}}}]},"name"]}`),
 	} {
 		p, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{})
 		if err != nil {
@@ -199,7 +199,7 @@ func TestAscription(t *testing.T) {
 		}
 		v, err := p.Eval(nil, nil)
 		if err != nil || !p.Type().Equal(types.ArrayOf(types.StringType)) || !reflect.DeepEqual(v, expr.Array{}) {
-			t.Fatalf("projection of typed empty Array: %s, %#v, %v", p.Type(), v, err)
+			t.Fatalf("projection of typed empty array: %s, %#v, %v", p.Type(), v, err)
 		}
 	}
 	tree := parse(t, "$Count : Count")
@@ -211,7 +211,7 @@ func TestAscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree.Root().(*expr.Ascription).TypeExpr.(*expr.TypeName).Name = "String"
+	tree.Root().(*expr.Ascription).TypeExpr.(*expr.TypeName).Name = "string"
 	got, err := p.Eval(nil, expr.Record{"Count": int64(5)})
 	if err != nil || got != int64(5) || p.Type() != types.NumberType {
 		t.Fatalf("%v, %v, %v", p.Type(), got, err)
@@ -223,13 +223,13 @@ func TestAscription(t *testing.T) {
 
 func TestAscriptionErrors(t *testing.T) {
 	for _, tc := range []struct{ source, message string }{
-		{`1 : String`, "1:3: Int is not assignable to String"},
-		{`(1 : Any) : Int`, "Any is not assignable to Int"},
-		{`[1] : Array<String>`, "not assignable"},
-		{`[] : Array<Missing>`, "unknown type"},
-		{`[] : Custom<Int>`, "unknown type"},
-		{`1 : Map<Float, Int>`, "not keyable"},
-		{`{x:1} : {y:Int}`, "not assignable"},
+		{`1 : string`, "1:3: int is not assignable to string"},
+		{`(1 : any) : int`, "any is not assignable to int"},
+		{`[1] : array<string>`, "not assignable"},
+		{`[] : array<Missing>`, "unknown type"},
+		{`[] : Custom<int>`, "unknown type"},
+		{`1 : map<float, int>`, "not keyable"},
+		{`{x:1} : {y:int}`, "not assignable"},
 	} {
 		tree := parse(t, tc.source)
 		if _, err := plan.Compile(tree, types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), tc.message) {

@@ -11,7 +11,7 @@ import (
 
 func TestResolver(t *testing.T) {
 	var r types.Resolver
-	for _, name := range []string{"Any", "Never", "Number", "Int", "Float", "Decimal", "String", "Bool", "Null", "Unit", "Timestamp", "Duration", "Type"} {
+	for _, name := range []string{"any", "never", "number", "int", "float", "decimal", "string", "bool", "null", "unit", "timestamp", "duration", "type"} {
 		got, err := r.Resolve(name)
 		if err != nil || got.Name() != name || string(got.Kind()) != name {
 			t.Errorf("resolve %s = %v, %v", name, got, err)
@@ -40,21 +40,21 @@ func TestResolver(t *testing.T) {
 		t.Fatal("nominal identity must follow the declaration")
 	}
 	key := types.RecordOf(map[string]types.Type{"host": host, "time": types.TimestampType})
-	value, err := r.Resolve("Option", types.FloatType)
+	value, err := r.Resolve("option", types.FloatType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := r.Resolve("Map", key, value)
+	m, err := r.Resolve("map", key, value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.Key().Field("host") != host || m.Value().Element() != types.FloatType ||
-		m.String() != "Map<{host: infra.Host, time: Timestamp}, Option<Float>>" {
-		t.Fatalf("unexpected Map schema %v", m)
+		m.String() != "map<{host: infra.Host, time: timestamp}, option<float>>" {
+		t.Fatalf("unexpected map schema %v", m)
 	}
-	set, err := r.Resolve("Set", key)
+	set, err := r.Resolve("set", key)
 	if err != nil || !set.Equal(types.MapOf(key, types.UnitType)) {
-		t.Fatalf("Set = %v, %v", set, err)
+		t.Fatalf("set = %v, %v", set, err)
 	}
 	fn, err := r.Resolve("->", key, m)
 	if err != nil || !fn.Equal(types.FunctionOf(key, m)) {
@@ -64,7 +64,8 @@ func TestResolver(t *testing.T) {
 
 func TestResolverRejectsInvalidTypes(t *testing.T) {
 	for name, typ := range map[string]types.Type{
-		"Int": types.StringType, "Map": types.IntType, "a..b": types.IntType, "": types.IntType,
+		"int": types.StringType, "map": types.IntType, "a..b": types.IntType, "": types.IntType,
+		"null": types.IntType, "unit": types.IntType,
 		"Missing": types.UnresolvedType, "Unset": new(types.ArrayType), "Bad": types.OptionOf(types.InvalidType),
 		"BadName": types.Nominal("a b", types.IntType),
 	} {
@@ -78,10 +79,10 @@ func TestResolverRejectsInvalidTypes(t *testing.T) {
 		args []types.Type
 	}{
 		{"PartialFunction", []types.Type{types.IntType, types.StringType}},
-		{"Unknown", nil}, {"Array", nil}, {"Tuple", nil}, {"Map", []types.Type{types.IntType}},
-		{"Int", []types.Type{types.BoolType}}, {"&", []types.Type{types.IntType}},
-		{"|", []types.Type{types.InvalidType, types.UnresolvedType}}, {"Bag", []types.Type{types.InvalidType}},
-		{"Function", []types.Type{types.BoolType, types.UnresolvedType}}, {"Set", []types.Type{types.AnyType}},
+		{"Unknown", nil}, {"array", nil}, {"tuple", nil}, {"map", []types.Type{types.IntType}},
+		{"int", []types.Type{types.BoolType}}, {"&", []types.Type{types.IntType}},
+		{"|", []types.Type{types.InvalidType, types.UnresolvedType}}, {"bag", []types.Type{types.InvalidType}},
+		{"function", []types.Type{types.BoolType, types.UnresolvedType}}, {"set", []types.Type{types.AnyType}},
 	} {
 		if got, err := r.Resolve(tc.name, tc.args...); err == nil || got != types.InvalidType {
 			t.Errorf("accepted %s%v: %v", tc.name, tc.args, got)
@@ -92,8 +93,8 @@ func TestResolverRejectsInvalidTypes(t *testing.T) {
 		types.TupleOf(types.IntType, types.FloatType),
 		types.RecordOf(map[string]types.Type{"id": types.AnyType}),
 	} {
-		if _, err := r.Resolve("Map", key, types.IntType); err == nil || !strings.Contains(err.Error(), "keyable") {
-			t.Errorf("Map key %s: %v", key, err)
+		if _, err := r.Resolve("map", key, types.IntType); err == nil || !strings.Contains(err.Error(), "keyable") {
+			t.Errorf("map key %s: %v", key, err)
 		}
 	}
 }
@@ -183,7 +184,7 @@ func TestAssignmentAcrossMemberSets(t *testing.T) {
 
 func TestHostValidation(t *testing.T) {
 	if _, err := json.Marshal(types.IntType); err == nil {
-		t.Fatal("a runtime type must not silently become an empty Record")
+		t.Fatal("a runtime type must not silently become an empty record")
 	}
 	for _, tc := range []struct {
 		typ       types.Type
@@ -226,12 +227,12 @@ func TestExactDescriptors(t *testing.T) {
 		}
 		return typ
 	}
-	if _, ok := resolve("Int").(*types.Int); !ok {
-		t.Fatal("Int lost its concrete descriptor")
+	if _, ok := resolve("int").(*types.Int); !ok {
+		t.Fatal("int lost its concrete descriptor")
 	}
-	array := resolve("Array", types.IntType)
-	bag := resolve("Bag", types.IntType)
-	opt := resolve("Option", types.IntType)
+	array := resolve("array", types.IntType)
+	bag := resolve("bag", types.IntType)
+	opt := resolve("option", types.IntType)
 	if _, ok := array.(*types.ArrayType); !ok {
 		t.Fatal("expected an ArrayType")
 	}
@@ -246,10 +247,10 @@ func TestExactDescriptors(t *testing.T) {
 	}
 	for _, other := range []types.Type{bag, opt} {
 		if array.Equal(other) || other.Equal(array) || array.AssignableTo(other) || other.AssignableTo(array) {
-			t.Errorf("Array and %v are interchangeable", other)
+			t.Errorf("array and %v are interchangeable", other)
 		}
 		if err := other.Validate([]any{int64(1)}); err == nil {
-			t.Errorf("%v accepted an Array", other)
+			t.Errorf("%v accepted an array", other)
 		}
 	}
 	f := resolve("->", types.IntType, types.StringType)
@@ -257,7 +258,7 @@ func TestExactDescriptors(t *testing.T) {
 	if !ok || fn.Argument() != types.IntType || fn.Result() != types.StringType {
 		t.Fatalf("bad signature %v", f)
 	}
-	for _, other := range []types.Type{resolve("Function", types.IntType, resolve("Option", types.StringType)), resolve("Map", types.IntType, types.StringType)} {
+	for _, other := range []types.Type{resolve("function", types.IntType, resolve("option", types.StringType)), resolve("map", types.IntType, types.StringType)} {
 		if f.Equal(other) || f.AssignableTo(other) || other.AssignableTo(f) {
 			t.Fatalf("function confused with %T", other)
 		}
@@ -288,22 +289,22 @@ func TestNilDescriptorsPanic(t *testing.T) {
 		{"Check", func(x types.Type) { x.Check() }},
 		{"Equal", func(x types.Type) { types.IntType.Equal(x) }},
 		{"AssignableTo", func(x types.Type) { types.NeverType.AssignableTo(x) }},
-		{"Array", func(x types.Type) { types.ArrayOf(x) }},
-		{"Map", func(x types.Type) { types.MapOf(types.IntType, x) }},
-		{"Record", func(x types.Type) { types.RecordOf(map[string]types.Type{"x": x}) }},
-		{"Tuple", func(x types.Type) { types.TupleOf(x) }},
-		{"Union", func(x types.Type) { types.UnionOf(x) }},
-		{"Intersection", func(x types.Type) { types.IntersectionOf(x) }},
-		{"Function", func(x types.Type) { types.FunctionOf(x, types.IntType) }},
-		{"Nominal", func(x types.Type) { types.Nominal("ID", x) }},
+		{"array", func(x types.Type) { types.ArrayOf(x) }},
+		{"map", func(x types.Type) { types.MapOf(types.IntType, x) }},
+		{"record", func(x types.Type) { types.RecordOf(map[string]types.Type{"x": x}) }},
+		{"tuple", func(x types.Type) { types.TupleOf(x) }},
+		{"union", func(x types.Type) { types.UnionOf(x) }},
+		{"intersection", func(x types.Type) { types.IntersectionOf(x) }},
+		{"function", func(x types.Type) { types.FunctionOf(x, types.IntType) }},
+		{"nominal", func(x types.Type) { types.Nominal("ID", x) }},
 		{"NewResolver", func(x types.Type) { types.NewResolver(map[string]types.Type{"X": x}) }},
-		{"Resolve", func(x types.Type) { r.Resolve("Option", x) }},
+		{"Resolve", func(x types.Type) { r.Resolve("option", x) }},
 	} {
 		for label, x := range map[string]types.Type{"nil": nil, "typedNil": (*types.ArrayType)(nil)} {
 			t.Run(tc.name+"/"+label, func(t *testing.T) {
 				defer func() {
 					if recover() == nil {
-						t.Fatal("expected a panic for a nil Type")
+						t.Fatal("expected a panic for a nil type")
 					}
 				}()
 				tc.call(x)
@@ -349,7 +350,7 @@ func TestDescriptorValidity(t *testing.T) {
 		}
 	}
 	schema := types.ArrayOf(types.RecordOf(map[string]types.Type{"x": types.UnresolvedType}))
-	if err := schema.Check(); err == nil || !strings.Contains(err.Error(), `Array argument 1: field "x": unresolved type`) {
+	if err := schema.Check(); err == nil || !strings.Contains(err.Error(), `array argument 1: field "x": unresolved type`) {
 		t.Fatalf("missing invalid component path: %v", err)
 	}
 }
@@ -382,8 +383,8 @@ func TestMissingTypeProperties(t *testing.T) {
 		if _, err := r.Resolve(placeholder.Name()); err == nil {
 			t.Errorf("placeholder %v is a Jel primitive", placeholder)
 		}
-		if _, err := r.Resolve("Array", placeholder); err == nil {
-			t.Errorf("accepted Array<%v>", placeholder)
+		if _, err := r.Resolve("array", placeholder); err == nil {
+			t.Errorf("accepted array<%v>", placeholder)
 		}
 	}
 }
@@ -395,7 +396,7 @@ func TestOperatorDeclarationIdentity(t *testing.T) {
 	if err := operator.Check(); err != nil {
 		t.Fatal(err)
 	}
-	if operator.String() != "Operator<ReadableName>" || !operator.Equal(alias) || !alias.AssignableTo(operator) || operator.Equal(other) || other.AssignableTo(operator) {
+	if operator.String() != "operator<ReadableName>" || !operator.Equal(alias) || !alias.AssignableTo(operator) || operator.Equal(other) || other.AssignableTo(operator) {
 		t.Fatal(operator, alias, other)
 	}
 	if types.OperatorOf("").Valid() {

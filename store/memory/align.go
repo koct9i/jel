@@ -11,7 +11,7 @@ import (
 )
 
 // ErrSupportMismatch reports unequal Map key sets.
-var ErrSupportMismatch = errors.New("Map support mismatch")
+var ErrSupportMismatch = errors.New("map support mismatch")
 
 type support struct {
 	items  map[string]store.Entry[any, any]
@@ -32,7 +32,7 @@ func indexSupport(ctx context.Context, view types.CollectionView) (support, erro
 			return err
 		}
 		if _, exists := s.items[id]; exists {
-			return fmt.Errorf("duplicate Map key %v", entry.Key)
+			return fmt.Errorf("duplicate map key %v", entry.Key)
 		}
 		s.items[id] = entry
 		return nil
@@ -119,7 +119,7 @@ func ZipExact(ctx context.Context, left, right types.CollectionView, result type
 		}
 		v, err := combine(x, y)
 		if err != nil {
-			return nil, fmt.Errorf("Map key %v: %w", entry.Key, err)
+			return nil, fmt.Errorf("map key %v: %w", entry.Key, err)
 		}
 		out = append(out, store.Entry[any, any]{Key: entry.Key, Value: v})
 	}

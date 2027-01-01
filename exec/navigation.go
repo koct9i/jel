@@ -33,7 +33,7 @@ func LookupField(base types.Type, name string) (*Executor, error) {
 	get := func(ctx context.Context, v any) (any, error) {
 		r, ok := types.AsRecord(v)
 		if !ok {
-			return nil, fmt.Errorf("expected Record, got %T", v)
+			return nil, fmt.Errorf("expected record, got %T", v)
 		}
 		x, found := r[name]
 		if !found {
@@ -56,11 +56,11 @@ func LookupField(base types.Type, name string) (*Executor, error) {
 // The second type describes the callback result in the item context.
 func lookupTransform(op Op, base, body types.Type) (*Executor, error) {
 	if _, ok := ItemType(base); !ok {
-		return nil, fmt.Errorf("%s requires an Array or Map, got %s", operatorLabel(op), base)
+		return nil, fmt.Errorf("%s requires an array or map, got %s", operatorLabel(op), base)
 	}
 	if op == lang.OpFilter {
 		if !body.Equal(types.BoolType) {
-			return nil, fmt.Errorf("predicate must be Bool, got %s", body)
+			return nil, fmt.Errorf("predicate must be bool, got %s", body)
 		}
 		return contextual(base, func(item, value any) (any, bool, error) {
 			keep, ok := value.(bool)

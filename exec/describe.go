@@ -19,8 +19,6 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 	result := types.TypeType
 	var value Value
 	switch operator {
-	case OpTypeOf:
-		value = t
 	case OpSignature:
 		switch f := t.(type) {
 		case *types.FunctionType:
@@ -43,6 +41,21 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 		}}, nil
 	}
 	return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
+}
+
+// TypeOf reflects the selected argument schema without inspecting collection
+// contents. Its argument is evaluated by the caller before invocation.
+func bindTypeOf(signature *types.FunctionType) (Intrinsic, bool, error) {
+	params := signature.Parameters()
+	if len(params) != 1 || !signature.Result().Equal(types.TypeType) {
+		return Intrinsic{}, false, fmt.Errorf("TypeOf requires one argument and a type result")
+	}
+	return Intrinsic{Name: "TypeOf", Function: FunctionValue{
+		Signature: signature,
+		Apply: func(*Run, Value, []Value) (Value, error) {
+			return params[0], nil
+		},
+	}}, true, nil
 }
 
 var descriptionType = types.RecordOf(map[string]types.Type{

@@ -48,7 +48,7 @@ func TestNativeIntrinsicMap(t *testing.T) {
 		}
 		value, present := option.Get()
 		if !present {
-			t.Fatal("missing Int addition intrinsic")
+			t.Fatal("missing int addition intrinsic")
 		}
 		function := value.(exec.FunctionValue)
 		got, err := function.Apply(&exec.Run{Context: t.Context()}, function, []any{int64(2), int64(3)})
@@ -116,7 +116,7 @@ func TestRequireMapEntry(t *testing.T) {
 			if err != nil || got != int64(7) {
 				t.Fatal(got, err)
 			}
-		} else if err == nil || !strings.Contains(err.Error(), "missing Map key") {
+		} else if err == nil || !strings.Contains(err.Error(), "missing map key") {
 			t.Fatal(got, err)
 		}
 	}

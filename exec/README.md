@@ -13,7 +13,7 @@ scale, err := exec.Lookup(exec.OpMul, types.ArrayOf(types.IntType), types.IntTyp
 if err != nil {
     return err
 }
-fmt.Println(scale.Type()) // Array<Int>
+fmt.Println(scale.Type()) // array<int>
 result, err := scale.Eval(ctx, types.Array{int64(2), int64(3)}, int64(10))
 if err != nil {
     return err
@@ -156,7 +156,7 @@ patterns, optional constraints and a builder. The built-in higher-order
 rules are included in each registry.
 
 Use the [pattern helpers](../lang/pattern.go), also available through `exec`, with
-`Exact`, `OperatorPattern`, `Var`, `Any`, `Blank` and constructor patterns.
+`Exact`, `OperatorPattern`, `Var`, `any`, `Blank` and constructor patterns.
 Only `Blank()` matches a partial's empty slot. `Exact(types.AnyType)`
 matches the Jel type Any. Each candidate
 gets fresh bindings. A repeated variable requires equal types, including
@@ -201,10 +201,10 @@ available for native extension builders.
 ## Intrinsics
 
 `Registry.Intrinsics()` returns an immutable Map of concrete callable entries,
-keyed by `{name: String, signature: Type}`. Every native binary overload is
+keyed by `{name: string, signature: type}`. Every native binary overload is
 included under `op.Name()`, such as `Add`; the function descriptor
 distinguishes overloads. The
-Map's value schema is `Any`, and each entry carries its exact function type.
+Map's value schema is `any`, and each entry carries its exact function type.
 
 `registry.WithIntrinsics(entries...)` returns an independent registry extended
 with `exec.Intrinsic{Name: ..., Function: ...}` entries. It rejects empty names,

@@ -36,7 +36,7 @@ func (t *PartialType) Slots() []Type {
 	}
 	return slices.Clone(t.args[1:])
 }
-func (t *PartialType) String() string { return "Partial<" + t.join(", ") + ">" }
+func (t *PartialType) String() string { return "partial<" + t.join(", ") + ">" }
 func (t *PartialType) Equal(other Type) bool {
 	return t.descriptor.Equal(other) && slices.EqualFunc(t.args, other.(*PartialType).args, Type.Equal)
 }

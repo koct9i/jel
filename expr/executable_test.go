@@ -9,7 +9,7 @@ import (
 func TestExecutableSyntaxRoundTrip(t *testing.T) {
 	for _, wire := range []string{
 		`{"@guard":{"checks":[{"$":"capture"}],"then":1,"else":null}}`,
-		`{"@function":{"params":[{"name":"item","context":true,"type":"Int"}],"body":{"$":null}}}`,
+		`{"@function":{"params":[{"name":"item","context":true,"type":"int"}],"body":{"$":null}}}`,
 	} {
 		tree, err := expr.DecodeJSON([]byte(wire))
 		if err != nil {

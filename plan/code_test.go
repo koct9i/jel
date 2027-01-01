@@ -143,7 +143,7 @@ func TestCompilerOperationRegistry(t *testing.T) {
 	if v, err := p.Eval(int64(1), nil); err != nil || v != int64(3) || p.Type() != id.Type() {
 		t.Fatal(v, err)
 	}
-	if _, err := plan.Compile(tree, id.Type(), nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:3: unsupported ID + Int") {
+	if _, err := plan.Compile(tree, id.Type(), nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:3: unsupported ID + int") {
 		t.Fatal(err)
 	}
 }

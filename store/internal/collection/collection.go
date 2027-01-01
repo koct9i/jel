@@ -56,13 +56,13 @@ type array[V any] struct {
 
 func NewArray[V any](schema types.Type, n int, read func(context.Context, int) (V, error)) (store.Array[V], error) {
 	if schema.Kind() != types.KindArray {
-		return nil, fmt.Errorf("expected Array schema, got %s", schema)
+		return nil, fmt.Errorf("expected array schema, got %s", schema)
 	}
 	if err := schema.Check(); err != nil {
 		return nil, err
 	}
 	if n < 0 {
-		return nil, fmt.Errorf("negative Array length %d", n)
+		return nil, fmt.Errorf("negative array length %d", n)
 	}
 	return &array[V]{finite{schema, n}, read}, nil
 }
@@ -75,11 +75,11 @@ func (a *array[V]) At(ctx context.Context, i int) (V, error) {
 		return zero, err
 	}
 	if i < 0 || i >= a.size {
-		return zero, fmt.Errorf("index %d outside Array of length %d", i, a.size)
+		return zero, fmt.Errorf("index %d outside array of length %d", i, a.size)
 	}
 	v, err := a.read(ctx, i)
 	if err != nil {
-		return zero, fmt.Errorf("Array index %d: %w", i, err)
+		return zero, fmt.Errorf("array index %d: %w", i, err)
 	}
 	return v, ctx.Err()
 }
@@ -114,7 +114,7 @@ type keyed[K, V any] struct {
 
 func NewMap[K, V any](schema types.Type, keys []K, read func(context.Context, int, K) (V, error)) (store.SizedMap[K, V], error) {
 	if schema.Kind() != types.KindMap {
-		return nil, fmt.Errorf("expected Map schema, got %s", schema)
+		return nil, fmt.Errorf("expected map schema, got %s", schema)
 	}
 	if err := schema.Check(); err != nil {
 		return nil, err
@@ -128,10 +128,10 @@ func NewMap[K, V any](schema types.Type, keys []K, read func(context.Context, in
 	for i, k := range keys {
 		id, err := KeyID(schema.Key(), k)
 		if err != nil {
-			return nil, fmt.Errorf("Map key %d: %w", i, err)
+			return nil, fmt.Errorf("map key %d: %w", i, err)
 		}
 		if prev, exists := m.index[id]; exists {
-			return nil, fmt.Errorf("duplicate Map key at entries %d and %d", prev, i)
+			return nil, fmt.Errorf("duplicate map key at entries %d and %d", prev, i)
 		}
 		m.index[id] = i
 		m.keys[i] = cloneKey(k)
@@ -154,7 +154,7 @@ func (m *keyed[K, V]) value(ctx context.Context, i int) (V, error) {
 	}
 	v, err := m.read(ctx, i, cloneKey(m.keys[i]))
 	if err != nil {
-		return zero, fmt.Errorf("Map entry %d: %w", i, err)
+		return zero, fmt.Errorf("map entry %d: %w", i, err)
 	}
 	return v, ctx.Err()
 }

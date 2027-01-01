@@ -127,7 +127,7 @@ func reduction(child *Code, direct bool) CallFunc {
 			}
 			if !ok {
 				if i == 0 {
-					return nil, fmt.Errorf("cannot reduce an empty Array without an initial value")
+					return nil, fmt.Errorf("cannot reduce an empty array without an initial value")
 				}
 				return acc, nil
 			}
@@ -145,7 +145,7 @@ func reduction(child *Code, direct bool) CallFunc {
 				acc, err = child.Invoke(run, args[1], acc, x)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("Array index %d: %w", i, err)
+				return nil, fmt.Errorf("array index %d: %w", i, err)
 			}
 		}
 	}
@@ -158,14 +158,14 @@ func (c *Checker) builtin(operator Op, args []types.Type) (*Code, error) {
 	}
 	switch operator {
 	case OpMapEach, OpReduce:
-		return nil, fmt.Errorf("expected Array and compatible callback")
+		return nil, fmt.Errorf("expected array and compatible callback")
 	case OpLookup:
-		return nil, fmt.Errorf("lookup requires a Map and compatible key")
+		return nil, fmt.Errorf("lookup requires a map and compatible key")
 	case OpRequire:
-		return nil, fmt.Errorf("require requires a Map and compatible key")
+		return nil, fmt.Errorf("require requires a map and compatible key")
 	case OpZipWith:
 		return nil, fmt.Errorf("zipWith requires two Maps with compatible keys, a policy and a callback")
-	case OpTypeOf, OpDescribe, OpSignature:
+	case OpDescribe, OpSignature:
 		return c.reflectCall(operator, args[0])
 	default:
 		return nil, fmt.Errorf("unsupported builtin %s", operator.Name())
@@ -202,7 +202,7 @@ func requireRule() CallRule {
 				}
 				value, present := option.(interface{ OptionValue() (any, bool) }).OptionValue()
 				if !present {
-					return nil, fmt.Errorf("missing Map key %v", args[1])
+					return nil, fmt.Errorf("missing map key %v", args[1])
 				}
 				return value, nil
 			}}, nil

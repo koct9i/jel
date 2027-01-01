@@ -14,7 +14,7 @@ func (c *Checker) liftCode(op Op, left, right types.Type) (*Code, error) {
 	a, b := left, right
 	if mapLeft || mapRight {
 		if mapLeft && mapRight && !left.Key().Equal(right.Key()) {
-			return nil, fmt.Errorf("incompatible Map key types %s and %s", left.Key(), right.Key())
+			return nil, fmt.Errorf("incompatible map key types %s and %s", left.Key(), right.Key())
 		}
 		if mapLeft {
 			a = left.Value()

@@ -51,13 +51,13 @@ The following chapters collect the implementation design. Code and planner excer
 
 The `types.Type` interface represents a runtime type descriptor. Concrete types such as `*types.Int`, `*types.ArrayType` and `*types.FunctionType` identify exact Jel types. Generic mixins share descriptor operations, validation and assignment rules. Constructors initialize the receiver binding used by those mixins.
 
-Every supplied `Type` is non-nil. A nil interface or a typed nil pointer is a programming error and may panic. Compiler states have explicit descriptors. `types.UnresolvedType` represents pending resolution and `types.InvalidType` represents a failed lookup or absent type property. Both fail `Valid()` and `Check()`. Jel `Any`, `Never` and `Null` are valid types with their own semantics.
+Every supplied `types.Type` is non-nil. A nil interface or a typed nil pointer is a programming error and may panic. Compiler states have explicit descriptors. `types.UnresolvedType` represents pending resolution and `types.InvalidType` represents a failed lookup or absent type property. Both fail `Valid()` and `Check()`. Jel `any`, `never` and `null` are valid types with their own semantics.
 
 The zero value of `types.Resolver` knows built-in names. A host resolver adds checked declarations and transparent aliases. Each nominal declaration has its own identity even when another declaration has the same name and Go representation. Structural equality and assignability preserve that identity.
 
 Assignability combines equality, source-specific assignment and destination-specific acceptance. Shared mixins implement covariance for element containers, invariant Map keys, covariant Map values and contravariant function inputs. Union and intersection rules remain conservative. Ascription validates a contract without inserting a value conversion.
 
-`TypeExpr` belongs to the expression package and retains source type syntax. Its expression type is `Type`, while `Resolved()` identifies the descriptor denoted by that syntax. Resolution returns a fresh syntax tree linked to descriptors. Runtime type descriptors reject ordinary JSON serialization, which cannot preserve declaration identity. Exchange type syntax through the public AST instead.
+`TypeExpr` belongs to the expression package and retains source type syntax. Its expression type is `type`, while `Resolved()` identifies the descriptor denoted by that syntax. Resolution returns a fresh syntax tree linked to descriptors. Runtime type descriptors reject ordinary JSON serialization, which cannot preserve declaration identity. Exchange type syntax through the public AST instead.
 
 Type values are valid Map keys. `MetaType.Keyable` admits the descriptor values,
 and `types.KeyID` supplies an exact identity encoding consistent with
@@ -108,29 +108,42 @@ behavior are visible in the executable expression tree.
 Source pipelines accept call, String and type targets. A String target
 spreads a Tuple into an intrinsic call. A type target supplies an expected
 type to inference and checks the resulting cast. For
-`(1,2) ~> "Add" ~> Int`, the result type participates in matching before
+`(1,2) ~> "Add" ~> int`, the result type participates in matching before
 the intrinsic is selected. `plan/pipeline.go` expands these forms before
 optimization. Literal Tuples become argument lists; general Tuple producers
 are bound once and read with typed `TupleAt` applications. Checked narrowing
 uses a `Cast` intrinsic, while widening and callable specialization reuse
 ascription and callable views. No operand is evaluated to infer its type.
 
-Known type values are callable with one value argument. `Int(value)` and
-`$T := type(Int); $T(value)` use the same checked cast and expected-type
-inference as `value ~> Int`. `plan/call.go` expands these calls through the
+Known type values are callable with one value argument. `int(value)` and
+`$T := type<int>; $T(value)` use the same checked cast and expected-type
+inference as `value ~> int`. `plan/call.go` expands these calls through the
 pipeline cast helper; there is no separate runtime type-call operation.
-`plan/constant.go` recognizes literal and lexical String/Type constants without
+`plan/constant.go` recognizes immutable literals and lexical constants without
 executing applications. Runtime-dependent type callees and blank arguments
-are rejected during checking. `type(T)` is the general text spelling of a
-type value; capitalized named types can be written directly as callees.
+are rejected during checking. `type<T>` is the general text spelling of a
+type value. Named types are ordinary builtin values and need no capitalization
+rule. Bare names use `expr.Ref{Builtin: true}`; `.name` and `$.name` use
+`expr.Field` over the current context reference. The builtin value table holds
+functions, type descriptors and literal constants under the same contract.
+Constant recognition also preserves Boolean simplification and planning facts.
+
+The meta-type is named `type`. Its unary call reflects the argument instead
+of casting it: `type(3)` is `int`, and `type(int)` is `type`. Checking folds
+reflection of pure literals into portable type syntax; other arguments remain
+eager operands of a `TypeOf` intrinsic. That kernel returns the selected
+argument schema and performs no collection traversal. Arguments and their
+errors are preserved without running ordinary kernels during compilation.
+The language has no separate `typeOf` or `typeType` builtin. `type<T>` is the
+explicit literal form; `x ~> type` retains checked-cast semantics.
 
 `expr.IntrinsicCall` represents the special operator `Ic`. Its first JSON operand
 is a nonempty literal name. An optional second type value selects the result;
 the remaining operands are eager call arguments.
-For example, `{"Ic":["Add",1,2]}` selects `Add` by the static types `(Int, Int)`
+For example, `{"Ic":["Add",1,2]}` selects `Add` by the static types `(int, int)`
 and passes only `1, 2`. The checker matches exact argument types and rejects
 ambiguous results unless a result selector or ascription supplies the result type.
-For example, `{"Ic":["Add",{"@type":"Int"},1,2]}` selects the complete signature
+For example, `{"Ic":["Add",{"@type":"int"},1,2]}` selects the complete signature
 while still passing only `1, 2`. Names bypass
 lexical bindings. Preparation stores the selected function separately from a
 constant result; execution performs no registry lookup or overload selection.
@@ -166,7 +179,7 @@ Named location adapters retain fused-kernel error attribution.
 Rewrite rules select a named kernel or constructor instead of returning an
 anonymous Go implementation. A host rewrite therefore registers its intrinsic
 contract, and the emitted reference can be loaded with the same registry.
-Type syntax includes `Partial<Target, _, Captured, ...>` for these signatures;
+Type syntax includes `partial<Target, _, Captured, ...>` for these signatures;
 blanks remain invalid outside partial slots. Deterministic private aliases for
 nominal declarations reachable from the supplied schemas allow generated type
 references to be reconstructed in the same input environment.
@@ -203,10 +216,10 @@ Native extension adapters such as `exec.Overload` and the native resolver's `exe
 ### Intrinsic registry
 
 `$intr` is a finite immutable builtin Map with key type
-`{name: String, signature: Type}`. Each value is a concrete function whose
+`{name: string, signature: type}`. Each value is a concrete function whose
 signature equals the descriptor in its key. Names identify implementations;
 the complete key distinguishes their argument and result types. Duplicate
-complete keys are errors. The heterogeneous Map has value schema `Any`, while
+complete keys are errors. The heterogeneous Map has value schema `any`, while
 checking a literal signature key refines a lookup to its exact function type.
 
 `lang.IntrinsicSource` exposes the Map without coupling the compiler to an
@@ -244,7 +257,7 @@ Generated type expressions use names from the supplied type resolver so
 nominal declarations retain their identity when code is loaded in that
 environment. This registry does not serialize Go functions or runtime captures.
 
-Consider `$latency * 3`, where `$latency` has type `Map<Host, Duration>`. The checker resolves `Duration × Int → Duration`, then wraps that code in a Map traversal. The result is `Map<Host, Duration>`, even when the input is empty. The evaluator selects no overloads inside the loop.
+Consider `$latency * 3`, where `$latency` has type `map<Host, duration>`. The checker resolves `duration × int → duration`, then wraps that code in a Map traversal. The result is `map<Host, duration>`, even when the input is empty. The evaluator selects no overloads inside the loop.
 
 ### 5.1 What gets built when
 
@@ -340,7 +353,7 @@ Go catches a `float64` implementation accidentally paired with `Native[int64]`. 
 
 #### Mixed arithmetic
 
-Use a generic function for each arithmetic operation and one factory for the four combinations of `Int` and `Float`. The mixed wrappers preserve operand order, which matters for subtraction.
+Use a generic function for each arithmetic operation and one factory for the four combinations of `int` and `float`. The mixed wrappers preserve operand order, which matters for subtraction.
 
 ```go
 type Number interface{ int64 | float64 }
@@ -381,12 +394,12 @@ func Scale[T, S any](
 }
 ```
 
-`Scale(Duration, Int, mulDuration)` supplies both `Duration × Int` and `Int × Duration`. For `Duration / Int`, declare just that direction. Reversing it would change the meaning.
+`Scale(duration, int, mulDuration)` supplies both `duration × int` and `int × duration`. For `duration / int`, declare just that direction. Reversing it would change the meaning.
 
 | Family | Signatures | Example |
 |---|---|---|
 | Closed | `T × T → T` | Integer addition |
-| Comparison | `A × B → Bool` | Exact mixed numeric comparison |
+| Comparison | `A × B → bool` | Exact mixed numeric comparison |
 | Scale | `T × S → T` and `S × T → T` | Duration times a count |
 | Shift | `T × D → T` | Timestamp plus Duration |
 | Difference | `T × T → D` | Timestamp minus Timestamp |
@@ -396,7 +409,7 @@ These are reusable declaration patterns. A single irregular signature can use `B
 
 ### 5.5 Keep conversion policy local to each operation
 
-For this draft, `Int` uses `int64` and `Float` uses `float64`. Each row supplies an exact signature. The checker performs no search for a chain of casts.
+For this draft, `int` uses `int64` and `float` uses `float64`. Each row supplies an exact signature. The checker performs no search for a chain of casts.
 
 | Operands | `+`, `-`, `*` | `>` | Bitwise operations |
 |---|---|---|---|
@@ -472,7 +485,7 @@ type Rule func(c *Checker, op Op, left, right *Type) (*Code, error)
 1. **Exact overload.** Index the operation table by `Op` and scan its short list for the canonical input types. Return the matching native code.
 2. **Parameterized rule.** Apply rules to the complete operand types. A rule returns `(nil, nil)` outside its domain, a code object on success, or a diagnostic for invalid arguments within its domain. Reject overlapping matches. An invalid shape is an error.
 3. **Map lifting.** If the operation permits lifting and no earlier rule applies, resolve the element operation with implicit lifting disabled. Wrap it in the appropriate traversal.
-4. **Unsupported operands.** Report the operation, both operand types and source location. An unconstrained `Any` needs a checked narrowing or an explicit dynamic boundary.
+4. **Unsupported operands.** Report the operation, both operand types and source location. An unconstrained `any` needs a checked narrowing or an explicit dynamic boundary.
 
 Use disjoint rule domains. For example, `MatrixMultiply` owns matrix–matrix pairs and `MatrixScale` owns matrix–numeric pairs. A mismatch in a matrix product must never fall through to scaling. The checker can cache successful bindings by operation, canonical operand types and lift permission within one registry.
 
@@ -508,9 +521,9 @@ Let `F` be an element operation with signature `A × B → R`. A value counts as
 
 | Operands | Code form | What runs for each key `k` | Result |
 |---|---|---|---|
-| `Map<K,A>` and `B` | `map.left` | `F(left[k], right)` | `Map<K,R>` |
-| `A` and `Map<K,B>` | `map.right` | `F(left, right[k])` | `Map<K,R>` |
-| `Map<K,A>` and `Map<K,B>` | `map.zipExact` | `F(left[k], right[k])` | `Map<K,R>` |
+| `map<K,A>` and `B` | `map.left` | `F(left[k], right)` | `map<K,R>` |
+| `A` and `map<K,B>` | `map.right` | `F(left, right[k])` | `map<K,R>` |
+| `map<K,A>` and `map<K,B>` | `map.zipExact` | `F(left[k], right[k])` | `map<K,R>` |
 
 The non-Map operand is evaluated once per invocation. One-sided lifting preserves the Map's keys and traversal guarantees. Two-sided lifting checks compatible key schemas during compilation and equal key sets during execution. The default binary alignment promises no traversal order. Key types and coordinate identities never undergo implicit conversion.
 
@@ -520,11 +533,11 @@ The wrappers capture `F` once and retain it as `Child` for inspection. A nested 
 
 | Expression types | Bound computation | Result |
 |---|---|---|
-| `Map<Host,Duration> * Int` | `map.left(scaleDuration)` | `Map<Host,Duration>` |
-| `Int - Map<Host,Float>` | `map.right(subIntFloat)` | `Map<Host,Float>` |
-| `Map<Host,Int> > Float` | `map.left(greaterIntFloat)` | `Map<Host,Bool>` |
-| `Map<Host,Int> + Map<Host,Float>` | `map.zipExact(addIntFloat)` | `Map<Host,Float>` |
-| `Map<Host,Matrix<3,4>> * Matrix<4,5>` | `map.left(matrix.mul)` | `Map<Host,Matrix<3,5>>` |
+| `map<Host,duration> * int` | `map.left(scaleDuration)` | `map<Host,duration>` |
+| `int - map<Host,float>` | `map.right(subIntFloat)` | `map<Host,float>` |
+| `map<Host,int> > float` | `map.left(greaterIntFloat)` | `map<Host,bool>` |
+| `map<Host,int> + map<Host,float>` | `map.zipExact(addIntFloat)` | `map<Host,float>` |
+| `map<Host,Matrix<3,4>> * Matrix<4,5>` | `map.left(matrix.mul)` | `map<Host,Matrix<3,5>>` |
 
 For the last row, the top-level operand pair matches no matrix rule. Lifting removes the left Map layer, which exposes two matrix types. The checker binds the product once, then wraps it in `map.left`. A `Matrix<6,5>` right operand fails during checking, even if the Map happens to be empty.
 
@@ -543,14 +556,14 @@ Two cases constrain offloading.
 
 | Case | Expected behavior |
 |---|---|
-| Duplicate `Int × Float` overloads for one operation | Registry construction fails. |
+| Duplicate `int × float` overloads for one operation | Registry construction fails. |
 | `3 - 0.5` and `0.5 - 3` | `2.5` and `-2.5`. Mixed wrappers preserve direction. |
 | `9007199254740993 > 9007199254740992.0` | True locally and on any provider that accepts the comparison. |
 | `-2 > -2.5` and `-2.5 > -2` | True and false. |
 | Smallest Int compared with `-2⁶³` as Float | Neither value is greater. |
 | Largest Int compared with `2⁶³` as Float | The Float is greater. |
 | Either side of `>` is NaN | False for both mixed directions. |
-| Empty `Map<Host,Duration>` scaled by `3` | Empty result with the same full type. |
+| Empty `map<Host,duration>` scaled by `3` | Empty result with the same full type. |
 | Same key representation, different nominal domains | Checking rejects automatic alignment. |
 | Compatible key schemas, unequal key sets | Evaluation reports a support mismatch. |
 | `Matrix<3,4> * Matrix<6,5>` | Checking reports inner dimensions 4 and 6. |
@@ -590,7 +603,7 @@ func (fn Operator[A, B, R]) Bind(
 var IntAdd = Operator[int64, int64, int64](add[int64]).Bind(Int, Int, Int)
 ```
 
-The Go type `exec.Operator[A,B,R]` checks a concrete function signature. The Jel type `Operator<Add>` identifies an entire callable family. The registry associates a checked Go implementation with the chosen operation. Fallible functions use `BinaryE`. The pattern examples below use the `OperatorPattern` constructor from `exec`.
+The Go type `exec.Operator[A,B,R]` checks a concrete function signature. The Jel type `operator<Add>` identifies an entire callable family. The registry associates a checked Go implementation with the chosen operation. Fallible functions use `BinaryE`. The pattern examples below use the `OperatorPattern` constructor from `exec`.
 
 The following declarations use illustrative Go helpers. `MapEach` and `Reduce` name the built-in operations bound to `$map` and `$reduce`. Resolve their lexical bindings first. A local function with the same spelling has its own identity. `T`, `F` and `R` are variables scoped to one rule.
 
@@ -610,19 +623,19 @@ Register(OperatorPattern(MapEach),
     ScaleArray)
 ```
 
-`ScaleArray` must still resolve the element multiplication. For `Array<Float>`, the child is `Mul(Float, Int) → Float`. For `Array<String>`, the checker must reject the call unless the registry supports multiplying a String by an Int.
+`ScaleArray` must still resolve the element multiplication. For `array<float>`, the child is `Mul(float, int) → float`. For `array<string>`, the checker must reject the call unless the registry supports multiplying a String by an Int.
 
 | Pattern | Meaning |
 |---|---|
 | `Exact(tInt)` | Match one canonical Jel type. |
 | `Var("T")` | Bind the first occurrence and require the same type thereafter. |
-| `Any()` | Accept any complete type without binding it. |
+| `any()` | Accept any complete type without binding it. |
 | `Array(T)` | Match the Array constructor and bind its element type. |
 | `Map(K, V)` | Match the Map constructor and its key and value types. |
 | `OperatorPattern(Mul)` | Match the multiplication operation specifically. |
 | `Blank()` | Match an unfilled argument slot in a partial. |
 
-A wildcard accepts a type. A blank marks a position waiting for a value. Jel's type `Any` is itself a concrete descriptor, matched exactly by `Exact(tAny)`.
+A wildcard accepts a type. A blank marks a position waiting for a value. Jel's type `any` is itself a concrete descriptor, matched exactly by `Exact(tAny)`.
 
 ### 6.2 Structural matching
 
@@ -675,15 +688,15 @@ func (p Pattern) Match(t *Type, b Bindings) bool {
 
 The internal blank marker is legal only inside a partial descriptor. Each candidate gets fresh bindings shared by its callable and all arguments. Discard the whole set on failure. A successful match uses semantic type equality, including nominal and dimension identities.
 
-For example, `Args(Map(K, A), Map(K, B))` binds `K` once. It accepts `Map<Host, Int>` paired with `Map<Host, Float>`. It rejects a second Map keyed by `Region` even if both key types use Go strings. Equal key types leave actual key-set equality to the execution code.
+For example, `Args(Map(K, A), Map(K, B))` binds `K` once. It accepts `map<Host, int>` paired with `map<Host, float>`. It rejects a second Map keyed by `Region` even if both key types use Go strings. Equal key types leave actual key-set equality to the execution code.
 
 ### 6.3 Resolve callable constraints
 
 A structural match can bind `F` to any type. A **callable constraint** asks the checker to resolve a particular invocation of `F` and retain its code.
 
 ```text
-MapEach(Array<T>, F) → Array<R>    requires F(T) → R
-Reduce(Array<T>, F)  → T           requires F(T, T) → T
+MapEach(array<T>, F) → array<R>    requires F(T) → R
+Reduce(array<T>, F)  → T           requires F(T, T) → T
 ```
 
 ```go
@@ -701,11 +714,11 @@ For `$map([1.5, 3.5], $double)` the checker obtains the following facts.
 
 | Step | Result |
 |---|---|
-| Match the array | `T = Float` |
-| Match the callback | `F = Partial<Operator<Mul>, _, Int>` |
-| Resolve `F(T)` | Fill the blank with `Float` and resolve `Mul(Float, Int)`. |
-| Match the child result | `R = Float` |
-| Construct the result type | `Array<Float>` |
+| Match the array | `T = float` |
+| Match the callback | `F = partial<operator<Mul>, _, int>` |
+| Resolve `F(T)` | Fill the blank with `float` and resolve `Mul(float, int)`. |
+| Match the child result | `R = float` |
+| Construct the result type | `array<float>` |
 
 The generic `MapEach` rule can run the child code for each element. The specialized `ScaleArray` rule may read the captured factor once before the loop. Both rules must use the same multiplication semantics.
 
@@ -713,9 +726,9 @@ For a reduction, matching the second argument as an operator can select a specia
 
 | Input | Callback | Bound computation |
 |---|---|---|
-| `Array<Int>` | `Operator<Add>` | `SumInt`, with integer addition semantics |
-| `Array<Int>` | `Operator<Mul>` | `ProductInt`, with integer multiplication semantics |
-| `Array<Int>` | `Function<(Int, Int), Int>` | Generic reduction invoking the supplied function |
+| `array<int>` | `operator<Add>` | `SumInt`, with integer addition semantics |
+| `array<int>` | `operator<Mul>` | `ProductInt`, with integer multiplication semantics |
+| `array<int>` | `function<(int, int), int>` | Generic reduction invoking the supplied function |
 
 The exact specializations must enforce the same callback contract as the generic reduction. A callback written as `function($x, $y) { $x + $y }` can satisfy the third row without being assigned operator identity.
 
@@ -790,9 +803,9 @@ func (c *Checker) Resolve(
 
 | Priority | Example for `Reduce` |
 |---|---|
-| Exact signature | `Array<Int>, Operator<Add>` |
-| Structural specialization | `Array<T>, Operator<Add>` with a valid addition on `T` |
-| Generic constrained rule | `Array<T>, F` where `F(T, T) → T` |
+| Exact signature | `array<int>, operator<Add>` |
+| Structural specialization | `array<T>, operator<Add>` with a valid addition on `T` |
+| Generic constrained rule | `array<T>, F` where `F(T, T) → T` |
 | Explicit dynamic boundary | Resolve from runtime types only when the language permits it. |
 
 For a first implementation, assign tiers explicitly. Reject duplicate exact signatures during registry construction. If two rules in the best tier apply, report both as ambiguous. Registration order never breaks a tie.
@@ -809,7 +822,7 @@ type CallFunc func(run *Run, callee Value, args []Value) (Value, error)
 
 Cache by canonical callable type, ordered argument types and resolution mode within one immutable registry. The callable type includes operation identity, blank positions and capture types. A cached partial wrapper owns its routing plan and child code. The current `PartialValue` supplies its target and captures on every call.
 
-The two calls below share the same child `Mul(Float, Int) → Float` and the same partial wrapper. The evaluation frame supplies a different second operand each time.
+The two calls below share the same child `Mul(float, int) → float` and the same partial wrapper. The evaluation frame supplies a different second operand each time.
 
 ```jel
 $double  := (*)(_, 2);
@@ -828,7 +841,7 @@ For provider offload, expose the bound operation, child code and argument routin
 | Round-trip `(+)`, `1 + 2` and `(+)(1, 2)` through JSON | Preserve all three spellings as distinct syntax forms. |
 | Decode `{"@blank":null}` at the root | Reject the blank outside an argument slot. |
 | Use `$add := (+)` at two numeric signatures | Bind each call independently. |
-| Require `Function<(Int, Int), Float>` for `(+)` | Reject the incompatible result type. |
+| Require `function<(int, int), float>` for `(+)` | Reject the incompatible result type. |
 | Pass an ordinary addition closure to `$reduce` | Accept its signature without inferring the singleton operator type. |
 | Reduce `[2, 3, 4]` with `(+)` and `(*)` | Select different eligible implementations and return `9` and `24`. |
 | Inspect an unresolved operator family | List declared overloads and rules without inventing a unique signature. |
@@ -837,10 +850,10 @@ For provider offload, expose the bound operation, child code and argument routin
 | Alternate calls to `$double` and `$hundred` | One reusable wrapper gives `7.0` and `350.0` for `3.5`. |
 | Place a blank on opposite sides of division | Distinct partial types and opposite operand routing. |
 | Invoke `$f(_, 7, _)` with one or three arguments | Reject the arity during checking. |
-| Match `Any()` against a blank | Fail. Only `Blank()` accepts an unfilled slot. |
+| Match `any()` against a blank | Fail. Only `Blank()` accepts an unfilled slot. |
 | Fail a repeated-variable constraint, then try another rule | The next candidate starts with fresh bindings. |
-| Map the scaling callback over an empty `Array<Float>` | Infer `Array<Float>` without inspecting any element. |
-| Use `Operator<Gt>` to reduce `Array<Int>` | Reject the callback because its result is `Bool`. |
+| Map the scaling callback over an empty `array<float>` | Infer `array<float>` without inspecting any element. |
+| Use `operator<Gt>` to reduce `array<int>` | Reject the callback because its result is `bool`. |
 | Register two applicable rules of equal priority | Report ambiguity independently of registration order. |
 
 The Go snippets are design excerpts. They assume registry builders, descriptor accessors and evaluator adapters in the surrounding Jel implementation.
@@ -859,13 +872,13 @@ The planning sketches develop environments, requested layouts and provider costs
 
 ### 7.1 One expression, two execution trees
 
-Assume `$x` is an `Array<Float>` and `$a` and `$b` are `Int` parameters.
+Assume `$x` is an `array<float>` and `$a` and `$b` are `int` parameters.
 
 ```jel
 $map($map($x, (*)(_, $a)), (+)(_, $b))
 ```
 
-The checker resolves both calls to the built-in `MapEach`. The two callbacks bind to `Mul(Float, Int) → Float` and `Add(Float, Int) → Float`. For `$x = [1.5, 3.5]`, `$a = 2` and `$b = 1`, both plans must produce `[4.0, 8.0]`.
+The checker resolves both calls to the built-in `MapEach`. The two callbacks bind to `Mul(float, int) → float` and `Add(float, int) → float`. For `$x = [1.5, 3.5]`, `$a = 2` and `$b = 1`, both plans must produce `[4.0, 8.0]`.
 
 | Tree | Expression in internal notation |
 |---|---|
@@ -1059,7 +1072,7 @@ func (FuseScaleShift) Match(p *Planner, q Request) (Offer, bool) {
 }
 ```
 
-`matchMapRight(e, op)` requires a resolved `MapEach` over an Array and a callback of type `Partial<Operator<op>, _, Int>`. It returns the Array expression and the original callback expression. It checks slot order even for seemingly commutative operators. It can recognize a reference to a typed partial without inspecting its captured value.
+`matchMapRight(e, op)` requires a resolved `MapEach` over an Array and a callback of type `partial<operator<op>, _, int>`. It returns the Array expression and the original callback expression. It checks slot order even for seemingly commutative operators. It can recognize a reference to a typed partial without inspecting its captured value.
 
 `safeToFuse` checks the change in evaluation order. The original expression finishes the first map before constructing `add`. The fused call constructs `add` before iterating. For the first implementation, require pure, deterministic, total callbacks and callback construction, with no observable effects in the removed traversal. Reject a match if interleaving could change which error appears first.
 
@@ -1211,7 +1224,7 @@ Collect optional elapsed time and row counts per execution site outside the immu
 For an explanation, record the matched rule, origin, estimates, input assumptions and the reason each alternative won or lost. A compact trace for the example could read as follows.
 
 ```text
-MapEach   Array<Float>   items=1024 (provider estimate)   runs=1
+MapEach   array<float>   items=1024 (provider estimate)   runs=1
   Shift(Scale(x, mul), add)    4196 ns   allocated=16384 B
   ScaleShift(x, mul, add)      2748 ns   allocated=8192 B   selected
   estimated saving             1448 ns   traffic saved=16384 B
@@ -1255,7 +1268,7 @@ The source parser and JSON decoder build the same concrete Go nodes. Each node k
 The running example returns the names of users who meet a minimum age.
 
 ```jel
-users[age >= $minimum].name
+$.users[$.age >= $minimum].name
 ```
 
 ```json
@@ -1312,13 +1325,13 @@ type Type struct {
 }
 
 var (
-    tInt    = &Type{name: "Int"}
-    tString = &Type{name: "String"}
-    tBool   = &Type{name: "Bool"}
+    tInt    = &Type{name: "int"}
+    tString = &Type{name: "string"}
+    tBool   = &Type{name: "bool"}
 )
 
 func arrayOf(t *Type) *Type {
-    return &Type{name: "Array<" + t.name + ">", elem: t}
+    return &Type{name: "array<" + t.name + ">", elem: t}
 }
 
 type Expr interface {
@@ -1433,7 +1446,11 @@ path  = atom { "." identifier | "[" expr "]" }
 atom  = identifier | "$" [ identifier ] | integer | "(" expr ")"
 ```
 
-A bare identifier such as `age` becomes a `Field` whose base is a context reference. A prefixed name such as `$minimum` becomes a lexical `Ref`. The parser needs no knowledge of the user's schema.
+The full parser turns a bare name into a builtin `Ref`. This reduced example
+implements explicit context paths and lexical references only: `.age` and
+`$.age` select the current item, and `$minimum` is lexical. It rejects bare
+builtin names rather than treating them as input fields. The parser needs no
+knowledge of the user's schema.
 
 ```go
 type Tree struct{ root Expr }
@@ -1499,7 +1516,13 @@ func (p *parser) path() (Expr, error) {
     var x Expr
     switch p.tok {
     case scanner.Ident:
-        x = currentField(pos, text)
+        return nil, fmt.Errorf("%s: builtin %q is outside this reduced example", pos, text)
+    case '.':
+        p.next()
+        if p.tok != scanner.Ident {
+            return nil, fmt.Errorf("%s: expected field", p.pos())
+        }
+        x = currentField(pos, p.s.TokenText())
         p.next()
     case '$':
         p.next()
@@ -1564,11 +1587,11 @@ The JSON reader dispatches on the single operator key. It checks arity and paylo
 
 | Jel | JSON | Constructor result |
 |---|---|---|
-| `age` | `{".":"age"}` | `Field(Ref(""), "age")` |
+| `.age` | `{".":"age"}` | `Field(Ref(""), "age")` |
 | `$minimum` | `{"$":"minimum"}` | `Ref("minimum")` |
 | `$` | `{"$":null}` | `Ref("")` |
 | `age >= 18` | `{">=":[{".":"age"},18]}` | `Binary(">=", Field(Ref(""), "age"), Integer(18))` |
-| `users[active]` | `{"[]":[{".":"users"},{".":"active"}]}` | `Filter(currentField("users"), currentField("active"))` |
+| `.users[.active]` | `{"[]":[{".":"users"},{".":"active"}]}` | `Filter(currentField("users"), currentField("active"))` |
 
 A `wire` value carries a raw JSON fragment and its diagnostic path. The decoder reads the operator key as a token so that a second key, including a duplicate, cannot overwrite the first. The initial `json.Valid` check covers the entire document. Each nested fragment then comes from a validated payload.
 
@@ -1705,9 +1728,9 @@ A symbol represents a declaration. Each reference points to that symbol. Its run
 | Occurrence | Binding | Type in this example |
 |---|---|---|
 | Implicit `$` in `users` | Root context | `Root` |
-| Implicit `$` in `age` | Filter item | `User` |
-| `$minimum` | External symbol | `Int` |
-| `name` after the filter | Field label on the filtered result | Projected to `Array<String>` |
+| Current `$` in `.age` | Filter item | `User` |
+| `$minimum` | External symbol | `int` |
+| `name` after the filter | Field label on the filtered result | Projected to `array<string>` |
 
 The resolver handles lexical names and context references. It leaves Record field lookup to the checker, which knows the base type.
 
@@ -1860,7 +1883,7 @@ func (n *Filter) check() (*Type, error) {
         return nil, err
     }
     if base.elem == nil {
-        return nil, fmt.Errorf("%s: filter requires an Array", n.origin)
+        return nil, fmt.Errorf("%s: filter requires an array", n.origin)
     }
     n.item.typ = base.elem
     pred, err := check(n.Predicate)
@@ -1868,14 +1891,14 @@ func (n *Filter) check() (*Type, error) {
         return nil, err
     }
     if pred != tBool {
-        return nil, fmt.Errorf("%s: predicate must be Bool, got %s",
+        return nil, fmt.Errorf("%s: predicate must be bool, got %s",
             n.Predicate.info().origin, pred.name)
     }
     return base, nil
 }
 ```
 
-The result of checking `users[age >= $minimum].name` is `Array<String>` even for an empty input. Only the three shared primitive descriptors use pointer identity for equality in this example. A general checker needs structural equality for composite types and declared identity for nominal types.
+The result of checking `.users[.age >= $minimum].name` is `array<string>` even for an empty input. Only the three shared primitive descriptors use pointer identity for equality in this example. A general checker needs structural equality for composite types and declared identity for nominal types.
 
 ### A.7 Evaluation
 
@@ -1908,7 +1931,7 @@ func (n *Field) eval(f *Frame) (Value, error) {
     get := func(v Value) (Value, error) {
         r, ok := v.(Record)
         if !ok {
-            return nil, fmt.Errorf("%s: expected Record, got %T", n.origin, v)
+            return nil, fmt.Errorf("%s: expected record, got %T", n.origin, v)
         }
         x, found := r[n.Name]
         if !found {
@@ -1921,7 +1944,7 @@ func (n *Field) eval(f *Frame) (Value, error) {
     }
     items, ok := base.(Array)
     if !ok {
-        return nil, fmt.Errorf("%s: expected Array, got %T", n.origin, base)
+        return nil, fmt.Errorf("%s: expected array, got %T", n.origin, base)
     }
     out := make(Array, len(items))
     for i, item := range items {
@@ -1956,7 +1979,7 @@ func (n *Filter) eval(f *Frame) (Value, error) {
     }
     items, ok := base.(Array)
     if !ok {
-        return nil, fmt.Errorf("%s: expected Array, got %T", n.origin, base)
+        return nil, fmt.Errorf("%s: expected array, got %T", n.origin, base)
     }
     out := make(Array, 0, len(items))
     for _, item := range items {
@@ -2035,7 +2058,7 @@ func must[T any](v T, err error) T {
 }
 
 func main() {
-    src := "users[age >= $minimum].name"
+    src := ".users[.age >= $minimum].name"
     data := `{".":[{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]},"name"]}`
     source := must(Parse(src))
     decoded := must(DecodeJSON([]byte(data)))
@@ -2056,7 +2079,7 @@ func main() {
     want := []string{`["Ada","Cy"]`, `["Cy"]`, `[]`}
     for _, tree := range []*Tree{source, decoded} {
         program := must(tree.Compile(root, names))
-        if program.Type().name != "Array<String>" {
+        if program.Type().name != "array<string>" {
             panic("unexpected result type")
         }
         fmt.Println(program.Type().name)
@@ -2087,11 +2110,11 @@ go run "$workdir/main.go"
 The driver checks the output type and compares each result with the expected JSON. A successful run should print the following lines, first for the source parser and then for the JSON decoder.
 
 ```text
-Array<String>
+array<string>
 18 ["Ada","Cy"]
 21 ["Cy"]
 30 []
-Array<String>
+array<string>
 18 ["Ada","Cy"]
 21 ["Cy"]
 30 []
@@ -2103,13 +2126,13 @@ The three thresholds exercise the inclusive comparison, preservation of a single
 
 | Case | Expected behavior |
 |---|---|
-| Parse `users[age >= 18].name` and decode the corresponding JSON with the number `18` | Both select Ada and Cy without an external variable. |
+| Parse `.users[.age >= 18].name` and decode the corresponding JSON with the number `18` | Both select Ada and Cy without an external variable. |
 | Decode `{">=":[1]}` | Reject the missing operand during decoding. |
 | Decode `{"$":"x","$":"y"}` | Reject the duplicate key before binding. |
 | Compile the running example without declaring `minimum` | Resolution reports an undefined variable. |
-| Declare `minimum` as `String` | Checking rejects `Int >= String`. |
-| Compile `users[age].name` | Checking rejects an integer predicate. |
-| Compile `users[age >= $minimum].missing` | Checking reports an unknown field on `User`. |
+| Declare `minimum` as `string` | Checking rejects `int >= string`. |
+| Compile `.users[.age].name` | Checking rejects an integer predicate. |
+| Compile `.users[.age >= $minimum].missing` | Checking reports an unknown field on `User`. |
 | Declare `minimum` but omit its runtime value | Evaluation reports the missing input. |
 | Compile twice from the same tree with different declarations | A failed second compilation leaves the first program usable. |
 
@@ -2119,7 +2142,7 @@ When the encoder is added, compare canonical JSON from both readers before and a
 
 | Feature | Reusable mechanism | Rule specific to Jel |
 |---|---|---|
-| Calls and Array literals | A fallible `List[T].Map` analogous to `Pair.Map` | Preserve argument order and check callable signatures. A named call and general application construct the same `Call`. |
+| Calls and Array literals | A fallible `List[T].map` analogous to `Pair.Map` | Preserve argument order and check callable signatures. A named call and general application construct the same `Call`. |
 | Blocks and functions | A typed parameter or binding list | Introduce names in lexical order. Capture frames for closures. |
 | Map literals | A list of key and value pairs | Check key capabilities and report collisions using Jel key equality. |
 | Projection on Maps | A projection strategy selected by the checker | Retain keys and traversal guarantees when transforming values. |

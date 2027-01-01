@@ -39,7 +39,6 @@ var (
 	OpLookup    = lang.OpLookup
 	OpRequire   = lang.OpRequire
 	OpZipWith   = lang.OpZipWith
-	OpTypeOf    = lang.OpTypeOf
 	OpDescribe  = lang.OpDescribe
 	OpSignature = lang.OpSignature
 )
@@ -112,7 +111,7 @@ func Option(t Pattern) Pattern                         { return lang.Option(t) }
 func Partial(target Pattern, slots ...Pattern) Pattern { return lang.Partial(target, slots...) }
 func Read(ctx context.Context, v Value) (Value, error) { return lang.Read(ctx, v) }
 func ItemType(t types.Type) (types.Type, bool)         { return lang.ItemType(t) }
-func Builtin(name string) (OperatorValue, bool)        { return lang.Builtin(name) }
+func Builtin(name string) (lang.Constant, bool)        { return lang.Builtin(name) }
 
 // Diagnostics prefer a source spelling when the operator has one.
 func operatorLabel(op Op) string {

@@ -81,7 +81,7 @@ func (t *RecordType) validate(v any, path string) error {
 	}
 	for _, k := range slices.Sorted(maps.Keys(r)) {
 		if _, found := t.fields[k]; !found {
-			return fmt.Errorf("%s: unknown field %q in closed Record", path, k)
+			return fmt.Errorf("%s: unknown field %q in closed record", path, k)
 		}
 	}
 	return nil

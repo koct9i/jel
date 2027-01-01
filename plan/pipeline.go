@@ -45,12 +45,14 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 	current := n.Input
 	stages := append([]expr.Expr(nil), n.Stages...)
 	for i, stage := range stages {
-		if _, ok := stage.(*expr.Ref); !ok {
+		switch stage.(type) {
+		case *expr.Ref, *expr.Field:
+		default:
 			continue
 		}
 		value, known := c.constantValue(stage)
 		if !known {
-			return types.InvalidType, fmt.Errorf("%s: pipeline target requires a compile-time String or Type value", stage.Origin())
+			return types.InvalidType, fmt.Errorf("%s: pipeline target requires a compile-time string or type value", stage.Origin())
 		}
 		switch target := value.(type) {
 		case string:
@@ -67,7 +69,7 @@ func (c *compilation) checkPipeline(n *expr.Pipeline, want types.Type) (types.Ty
 			}
 			stages[i] = typ
 		default:
-			return types.InvalidType, fmt.Errorf("%s: pipeline target must be a String or Type value", stage.Origin())
+			return types.InvalidType, fmt.Errorf("%s: pipeline target must be a string or type value", stage.Origin())
 		}
 	}
 	for i, stage := range stages {
@@ -139,7 +141,7 @@ func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.String, result e
 		return nil, err
 	}
 	if tupleType.Kind() != types.KindTuple && tupleType.Kind() != types.KindUnit {
-		return nil, fmt.Errorf("intrinsic pipeline requires a Tuple or Unit, got %s", tupleType)
+		return nil, fmt.Errorf("intrinsic pipeline requires a tuple or unit, got %s", tupleType)
 	}
 	items := tupleType.Args()
 	var invocation *expr.IntrinsicCall

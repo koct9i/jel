@@ -64,7 +64,7 @@ func TestTypeKeyEquality(t *testing.T) {
 
 func TestTypeKeyValidation(t *testing.T) {
 	if !types.TypeType.Keyable() {
-		t.Fatal("Type values are not keyable")
+		t.Fatal("type values are not keyable")
 	}
 	for _, invalid := range []types.Type{
 		types.InvalidType, types.UnresolvedType, types.BlankType, new(types.Int),

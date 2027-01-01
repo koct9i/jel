@@ -186,28 +186,10 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 	value := staticValue{}
 	if a.constant {
 		value = staticValue{value: a.value, known: true, factory: a.factory}
+	} else if constant, known := c.constantValue(e); known {
+		value = staticValue{value: constant, known: true}
 	} else {
 		switch n := e.(type) {
-		case *expr.Integer:
-			value = staticValue{value: n.N, known: true}
-		case *expr.Number:
-			value = staticValue{value: a.number, known: true}
-		case *expr.String:
-			value = staticValue{value: n.Text, known: true}
-		case *expr.Boolean:
-			value = staticValue{value: n.Value, known: true}
-		case *expr.Null:
-			value.known = true
-		case *expr.Unit:
-			value = staticValue{value: struct{}{}, known: true}
-		case expr.TypeExpr:
-			value = staticValue{value: n.Resolved(), known: true}
-		case *expr.OperatorRef:
-			value = staticValue{value: lang.OperatorValue{Op: n.Op}, known: true}
-		case *expr.Ref:
-			if sym := a.sym; sym != nil && sym.builtin && sym.typ.Kind() == types.KindOperator {
-				value = staticValue{value: sym.value, known: true}
-			}
 		case *expr.Ascription:
 			if a.view == nil {
 				v, err := c.static(n.Expr)

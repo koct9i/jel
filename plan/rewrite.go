@@ -20,13 +20,10 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 		node.Stats.Items = exact(float64(len(n.Items)))
 	case *expr.RecordExpr:
 		node.Metrics.Allocations = 1
-	case *expr.Boolean:
-		node.Stats.TrueRatio = exact(0)
-		if n.Value {
-			node.Stats.TrueRatio.Value = 1
-		}
 	case *expr.Ref:
-		node.Reference = t.state(n).sym
+		if sym := t.state(n).sym; !sym.constant {
+			node.Reference = sym
+		}
 	case *expr.Function:
 		node.Flow, node.Metrics.Allocations = Closure, 1
 	case *expr.Block:
@@ -74,6 +71,14 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 	case *expr.OperatorRef, *expr.Blank, expr.TypeExpr:
 		node.Metrics = lang.Metrics{}
 	}
+	if value, known := t.constantValue(e); known {
+		if boolean, ok := value.(bool); ok {
+			node.Stats.TrueRatio = exact(0)
+			if boolean {
+				node.Stats.TrueRatio.Value = 1
+			}
+		}
+	}
 	return node
 }
 
@@ -106,8 +111,9 @@ func (t expressionTree) Replace(m Match[expr.Expr], implementation *lang.Impleme
 
 func (t expressionTree) Simplify(e expr.Expr, children []expr.Expr) expr.Expr {
 	if n, ok := e.(*expr.Logical); ok {
-		if b, ok := children[0].(*expr.Boolean); ok && b.Value == (n.Op == lang.OpOr) {
-			out := &expr.Boolean{Value: b.Value}
+		value, known := t.constantValue(children[0])
+		if boolean, ok := value.(bool); known && ok && boolean == (n.Op == lang.OpOr) {
+			out := &expr.Boolean{Value: boolean}
 			out.SetOrigin(n.Origin())
 			out.SetOriginal(n.Original())
 			out.SetType(n.Type())

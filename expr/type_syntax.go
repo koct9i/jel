@@ -24,7 +24,7 @@ func DescribeType(t types.Type, resolver types.Resolver, origin string) (TypeExp
 			identity.SetOrigin(origin)
 			identity.SetType(types.TypeType)
 			identity.SetResolved(t)
-			return finish(&TypeApply{Name: "Operator", Args: []TypeExpr{identity}})
+			return finish(&TypeApply{Name: "operator", Args: []TypeExpr{identity}})
 		}
 		return nil, fmt.Errorf("operator type %s needs a name in the type resolver", t)
 	}

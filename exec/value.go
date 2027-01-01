@@ -67,7 +67,7 @@ func bindCast(signature *types.FunctionType) (Intrinsic, bool, error) {
 func bindTupleAt(signature *types.FunctionType) (Intrinsic, bool, error) {
 	params, result := signature.Parameters(), signature.Result()
 	if len(params) != 2 || params[0].Kind() != types.KindTuple || !params[1].Equal(types.IntType) {
-		return Intrinsic{}, false, fmt.Errorf("TupleAt requires a Tuple and an Int")
+		return Intrinsic{}, false, fmt.Errorf("TupleAt requires a tuple and an int")
 	}
 	items := params[0].Args()
 	if !slices.ContainsFunc(items, result.Equal) {
@@ -76,14 +76,14 @@ func bindTupleAt(signature *types.FunctionType) (Intrinsic, bool, error) {
 	return Intrinsic{Name: "TupleAt", Function: FunctionValue{Signature: signature, Apply: func(run *Run, _ Value, args []Value) (Value, error) {
 		tuple, ok := args[0].(types.Tuple)
 		if !ok {
-			return nil, fmt.Errorf("expected Tuple, got %T", args[0])
+			return nil, fmt.Errorf("expected tuple, got %T", args[0])
 		}
 		index, ok := args[1].(int64)
 		if !ok || index < 0 || index >= int64(len(items)) || index >= int64(len(tuple)) {
-			return nil, fmt.Errorf("Tuple index out of range")
+			return nil, fmt.Errorf("tuple index out of range")
 		}
 		if !items[index].Equal(result) {
-			return nil, fmt.Errorf("Tuple element %d has type %s, expected %s", index, items[index], result)
+			return nil, fmt.Errorf("tuple element %d has type %s, expected %s", index, items[index], result)
 		}
 		return Read(run.Context, tuple[index])
 	}}}, true, nil

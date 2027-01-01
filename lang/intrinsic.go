@@ -25,7 +25,7 @@ func (i Intrinsic) Check() error {
 		return fmt.Errorf("intrinsic %q: %w", i.Name, err)
 	}
 	if i.Factory && i.Function.Signature.Result().Kind() != types.KindFunction {
-		return fmt.Errorf("intrinsic constructor %q must return a Function", i.Name)
+		return fmt.Errorf("intrinsic constructor %q must return a function", i.Name)
 	}
 	return nil
 }

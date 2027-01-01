@@ -78,5 +78,5 @@ func (o Option[V]) Get() (V, bool) { return o.value, o.present }
 func (o Option[V]) OptionValue() (any, bool) { return o.value, o.present }
 
 func (Option[V]) MarshalJSON() ([]byte, error) {
-	return nil, errors.New("explicit encoding required for Option")
+	return nil, errors.New("explicit encoding required for option")
 }

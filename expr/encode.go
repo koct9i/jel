@@ -116,13 +116,17 @@ func (w *writer) expr(e Expr) (any, error) {
 	pos := e.Origin()
 	switch n := e.(type) {
 	case *Guard:
-		checks := make([]Expr, len(n.Checks))
+		refs := make([]any, len(n.Checks))
 		for i, ref := range n.Checks {
-			checks[i] = ref
-		}
-		refs, err := w.list(checks)
-		if err != nil {
-			return nil, err
+			value, err := w.expr(ref)
+			if err != nil {
+				return nil, err
+			}
+			// A guard inspects references, including literal builtin names.
+			if ref.Builtin {
+				value = op("@builtin", ref.Name)
+			}
+			refs[i] = value
 		}
 		yes, err := w.expr(n.Then)
 		if err != nil {
@@ -158,6 +162,16 @@ func (w *writer) expr(e Expr) (any, error) {
 		if n.Builtin {
 			if !ValidIdentifier(n.Name) {
 				return nil, syntax(pos, "invalid builtin name %q", n.Name)
+			}
+			if constant, ok := lang.Builtin(n.Name); ok {
+				switch value := constant.Value.(type) {
+				case bool:
+					return value, nil
+				case nil:
+					return nil, nil
+				case struct{}:
+					return op("@unit", nil), nil
+				}
 			}
 			return op("@builtin", n.Name), nil
 		}
@@ -206,7 +220,7 @@ func (w *writer) expr(e Expr) (any, error) {
 		return w.list(n.Items)
 	case *TupleExpr:
 		if len(n.Items) == 0 {
-			return nil, syntax(pos, "a Tuple requires at least one item; use Unit for an empty argument list")
+			return nil, syntax(pos, "a tuple requires at least one item; use unit for an empty argument list")
 		}
 		return w.operation("@tuple", n.Items)
 	case *RecordExpr:
@@ -419,7 +433,7 @@ func (w *writer) typ(t TypeExpr) (any, error) {
 }
 
 func (w *writer) typeApplication(name string, types []TypeExpr) (any, error) {
-	if name == "Function" {
+	if name == "function" {
 		name = "->"
 	}
 	if err := typeArity(name, len(types), len(types) != 1, ""); err != nil {

@@ -59,9 +59,9 @@ func ResolveType(input expr.TypeExpr, resolver types.Resolver) (expr.TypeExpr, e
 			if len(n.Args) == 0 || (n.Name != "->" && !expr.ValidTypeName(n.Name)) {
 				return nil, fmt.Errorf("invalid type application %q", n.Name)
 			}
-			if n.Name == "Operator" {
+			if n.Name == "operator" {
 				if len(n.Args) != 1 {
-					return nil, fmt.Errorf("Operator expects one identity")
+					return nil, fmt.Errorf("operator expects one identity")
 				}
 				id, ok := n.Args[0].(*expr.TypeName)
 				if !ok || id == nil {
@@ -88,7 +88,7 @@ func ResolveType(input expr.TypeExpr, resolver types.Resolver) (expr.TypeExpr, e
 		bound := make([]expr.TypeExpr, len(args))
 		params := make([]types.Type, len(args))
 		for i, arg := range args {
-			if name == "Partial" && i > 0 {
+			if name == "partial" && i > 0 {
 				if blank, ok := arg.(*expr.TypeName); ok && blank.Name == "_" {
 					node := typeAt(arg.Origin(), &expr.TypeName{Name: "_"})
 					node.SetOriginal(arg)

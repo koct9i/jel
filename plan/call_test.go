@@ -27,7 +27,7 @@ func TestOperatorSyntax(t *testing.T) {
 		"$reduce([1, 2, 3], (+))": `{"$reduce":[[1,2,3],{"@operator":"+"}]}`,
 		"$f(_, 7, _)":             `{"$f":[{"@blank":null},7,{"@blank":null}]}`,
 		"$f($._)":                 `{"$f":[{".":"_"}]}`,
-		"(+) : Operator<Add>":     `{":":[{"@operator":"+"},{"Operator":"Add"}]}`,
+		"(+) : operator<Add>":     `{":":[{"@operator":"+"},{"operator":"Add"}]}`,
 	} {
 		tree := parse(t, source)
 		if got := canonical(t, tree); got != wire {
@@ -79,11 +79,11 @@ func TestCalls(t *testing.T) {
 		"$f:=function($a,$b,$c){100*$a+10*$b+$c};$g:=$f(_,7,_);$h:=$g(_,5);$h(3)":                                int64(375),
 		"$add := (+); [$add(2,3),$add(2,3.5)]":                                                                   expr.Array{int64(5), 5.5},
 		"$ops := {combine:(+), test:(>)}; $choose := function() {$ops.combine}; [$choose()(2,5),$ops.test(7,5)]": expr.Array{int64(7), true},
-		"$gt := (>) : Function<(Int, Float), Bool>; $gt(9007199254740993,9007199254740992.0)":                    true,
-		"$op: Operator<Add> := (+); $op(1,2)":                                                                    int64(3),
-		"$add: Function<(Int,Int),Int> := (+); $add(1,2)":                                                        int64(3),
-		"$apply := function($f:Function<(Int, Int), Int>){$f(2,3)}; $apply((*))":                                 int64(6),
-		"$f:=function($a:Int,$b:Int,$c:Int){100*$a+10*$b+$c};$g:=$f(_,7,_);$g(3,5)":                              int64(375),
+		"$gt := (>) : function<(int, float), bool>; $gt(9007199254740993,9007199254740992.0)":                    true,
+		"$op: operator<Add> := (+); $op(1,2)":                                                                    int64(3),
+		"$add: function<(int,int),int> := (+); $add(1,2)":                                                        int64(3),
+		"$apply := function($f:function<(int, int), int>){$f(2,3)}; $apply((*))":                                 int64(6),
+		"$f:=function($a:int,$b:int,$c:int){100*$a+10*$b+$c};$g:=$f(_,7,_);$g(3,5)":                              int64(375),
 		"$f:=(-)(_,_);$g:=$f(7,_);$g(5)":                                                                         int64(2),
 		"$divide := (/)(_,2); $recip:=(/)(2,_); [$divide(8),$recip(8)]":                                          expr.Array{int64(4), int64(0)},
 		"$positive:=(>)(_,0); [-1,0,1,2][$positive($)]":                                                          expr.Array{int64(1), int64(2)},
@@ -95,10 +95,10 @@ func TestCalls(t *testing.T) {
 		"$double:=(*)(_,2);[$map([1.5,3.5],$double),$double(2)]":        expr.Array{expr.Array{3.0, 7.0}, int64(4)},
 		"$a:=2; $scale:=function($x){$a*$x}; $a:=4; $map([2,3],$scale)": expr.Array{int64(4), int64(6)},
 		"$reduce:=function($a,$b){$a-$b};$reduce(10,2)":                 int64(8),
-		"$map([2,4], (function($n:Int){function($x:Int){$n*$x}})(3))":   expr.Array{int64(6), int64(12)},
-		"$typeOf((+))": lang.OpAdd,
-		"$describe((+) : Function<(Int, Int), Int>).commutative": true,
-		"$describe((+) : Function<(Int, Int), Int>).associative": nil,
+		"$map([2,4], (function($n:int){function($x:int){$n*$x}})(3))":   expr.Array{int64(6), int64(12)},
+		"$type((+))": lang.OpAdd,
+		"$describe((+) : function<(int, int), int>).commutative": true,
+		"$describe((+) : function<(int, int), int>).associative": nil,
 	} {
 		if got := evalCall(t, source); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s got %v want %v", source, got, want)
@@ -108,18 +108,18 @@ func TestCalls(t *testing.T) {
 
 func TestCallDiagnostics(t *testing.T) {
 	for _, source := range []string{
-		"(+)(1)", "(*)(_,true)", "$map(_, 42)", "$map(_, (+))", "$reduce(_, (*)(_, 3))", "(+) : Function<(Int,Int), Float>", "(+) : Operator<Mul>", "(+) : Operator<Unknown>",
-		"$add := (+) : Function<(Int,Int),Int>; $add(1,2.5)",
-		"$reduce([1,2,3],(>))", "$map([] : Array<String>,(*)(_,2))", "$signature((+))",
-		"$f:=function($a:Int,$b:Int,$c:Int){$a};$f(_,7,_)(3)",
-		"$f:=function($a:Int,$b:Int,$c:Int){$a};$f(_,7,_)(3,5,8)",
-		"$f:=function($a:Int,$b:Int,$c:Int){$a};$f(_,true,_)",
+		"(+)(1)", "(*)(_,true)", "$map(_, 42)", "$map(_, (+))", "$reduce(_, (*)(_, 3))", "(+) : function<(int,int), float>", "(+) : operator<Mul>", "(+) : operator<Unknown>",
+		"$add := (+) : function<(int,int),int>; $add(1,2.5)",
+		"$reduce([1,2,3],(>))", "$map([] : array<string>,(*)(_,2))", "$signature((+))",
+		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,7,_)(3)",
+		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,7,_)(3,5,8)",
+		"$f:=function($a:int,$b:int,$c:int){$a};$f(_,true,_)",
 	} {
 		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{}); err == nil || !strings.Contains(err.Error(), "1:") {
 			t.Fatal(source, err)
 		}
 	}
-	for _, source := range []string{"$reduce([] : Array<Int>, (+))", "$reduce([] : Array<Int>, function($x,$y){$x+$y})", "$reduce([9223372036854775807,1,-1],(+))"} {
+	for _, source := range []string{"$reduce([] : array<int>, (+))", "$reduce([] : array<int>, function($x,$y){$x+$y})", "$reduce([9223372036854775807,1,-1],(+))"} {
 		p, err := plan.Compile(parse(t, source), types.NeverType, nil, exec.Registry{})
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestCallbackPlans(t *testing.T) {
 		}
 		return nil, false
 	}), Operations: exec.Registry{}}
-	p, err := c.Compile(parse(t, `[$reduce([2,3,4],(+)), $reduce([2,3,4],(*)), $reduce([2,3,4],function($x,$y){$x+$y}), $map([] : Array<Float>, (*)(_,2))]`), types.NeverType, nil)
+	p, err := c.Compile(parse(t, `[$reduce([2,3,4],(+)), $reduce([2,3,4],(*)), $reduce([2,3,4],function($x,$y){$x+$y}), $map([] : array<float>, (*)(_,2))]`), types.NeverType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

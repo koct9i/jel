@@ -87,7 +87,7 @@ func TestRewriteStoredArray(t *testing.T) {
 				}
 				got, err := p.Eval(src, nil)
 				if len(values) == 3 {
-					if err == nil || !strings.Contains(err.Error(), "Array index 1") || reads != 2 {
+					if err == nil || !strings.Contains(err.Error(), "array index 1") || reads != 2 {
 						t.Fatal(got, err, reads)
 					}
 					if previous != "" && err.Error() != previous {
@@ -302,7 +302,7 @@ func TestRewritePartialIdentity(t *testing.T) {
 }
 
 func TestRewriteInsideScopes(t *testing.T) {
-	tree := parse(t, `$f := function($a: Array<Int>){($a * 2) > 3}; [[1, 2], [3]].($f($))`)
+	tree := parse(t, `$f := function($a: array<int>){($a * 2) > 3}; [[1, 2], [3]].($f($))`)
 	p := compilePlan(t, plan.Compiler{Operations: exec.Registry{}}, tree, types.NeverType)
 	source := tree.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)
 	fn := p.Root().(*expr.Block).Bindings[0].Value.(*expr.Function)

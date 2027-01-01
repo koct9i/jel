@@ -171,7 +171,7 @@ func (c *compilation) checkBody(e expr.Expr, op lang.Op, name string, base, body
 	}
 	t, ok := lang.ItemType(src)
 	if !ok {
-		return types.InvalidType, fmt.Errorf("%s: %s requires an Array or Map, got %s", e.Origin(), name, src)
+		return types.InvalidType, fmt.Errorf("%s: %s requires an array or map, got %s", e.Origin(), name, src)
 	}
 	c.state(e).item.typ = t
 	result, err := c.check(body)
