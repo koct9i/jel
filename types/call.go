@@ -71,10 +71,10 @@ func (t *FuncType) validate(v any, path string) error     { return validateCalla
 func Signature(args []Type, result Type) *FuncType {
 	switch len(args) {
 	case 0:
-		return FuncOf(UnitType, result)
+		return FuncOf(TupleOf(), result)
 	case 1:
-		// A unary Tuple or Unit parameter needs its own argument slot.
-		if args[0].Kind() == KindTuple || args[0].Kind() == KindUnit {
+		// A unary Tuple parameter needs its own argument slot.
+		if args[0].Kind() == KindTuple {
 			return FuncOf(TupleOf(args[0]), result)
 		}
 		return FuncOf(args[0], result)
@@ -86,8 +86,6 @@ func Signature(args []Type, result Type) *FuncType {
 func (t *FuncType) Parameters() []Type {
 	arg := t.Argument()
 	switch arg.Kind() {
-	case KindUnit:
-		return nil
 	case KindTuple:
 		return arg.Args()
 	default:

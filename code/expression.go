@@ -14,14 +14,14 @@ import (
 type expressionChecker struct {
 	*Checker
 	types       types.Resolver
-	expressions map[*Code]*lang.Implementation
-	native      map[*lang.Implementation]*Code
+	expressions map[*Binding]*lang.Implementation
+	native      map[*lang.Implementation]*Binding
 }
 
 func newExpressionChecker(c *Checker, resolver types.Resolver) *expressionChecker {
-	return &expressionChecker{Checker: c, types: resolver, expressions: map[*Code]*lang.Implementation{}, native: map[*lang.Implementation]*Code{}}
+	return &expressionChecker{Checker: c, types: resolver, expressions: map[*Binding]*lang.Implementation{}, native: map[*lang.Implementation]*Binding{}}
 }
-func (c *expressionChecker) implementation(k *Code) (*lang.Implementation, error) {
+func (c *expressionChecker) implementation(k *Binding) (*lang.Implementation, error) {
 	if i := c.expressions[k]; i != nil {
 		return i, nil
 	}
@@ -63,7 +63,7 @@ func (c *expressionChecker) Candidates(i *lang.Implementation) ([]*lang.Implemen
 	return out, nil
 }
 func (c *expressionChecker) Fusion(form, origin string, implementations ...*lang.Implementation) *lang.Implementation {
-	codes := make([]*Code, len(implementations))
+	codes := make([]*Binding, len(implementations))
 	for j, i := range implementations {
 		codes[j] = c.native[i]
 		if codes[j] == nil {
@@ -74,7 +74,7 @@ func (c *expressionChecker) Fusion(form, origin string, implementations ...*lang
 	if k == nil {
 		return nil
 	}
-	k.parameters = []Value{origin}
+	k.parameters = []lang.Value{origin}
 	i, err := c.implementation(k)
 	if err != nil {
 		return nil
@@ -86,11 +86,11 @@ func (c *expressionChecker) Fusion(form, origin string, implementations ...*lang
 // operator calling convention. It does not resolve or execute the intrinsic.
 func NamedImplementation(name string, callable types.Type, args []types.Type, result types.Type, resolver types.Resolver) (*lang.Implementation, error) {
 	c := newExpressionChecker(nil, resolver)
-	return c.implementation(&Code{Callable: callable, Args: slices.Clone(args), Op: operatorType(callable), Overload: Overload{Result: result}, Form: name, intrinsic: name, Metrics: Metrics{Work: 1}})
+	return c.implementation(&Binding{Callable: callable, Args: slices.Clone(args), Op: operatorType(callable), Result: result, Form: name, Name: name, Metrics: lang.Metrics{Work: 1}})
 }
-func operatorType(t types.Type) Op { op, _ := t.(*types.OperatorType); return op }
+func operatorType(t types.Type) lang.Op { op, _ := t.(*types.OperatorType); return op }
 
-func (c *expressionChecker) Syntax(op Op, args ...types.Type) (*lang.Implementation, error) {
+func (c *expressionChecker) Syntax(op lang.Op, args ...types.Type) (*lang.Implementation, error) {
 	impl, err := c.Checker.Lookup(op, args...)
 	if err != nil {
 		return nil, err
@@ -100,31 +100,31 @@ func (c *expressionChecker) Syntax(op Op, args ...types.Type) (*lang.Implementat
 		runtimeArgs[1] = types.Signature(nil, args[1])
 	}
 	if op == lang.OpFilter || op == lang.OpProject {
-		item, _ := ItemType(args[0])
+		item, _ := lang.ItemType(args[0])
 		runtimeArgs[1] = types.Signature([]types.Type{item}, args[1])
 	}
-	metrics := Metrics{Work: 1}
-	if _, many := ItemType(args[0]); many {
+	metrics := lang.Metrics{Work: 1}
+	if _, many := lang.ItemType(args[0]); many {
 		metrics.Allocations, metrics.Traversals = 1, 1
 	}
-	return c.implementation(&Code{Op: op, Callable: types.UnitType, Args: runtimeArgs, Form: op.Source(), Overload: Overload{Result: impl.Type()}, Metrics: metrics, intrinsic: "jel.code." + op.Source() + ".v1", factory: true})
+	return c.implementation(&Binding{Op: op, Callable: types.NullType, Args: runtimeArgs, Form: op.Source(), Result: impl.Signature.Result(), Metrics: metrics, Name: syntaxName(op), Factory: true})
 }
 func (c *expressionChecker) Field(base types.Type, name string) (*lang.Implementation, error) {
 	impl, err := LookupField(base, name)
 	if err != nil {
 		return nil, err
 	}
-	metrics := Metrics{Work: 1}
-	if _, many := ItemType(base); many {
+	metrics := lang.Metrics{Work: 1}
+	if _, many := lang.ItemType(base); many {
 		metrics.Allocations, metrics.Traversals = 1, 1
 	}
-	return c.implementation(&Code{Op: lang.OpField, Callable: types.UnitType, Args: []types.Type{base}, Form: "field", parameters: []Value{name}, Overload: Overload{Result: impl.Type()}, Metrics: metrics, intrinsic: "jel.code.field.v1", factory: true})
+	return c.implementation(&Binding{Op: lang.OpField, Callable: types.NullType, Args: []types.Type{base}, Form: "field", parameters: []lang.Value{name}, Result: impl.Signature.Result(), Metrics: metrics, Name: "jel.code.field.v1", Factory: true})
 }
 func typedExpression[E expr.Expr](e E, t types.Type) E { e.SetType(t); return e }
 func (c *expressionChecker) typeSyntax(t types.Type) (expr.TypeExpr, error) {
 	return expr.DescribeType(t, c.types, "")
 }
-func (c *expressionChecker) literal(value Value) (expr.Expr, error) {
+func (c *expressionChecker) literal(value lang.Value) (expr.Expr, error) {
 	switch v := value.(type) {
 	case string:
 		return typedExpression(&expr.Str{Text: v}, types.StrType), nil
@@ -136,8 +136,8 @@ func (c *expressionChecker) literal(value Value) (expr.Expr, error) {
 		return c.typeSyntax(v)
 	case nil:
 		return typedExpression(&expr.Null{}, types.NullType), nil
-	case struct{}:
-		return typedExpression(&expr.Unit{}, types.UnitType), nil
+	case types.NoneValue:
+		return typedExpression(&expr.None{}, types.NoneType), nil
 	}
 	return nil, fmt.Errorf("unserializable intrinsic parameter %T", value)
 }
@@ -156,26 +156,29 @@ func (c *expressionChecker) constructor(name string, result *types.FuncType, arg
 	}
 	return typedExpression(&expr.Call{Callee: typedExpression(&expr.Str{Text: name}, types.StrType), Args: append([]expr.Expr{typ}, args...)}, result), nil
 }
-func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
-	if k.intrinsic == "" {
+func (c *expressionChecker) expression(k *Binding) (expr.Expr, error) {
+	if k.Name == "" {
 		return nil, fmt.Errorf("implementation %q has no intrinsic name", k.Form)
 	}
-	if !k.factory {
+	if !k.Factory {
 		if k.Callable.Kind() == types.KindOperator {
-			ref, err := c.intrinsicRef(k.intrinsic, types.Signature(k.Args, k.Result))
+			ref, err := c.intrinsicRef(k.Name, types.Signature(k.Args, k.Result))
 			if err != nil {
 				return nil, err
 			}
-			return c.constructor("jel.code.operator.v1", k.FuncType(), ref)
+			return c.constructor("jel.code.operator.v1", k.Signature(), ref)
 		}
-		return c.intrinsicRef(k.intrinsic, k.FuncType())
+		return c.intrinsicRef(k.Name, k.Signature())
 	}
-	children := codeChildren(k)
-	if k.Form == "ScaleShift" {
-		children = []*Code{k.Children[1].Children[0].Child, k.Children[0].Children[0].Child}
+	children := k.Children
+	if k.Name == "jel.code.ScaleList.v1" || k.Name == "jel.code.ShiftList.v1" {
+		children = []*Binding{k.Children[0].Child()}
 	}
-	if k.Form == "list.compare" {
-		children = []*Code{k.Children[1].Child, k.Children[0].Child}
+	if k.Name == "jel.code.ScaleShift.v1" {
+		children = []*Binding{k.Children[1].Children[0].Child(), k.Children[0].Children[0].Child()}
+	}
+	if k.Name == "jel.code.list.compare.v1" {
+		children = []*Binding{k.Children[1].Child(), k.Children[0].Child()}
 	}
 	args := make([]expr.Expr, 0, len(children)+len(k.parameters))
 	for _, child := range children {
@@ -192,5 +195,5 @@ func (c *expressionChecker) expression(k *Code) (expr.Expr, error) {
 		}
 		args = append(args, v)
 	}
-	return c.constructor(k.intrinsic, k.FuncType(), args...)
+	return c.constructor(k.Name, k.Signature(), args...)
 }

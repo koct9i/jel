@@ -30,8 +30,8 @@ directly. Dispatch and pattern indexes use descriptor pointers.
 `Builtin(name)` returns a `Constant` containing its static `Constant.Type` and
 immutable `Value`. The namespace includes operator values such as `map`, type
 values such as `int` and `type`, and literal
-constants `true`, `false`, `null` and `unit`.
-The null and unit descriptors use explicit `type<null>` and `type<unit>`
+constants `true`, `false`, `null` and `none`.
+The null and none descriptors use explicit `type<null>` and `type<none>`
 syntax in expression positions. Their bare names select the literal values.
 Parameterized descriptors use type syntax such as `list<int>`. The compiler
 extends the namespace with descriptors supplied by its type resolver and with
@@ -89,14 +89,16 @@ uses cost to resolve semantic ambiguity.
 backlink to a compiler or native code tree. Native registration adapters,
 including `code.Overload` and the native resolver's binding cache, belong to
 [code](../code/README.md). Its subpackages implement the intrinsics, and
-[exec](../exec/README.md) invokes bound functions. Expressions and the planner
-do not import either concrete package.
+[exec](../exec/README.md) prepares and evaluates executable expressions and
+bound functions. Expressions and generic planning algorithms depend on shared
+contracts. The compiler convenience API delegates execution to `exec`; neither
+it nor `exec` imports the concrete registry.
 
 An expression compiler receives its registry explicitly:
 
 ```go
 compiler := plan.Compiler{Operations: code.Registry{}}
-program, err := compiler.Compile(tree, types.NeverType, nil)
+program, err := compiler.Compile(tree, nil, nil)
 ```
 
 `IntrinsicKeyType` describes `{name: str, signature: type}`.

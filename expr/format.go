@@ -46,8 +46,6 @@ func formatExpr(e Expr) (string, error) {
 		return "null", nil
 	case *None:
 		return "none", nil
-	case *Unit:
-		return "unit", nil
 	case *Blank:
 		return "_", nil
 	case *OperatorRef:
@@ -55,7 +53,7 @@ func formatExpr(e Expr) (string, error) {
 	case *Ref:
 		if n.Builtin {
 			switch n.Name {
-			case "_", "none", "func", "not", "and", "or":
+			case "_", "func", "not", "and", "or":
 				return "", fmt.Errorf("builtin %q has no text spelling", n.Name)
 			}
 			return n.Name, nil
@@ -122,7 +120,7 @@ func formatExpr(e Expr) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			entries[i] = key + " => " + value
+			entries[i] = key + ": " + value
 		}
 		return "map {" + strings.Join(entries, ", ") + "}", nil
 	case *Call:

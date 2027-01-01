@@ -35,7 +35,7 @@ func TestMixedCodeExpressions(t *testing.T) {
 		"9007199254740993 > 9007199254740992.0": true,
 		"9007199254740993 - 9007199254740992.0": 0.0,
 	} {
-		p, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(parse(t, source), nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 		e.(*expr.Call).Args[1] = &expr.Null{}
 		return nil, false
 	}), Operations: code.Registry{}}
-	p, err := compiler.Compile(tree, types.NeverType, map[string]expr.Type{"latency": latency})
+	p, err := compiler.Compile(tree, nil, map[string]types.Type{"latency": latency})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestCodePlanningAndFreshValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := p.Eval(nil, expr.Record{"latency": src})
+		result, err := p.Eval(nil, types.Record{"latency": src})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestCodeProvider(t *testing.T) {
 		if !hasIntrinsic(e, "Gt") {
 			return nil, false
 		}
-		return func(run *code.Run, x, y any) (any, error) {
+		return func(run *lang.Run, x, y any) (any, error) {
 			calls++
 			if run.Context != ctx {
 				t.Fatal("lost context")
@@ -129,7 +129,7 @@ func TestCodeProvider(t *testing.T) {
 
 func TestCompilerOperationRegistry(t *testing.T) {
 	id := types.IntNative.Nominal("ID")
-	reg, err := code.NewRegistry(map[code.Op]code.Operation{lang.OpAdd: {Overloads: []code.Overload{
+	reg, err := code.NewRegistry(map[lang.Op]code.Operation{lang.OpAdd: {Overloads: []code.Overload{
 		code.Binary(id, types.IntNative, id, func(x, y int64) int64 { return x + y }),
 	}}})
 	if err != nil {
@@ -149,14 +149,14 @@ func TestCompilerOperationRegistry(t *testing.T) {
 }
 
 func TestEvaluationOwnsRun(t *testing.T) {
-	var runs []*code.Run
+	var runs []*lang.Run
 	c := plan.Compiler{Provider: planner(func(e expr.Expr, local lang.FuncValue) (code.BinaryFunc, bool) {
-		return func(run *code.Run, x, y any) (any, error) {
+		return func(run *lang.Run, x, y any) (any, error) {
 			runs = append(runs, run)
 			return local.Apply(run, local, []any{lang.OperatorValue{Op: local.Signature.Parameters()[0].(*types.OperatorType)}, x, y})
 		}, true
 	}), Operations: code.Registry{}}
-	p, err := c.Compile(parse(t, "(1 + 2) * 3"), types.NeverType, nil)
+	p, err := c.Compile(parse(t, "(1 + 2) * 3"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

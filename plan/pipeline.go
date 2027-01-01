@@ -142,15 +142,12 @@ func (c *compilation) pipeIntrinsic(input expr.Expr, name *expr.Str, result expr
 	if tuple, ok := input.(*expr.TupleExpr); ok {
 		return call(tuple.Items)
 	}
-	if _, ok := input.(*expr.Unit); ok {
-		return call(nil)
-	}
 	tupleType, err := c.check(input)
 	if err != nil {
 		return nil, err
 	}
-	if tupleType.Kind() != types.KindTuple && tupleType.Kind() != types.KindUnit {
-		return nil, fmt.Errorf("intrinsic pipeline requires a tuple or unit, got %s", tupleType)
+	if tupleType.Kind() != types.KindTuple {
+		return nil, fmt.Errorf("intrinsic pipeline requires a tuple, got %s", tupleType)
 	}
 	items := tupleType.Args()
 	var invocation *expr.Call

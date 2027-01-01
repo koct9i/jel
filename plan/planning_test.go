@@ -28,7 +28,7 @@ func planMaps(t testing.TB, compiler plan.Compiler) *plan.Program {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := compiler.Compile(tree, types.NeverType, map[string]expr.Type{
+	p, err := compiler.Compile(tree, nil, map[string]types.Type{
 		"x": types.ListOf(types.FloatType), "a": types.IntType, "b": types.IntType,
 	})
 	if err != nil {
@@ -55,13 +55,13 @@ func TestScaleShift(t *testing.T) {
 		t.Fatal(plain.Root())
 	}
 	for _, pair := range [][2]int64{{2, 1}, {-4, 7}, {3, -1}} {
-		args := expr.Record{"x": expr.List{1.5, 3.5, 1.0 / 3}, "a": pair[0], "b": pair[1]}
+		args := types.Record{"x": types.List{1.5, 3.5, 1.0 / 3}, "a": pair[0], "b": pair[1]}
 		want, err := plain.Eval(nil, args)
 		got, err2 := fused.Eval(nil, args)
 		if err != nil || err2 != nil || !reflect.DeepEqual(got, want) {
 			t.Fatal(got, want, err, err2)
 		}
-		if pair[0] == 3 && got.(expr.List)[2] != 0.0 {
+		if pair[0] == 3 && got.(types.List)[2] != 0.0 {
 			t.Fatal("lost the multiplication rounding point")
 		}
 	}
@@ -83,7 +83,7 @@ func TestScaleShift(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		args := expr.Record{"x": src, "a": int64(2), "b": b}
+		args := types.Record{"x": src, "a": int64(2), "b": b}
 		for _, offset := range []any{b, int64(1)} {
 			reads = nil
 			args["b"] = offset
@@ -109,7 +109,7 @@ func TestScaleShiftBoundaries(t *testing.T) {
 		"map(map([1.5], (*)(_,2)), (+)(_,1+1))",
 		"$map:=func($xs:list<float>,$op:any){$xs}; $map($map([1.5],(*)(_,2)),(+)(_,1))",
 	} {
-		p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, source), types.NeverType)
+		p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, source), nil)
 		if err := expr.Walk(p.Root(), func(e expr.Expr) error {
 			if _, ok := e.(*expr.Call); ok && selectedForm(e) == "ScaleShift" {
 				t.Fatal(source)
@@ -119,12 +119,12 @@ func TestScaleShiftBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, "map(map([1,9223372036854775807], (*)(_,2)), (+)(_,9223372036854775807))"), types.NeverType)
+	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, "map(map([1,9223372036854775807], (*)(_,2)), (+)(_,9223372036854775807))"), nil)
 	if _, err := p.Eval(nil, nil); err == nil || !strings.Contains(err.Error(), "list index 1") || p.Metrics().Traversals != 2 {
 		t.Fatal(err)
 	}
-	p = compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, "$mul:=(*)(_,2); $add:=(+)(_,1); map(map([1.5],$mul),$add)"), types.NeverType)
-	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.List{4.0}) || selectedForm(p.Root().(*expr.Block).Result) != "ScaleShift" {
+	p = compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, "$mul:=(*)(_,2); $add:=(+)(_,1); map(map([1.5],$mul),$add)"), nil)
+	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, types.List{4.0}) || selectedForm(p.Root().(*expr.Block).Result) != "ScaleShift" {
 		t.Fatal(v, err)
 	}
 }
@@ -184,30 +184,30 @@ func TestPlanningUnknownAndEmpty(t *testing.T) {
 }
 
 func TestSimplifyAndEmit(t *testing.T) {
-	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: lang.OpDiv}, Metrics: code.Metrics{Work: 100}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
+	rule := plan.Rule[expr.Expr]{Name: "expensive", Pattern: plan.Pattern{Op: lang.OpDiv}, Metrics: lang.Metrics{Work: 100}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 		t.Fatal("prepared a losing candidate")
 		return nil, nil
 	}}
-	tree := parse(t, "[false and (1/0=0), true or (1/0=0), 4/2]")
-	p := compilePlan(t, plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{rule}, Operations: code.Registry{}}, tree, types.NeverType)
+	tree := parse(t, "[false and (1/0==0), true or (1/0==0), 4/2]")
+	p := compilePlan(t, plan.Compiler{Rewrites: []plan.Rule[expr.Expr]{rule}, Operations: code.Registry{}}, tree, nil)
 	nodes := p.Root().(*expr.ListExpr).Items
 	for i := 0; i < 2; i++ {
 		if b, ok := nodes[i].(*expr.Bool); !ok || b.Original() != tree.Root().(*expr.ListExpr).Items[i] {
 			t.Fatal(nodes[i])
 		}
 	}
-	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, expr.List{false, true, int64(2)}) {
+	if v, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(v, types.List{false, true, int64(2)}) {
 		t.Fatal(v, err)
 	}
 }
 
 func BenchmarkScaleShift(b *testing.B) {
 	for _, n := range []int{0, 128, 1024, 16384} {
-		x := make(expr.List, n)
+		x := make(types.List, n)
 		for i := range x {
 			x[i] = float64(i)
 		}
-		args := expr.Record{"x": x, "a": int64(2), "b": int64(1)}
+		args := types.Record{"x": x, "a": int64(2), "b": int64(1)}
 		for _, c := range []plan.Compiler{{}, {Estimate: separateMaps}} {
 			p := planMaps(b, c)
 			b.Run(fmt.Sprintf("%s/%d", selectedForm(p.Root()), n), func(b *testing.B) {
@@ -237,7 +237,7 @@ func TestPlanningInvocationCounts(t *testing.T) {
 		}, Operations: code.Registry{},
 	}
 	tree := parse(t, "[$[$active].($+1), $[false].($+1), $[true].($+1)]")
-	_, err := c.Compile(tree, types.ListOf(types.IntType), map[string]expr.Type{"active": types.BoolType})
+	_, err := c.Compile(tree, types.ListOf(types.IntType), map[string]types.Type{"active": types.BoolType})
 	want := []plan.Estimate{{Value: 20000, Source: plan.Heuristic}, {Source: plan.Exact}, {Value: 100000, Source: plan.Observed}}
 	if err != nil || !reflect.DeepEqual(counts, want) {
 		t.Fatal(counts, err)
@@ -260,18 +260,18 @@ func TestPlanningIncompleteTiming(t *testing.T) {
 
 func TestGuardPreservesPlannedInputs(t *testing.T) {
 	executions := 0
-	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (code.CallFunc, bool) {
+	c := plan.Compiler{Provider: callPlanner(func(e expr.Expr, local lang.FuncValue) (lang.CallFunc, bool) {
 		form := selectedForm(e)
 		if form != "list.left" {
 			return nil, false
 		}
-		return func(run *code.Run, callee any, args []any) (any, error) {
+		return func(run *lang.Run, callee any, args []any) (any, error) {
 			executions++
 			return local.Apply(run, local, args)
 		}, true
 	}), Operations: code.Registry{}}
 	tree := parse(t, "map(map($ + 1, (*)(_,2)), (+)(_, $b))")
-	p, err := c.Compile(tree, types.ListOf(types.FloatType), map[string]expr.Type{"b": types.IntType})
+	p, err := c.Compile(tree, types.ListOf(types.FloatType), map[string]types.Type{"b": types.IntType})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,8 +280,8 @@ func TestGuardPreservesPlannedInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, b := range []any{int64(1), offset} {
-		v, err := p.Eval(expr.List{1.5}, expr.Record{"b": b})
-		if err != nil || !reflect.DeepEqual(v, expr.List{6.0}) {
+		v, err := p.Eval(types.List{1.5}, types.Record{"b": b})
+		if err != nil || !reflect.DeepEqual(v, types.List{6.0}) {
 			t.Fatal(v, err)
 		}
 	}
@@ -292,7 +292,7 @@ func TestGuardPreservesPlannedInputs(t *testing.T) {
 
 func TestScaleShiftRequiresStandardArithmetic(t *testing.T) {
 	ops := code.Builtins()
-	add := ops[code.OpAdd]
+	add := ops[lang.OpAdd]
 	for i, o := range add.Overloads {
 		if o.Left == types.FloatType && o.Right == types.IntType {
 			add.Overloads[i] = code.Binary(types.FloatNative, types.IntNative, types.FloatNative, func(float64, int64) float64 { return 42 })
@@ -306,8 +306,8 @@ func TestScaleShiftRequiresStandardArithmetic(t *testing.T) {
 	if selectedForm(p.Root()) != "ShiftList" {
 		t.Fatal(selectedForm(p.Root()))
 	}
-	v, err := p.Eval(nil, expr.Record{"x": expr.List{1.5}, "a": int64(2), "b": int64(1)})
-	if err != nil || !reflect.DeepEqual(v, expr.List{42.0}) {
+	v, err := p.Eval(nil, types.Record{"x": types.List{1.5}, "a": int64(2), "b": int64(1)})
+	if err != nil || !reflect.DeepEqual(v, types.List{42.0}) {
 		t.Fatal(v, err)
 	}
 }

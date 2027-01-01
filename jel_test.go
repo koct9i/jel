@@ -13,13 +13,14 @@ func TestRun(t *testing.T) {
 		err  string
 	}{
 		{[]string{"not", "false"}, 0, "true", ""},
+		{[]string{"1==1"}, 0, "true", ""},
 		{[]string{"-42"}, 0, "-42", ""},
 		{[]string{"type(3)"}, 0, `"int"`, ""},
 		{[]string{`type("map")`}, 0, `"str"`, ""},
 		{[]string{`str("map")`}, 0, `"map"`, ""},
 		{[]string{"type(int)"}, 0, `"type"`, ""},
 		{[]string{"type(null)"}, 0, `"null"`, ""},
-		{[]string{"type(unit)"}, 0, `"unit"`, ""},
+		{[]string{"type(none)"}, 0, `"none"`, ""},
 		{[]string{"type(type)"}, 0, `"type"`, ""},
 		{[]string{"map<str, int>"}, 0, `"map<str, int>"`, ""},
 		{[]string{`map([1,2], func($x:int){$x+1})`}, 0, `[2,3]`, ""},
@@ -29,6 +30,7 @@ func TestRun(t *testing.T) {
 		{[]string{"--help"}, 0, usage, ""},
 		{nil, 2, "", usage},
 		{[]string{"1 >="}, 1, "", "expected expression"},
+		{[]string{"1 = 1"}, 1, "", "unexpected character"},
 		{[]string{"$missing"}, 1, "", "undefined $missing"},
 		{[]string{"-(-9223372036854775808)"}, 1, "", "overflows int"},
 	} {

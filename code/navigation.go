@@ -9,17 +9,17 @@ import (
 )
 
 // LookupField binds a Record field, optionally projected over a collection.
-func LookupField(base types.Type, name string) (*Kernel, error) {
+func LookupField(base types.Type, name string) (lang.FuncValue, error) {
 	if err := base.Check(); err != nil {
-		return nil, err
+		return lang.FuncValue{}, err
 	}
-	item, many := ItemType(base)
+	item, many := lang.ItemType(base)
 	if !many {
 		item = base
 	}
 	field := item.Field(name)
 	if !field.Valid() {
-		return nil, fmt.Errorf("%s has no field %q", item, name)
+		return lang.FuncValue{}, fmt.Errorf("%s has no field %q", item, name)
 	}
 	get := collection.Field(name)
 	if !many {
@@ -30,13 +30,13 @@ func LookupField(base types.Type, name string) (*Kernel, error) {
 }
 
 // The second type describes the callback result in the item context.
-func lookupTransform(op Op, base, body types.Type) (*Kernel, error) {
-	if _, ok := ItemType(base); !ok {
-		return nil, fmt.Errorf("%s requires a list or map, got %s", operatorLabel(op), base)
+func lookupTransform(op lang.Op, base, body types.Type) (lang.FuncValue, error) {
+	if _, ok := lang.ItemType(base); !ok {
+		return lang.FuncValue{}, fmt.Errorf("%s requires a list or map, got %s", operatorLabel(op), base)
 	}
 	if op == lang.OpFilter {
 		if !body.Equal(types.BoolType) {
-			return nil, fmt.Errorf("predicate must be bool, got %s", body)
+			return lang.FuncValue{}, fmt.Errorf("predicate must be bool, got %s", body)
 		}
 		return binary(base, body, base, collection.Contextual(base, true)), nil
 	}

@@ -62,14 +62,14 @@ func TestScalarBackends(t *testing.T) {
 	checkScalar(t, types.StrType, "s")
 	checkScalar(t, types.TimestampType, time.Unix(12, 34))
 	checkScalar(t, types.DurationType, time.Second)
-	checkScalar(t, types.UnitType, struct{}{})
+	checkScalar(t, types.NoneType, types.NoneValue{})
 	checkScalar[any](t, types.NullType, nil)
 	checkScalar(t, types.TypeType, types.ListOf(types.IntType))
 	checkScalar(t, types.Nominal("Host", types.StrType), "host")
 }
 
 func TestScalarValidation(t *testing.T) {
-	for _, schema := range []types.Type{types.InvalidType, types.UnresolvedType, types.NeverType, types.AnyType,
+	for _, schema := range []types.Type{types.InvalidType, types.UnresolvedType, types.AnyType,
 		types.ListOf(types.IntType), types.Nominal("Row", types.RecordOf(nil))} {
 		if _, err := generated.NewScalar(schema, func(context.Context) (int64, error) {
 			panic("unexpected read")
@@ -135,7 +135,7 @@ func TestNestedScalarValidation(t *testing.T) {
 		t.Fatal("read value during validation")
 		return 0, nil
 	}))
-	schema := types.TupleOf(types.ListOf(types.NumberType), types.OptionOf(types.IntType))
+	schema := types.TupleOf(types.ListOf(types.NumberType), types.OptOf(types.IntType))
 	v := types.Tuple{types.List{s}, store.Some(s)}
 	if err := schema.Validate(v); err != nil {
 		t.Fatal(err)

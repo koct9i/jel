@@ -57,7 +57,7 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
 			original := canonical(t, tree)
-			p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
+			p, err := plan.Compile(tree, nil, nil, code.Registry{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 			if !hasIntrinsic(p.Root(), "Add") && !hasIntrinsic(p.Root(), "Eq") {
 				t.Fatal("did not lower intrinsic applications", string(wire))
 			}
-			reloaded, err := plan.Compile(decode(t, string(wire)), types.NeverType, nil, code.Registry{})
+			reloaded, err := plan.Compile(decode(t, string(wire)), nil, nil, code.Registry{})
 			if err != nil {
 				t.Fatal(string(wire), err)
 			}
@@ -84,7 +84,7 @@ func TestIntrinsicCallsAndRoundTrip(t *testing.T) {
 
 func TestExplicitIntrinsicLookup(t *testing.T) {
 	call := decode(t, `{"()":[{"()":["require","intr",`+intAddKey+`]},1,2]}`)
-	p, err := plan.Compile(call, types.NeverType, nil, code.Registry{})
+	p, err := plan.Compile(call, nil, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,23 +96,23 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 		`{"()":["intr",` + intAddKey + `]}`,
 		`{"()":["lookup","intr",` + intAddKey + `]}`,
 	} {
-		p, err := plan.Compile(decode(t, wire), types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(decode(t, wire), nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !p.Type().Equal(types.OptionOf(signature)) {
+		if !p.Type().Equal(types.OptOf(signature)) {
 			t.Fatal(p.Type())
 		}
 		out, err := p.Eval(nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, present := out.(store.Option[any]).Get()
+		value, present := out.(store.Opt[any]).Get()
 		if !present || !value.(lang.FuncValue).Type().Equal(signature) {
 			t.Fatal(value, present)
 		}
 		missing := strings.Replace(wire, "Add", "missing", 1)
-		p, err = plan.Compile(decode(t, missing), types.NeverType, nil, code.Registry{})
+		p, err = plan.Compile(decode(t, missing), nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +120,7 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, present := out.(store.Option[any]).Get(); present {
+		if _, present := out.(store.Opt[any]).Get(); present {
 			t.Fatal("missing intrinsic lookup returned a value")
 		}
 	}
@@ -128,7 +128,7 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 		`{"()":["require","intr",` + strings.Replace(intAddKey, "Add", "missing", 1) + `]}`,
 		`{"()":["require","intr",` + strings.Replace(intAddKey, `},"int"]`, `},"str"]`, 1) + `]}`,
 	} {
-		if _, err := plan.Compile(decode(t, wire), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
+		if _, err := plan.Compile(decode(t, wire), nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
 			t.Fatal("accepted a missing signature key", wire, err)
 		}
 	}
@@ -136,11 +136,11 @@ func TestExplicitIntrinsicLookup(t *testing.T) {
 
 func TestIntrinsicResultOverloads(t *testing.T) {
 	registry, err := (code.Registry{}).WithIntrinsics(
-		code.Intrinsic{Name: "test.result.v1", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.result.v1", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{types.IntType}, types.IntType),
 			Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil },
 		}},
-		code.Intrinsic{Name: "test.result.v1", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.result.v1", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{types.IntType}, types.StrType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return "selected", nil },
 		}},
@@ -149,7 +149,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, source := range []string{`intr("test.result.v1")(1)`, `intr("Add")`, `"test.result.v1"(1)`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, registry); err == nil || !strings.Contains(err.Error(), "ambiguous intrinsic") {
+		if _, err := plan.Compile(parse(t, source), nil, nil, registry); err == nil || !strings.Contains(err.Error(), "ambiguous intrinsic") {
 			t.Fatal(source, err)
 		}
 	}
@@ -161,7 +161,7 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 		`$value : str := "test.result.v1"(1); $value`,
 		`(func($value: str) { $value })("test.result.v1"(1) : str)`,
 	} {
-		p, err := plan.Compile(parse(t, source), types.NeverType, nil, registry)
+		p, err := plan.Compile(parse(t, source), nil, nil, registry)
 		if err != nil {
 			t.Fatal(source, err)
 		}
@@ -170,21 +170,21 @@ func TestIntrinsicResultOverloads(t *testing.T) {
 			if err != nil || got != "selected" {
 				t.Fatal(got, err)
 			}
-			p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), types.NeverType, nil, registry)
+			p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), nil, nil, registry)
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	p, err := plan.Compile(decode(t, `{"()":[{"str":"test.result.v1"},{"type":"str"},1]}`), types.NeverType, nil, registry)
+	p, err := plan.Compile(decode(t, `{"()":[{"str":"test.result.v1"},{"type":"str"},1]}`), nil, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = reloadProgram(t, plan.Compiler{Operations: registry}, p, types.NeverType, nil)
+	p = reloadProgram(t, plan.Compiler{Operations: registry}, p, nil, nil)
 	if got, err := p.Eval(nil, nil); err != nil || got != "selected" {
 		t.Fatal(got, err)
 	}
-	if _, err := plan.Compile(decode(t, `{"()":[{"str":"test.result.v1"},{"type":"bool"},1]}`), types.NeverType, nil, registry); err == nil {
+	if _, err := plan.Compile(decode(t, `{"()":[{"str":"test.result.v1"},{"type":"bool"},1]}`), nil, nil, registry); err == nil {
 		t.Fatal("accepted a missing result overload")
 	}
 }
@@ -205,7 +205,7 @@ func TestIntrinsicArgumentsReadOnceInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, `"Add"($left, $right)`), types.NeverType,
+	p, err := plan.Compile(parse(t, `"Add"($left, $right)`), nil,
 		map[string]types.Type{"left": types.IntType, "right": types.IntType}, code.Registry{})
 	if err != nil || len(reads) != 0 {
 		t.Fatal(err, reads)
@@ -235,7 +235,7 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.identity.v1", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.identity.v1", Func: lang.FuncValue{
 		Signature: types.FuncOf(id, id), Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil },
 	}})
 	if err != nil {
@@ -243,7 +243,7 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 	}
 	names := map[string]types.Type{"value": id}
 	config := plan.Compiler{Types: resolver, Operations: registry}
-	p, err := config.Compile(parse(t, `intr("test.identity.v1")($value)`), types.NeverType, names)
+	p, err := config.Compile(parse(t, `intr("test.identity.v1")($value)`), nil, names)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,27 +251,27 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 	if !strings.Contains(string(wire), `"ID"`) || strings.Contains(string(wire), `"Hidden"`) {
 		t.Fatal("lost the resolver's nominal reference", string(wire))
 	}
-	p, err = config.Compile(decode(t, string(wire)), types.NeverType, names)
+	p, err = config.Compile(decode(t, string(wire)), nil, names)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := p.Eval(nil, types.Record{"value": int64(13)}); err != nil || got != int64(13) || !p.Type().Equal(id) {
 		t.Fatal(got, err, p.Type())
 	}
-	boundCode, err := registry.Resolve(code.OpAdd, types.ListOf(types.FloatType), types.FloatType)
+	boundCode, err := registry.Resolve(lang.OpAdd, types.ListOf(types.FloatType), types.FloatType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err = registry.WithIntrinsics(code.Intrinsic{Name: "test.broadcast.v1", Func: boundCode.View(
-		code.OperatorValue{Op: code.OpAdd}, types.Signature(boundCode.Args, boundCode.Result))})
+	registry, err = registry.WithIntrinsics(lang.Intrinsic{Name: "test.broadcast.v1", Func: boundCode.View(
+		lang.OperatorValue{Op: lang.OpAdd}, types.Signature(boundCode.Args, boundCode.Result))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = plan.Compile(parse(t, `intr("test.broadcast.v1")([1.5], 2.5)`), types.NeverType, nil, registry)
+	p, err = plan.Compile(parse(t, `intr("test.broadcast.v1")([1.5], 2.5)`), nil, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), types.NeverType, nil, registry)
+	p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), nil, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestIntrinsicNominalSignatureAndBoundKernel(t *testing.T) {
 
 func TestIntrinsicShadowingAndErrors(t *testing.T) {
 	source := `$intr := func($name: str) { func($a: int, $b: int) { 77 } }; $intr("Add")(1, 2)`
-	p, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{})
+	p, err := plan.Compile(parse(t, source), nil, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,14 +294,14 @@ func TestIntrinsicShadowingAndErrors(t *testing.T) {
 		`"missing"(1, 2)`, `"Add"(true, false)`,
 		`"Add"(1)`, `"Add"(1, 2, 3)`,
 	} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
+		if _, err := plan.Compile(parse(t, source), nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
 			t.Fatal(source, err)
 		}
 	}
-	if _, err := plan.Compile(parse(t, "intr"), types.NeverType, nil, noIntrinsicRegistry{}); err == nil || !strings.Contains(err.Error(), "does not expose intrinsics") {
+	if _, err := plan.Compile(parse(t, "intr"), nil, nil, noIntrinsicRegistry{}); err == nil || !strings.Contains(err.Error(), "does not expose intrinsics") {
 		t.Fatal(err)
 	}
-	if _, err := plan.Compile(decode(t, `"missing"`), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown builtin") {
+	if _, err := plan.Compile(decode(t, `"missing"`), nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown builtin") {
 		t.Fatal(err)
 	}
 }
@@ -310,26 +310,26 @@ func TestIntrinsicFuncSignatures(t *testing.T) {
 	tuple := types.TupleOf(types.IntType, types.IntType)
 	callback := types.FuncOf(types.IntType, types.IntType)
 	registry, err := (code.Registry{}).WithIntrinsics(
-		code.Intrinsic{Name: "test.arity", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.arity", Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return int64(9), nil },
 		}},
-		code.Intrinsic{Name: "test.arity", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.arity", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{types.IntType}, types.IntType),
 			Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil },
 		}},
-		code.Intrinsic{Name: "test.tuple", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.tuple", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{tuple}, types.IntType),
 			Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
 				items := args[0].(types.Tuple)
 				return items[0].(int64) + items[1].(int64), nil
 			},
 		}},
-		code.Intrinsic{Name: "test.operator", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.operator", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{lang.OpAdd}, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return int64(7), nil },
 		}},
-		code.Intrinsic{Name: "test.callback", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.callback", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{callback}, types.IntType),
 			Apply: func(run *lang.Run, _ any, args []any) (any, error) {
 				fn := args[0].(lang.FuncValue)
@@ -356,11 +356,11 @@ func TestIntrinsicFuncSignatures(t *testing.T) {
 		{`"test.callback"(func($x) { $x + 1 })`, 5},
 		{`$f := func($x) { $x + 1 }; "test.callback"($f)`, 5},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), types.NeverType, map[string]types.Type{"tuple": tuple}, registry)
+		p, err := plan.Compile(parse(t, tc.source), nil, map[string]types.Type{"tuple": tuple}, registry)
 		if err != nil {
 			t.Fatal(tc.source, err)
 		}
-		p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), types.NeverType, map[string]types.Type{"tuple": tuple}, registry)
+		p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), nil, map[string]types.Type{"tuple": tuple}, registry)
 		if err != nil {
 			t.Fatal(tc.source, err)
 		}
@@ -373,18 +373,27 @@ func TestIntrinsicFuncSignatures(t *testing.T) {
 
 func TestIntrinsicLookupChecksRefinedType(t *testing.T) {
 	registry, err := code.NewRegistry(code.Builtins(), code.CallRule{
-		Name: "custom.require", Tier: code.TierExact, Callable: code.OperatorPattern(lang.OpRequire),
-		Args: code.Args(code.Exact(lang.IntrinsicMapType), code.Exact(lang.IntrinsicKeyType)),
-		Build: func(code.Bindings, []*code.Code) (*code.Code, error) {
-			return &code.Code{Form: "custom.require", Overload: code.Overload{Result: types.AnyType},
-				Call: func(*code.Run, any, []any) (any, error) { return int64(1), nil }}, nil
+		Name: "custom.require", Tier: code.TierExact, Callable: lang.OperatorPattern(lang.OpRequire),
+		Args: lang.Args(lang.Exact(lang.IntrinsicMapType), lang.Exact(lang.IntrinsicKeyType)),
+		Build: func(lang.Bindings, []*code.Binding) (*code.Binding, error) {
+			return &code.Binding{Name: "test.custom.require", Factory: true, Form: "custom.require", Result: types.AnyType,
+				Apply: func(*lang.Run, any, []any) (any, error) { return int64(1), nil }}, nil
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A named alias keeps the lookup in the runtime refinement path.
-	p, err := plan.Compile(decode(t, `{"block":[{":=":["strict","require"]},{"$strict":["intr",`+intAddKey+`]}]}`), types.NeverType, nil, registry)
+	registry, err = registry.WithFamilies(code.Family{Name: "test.custom.require", Bind: func(sig *types.FuncType) (lang.Intrinsic, error) {
+		output := sig.Result().(*types.FuncType)
+		return lang.Intrinsic{Name: "test.custom.require", Factory: true, Func: lang.FuncValue{Signature: sig, Apply: func(*lang.Run, any, []any) (any, error) {
+			return lang.FuncValue{Signature: output, Apply: func(*lang.Run, any, []any) (any, error) { return int64(1), nil }}, nil
+		}}}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := plan.Compile(decode(t, `{"block":[{":=":["strict","require"]},{"$strict":["intr",`+intAddKey+`]}]}`), nil, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,20 +428,20 @@ func (c invalidFactoryChecker) BindIntrinsic(name string, signature *types.FuncT
 
 func TestIntrinsicResolverValidatesFactory(t *testing.T) {
 	tree := decode(t, `{"()":["require","intr",{"name":{"str":"test.invalidFactory.v1"},"signature":{"type":{"->":["int","int"]}}}]}`)
-	if _, err := plan.Compile(tree, types.NeverType, nil, invalidFactoryRegistry{}); err == nil || !strings.Contains(err.Error(), "must return a function") {
+	if _, err := plan.Compile(tree, nil, nil, invalidFactoryRegistry{}); err == nil || !strings.Contains(err.Error(), "must return a function") {
 		t.Fatal("accepted an invalid constructor from a resolver", err)
 	}
 }
 
 func TestNativeIntrinsicUsesOperatorName(t *testing.T) {
 	operator := types.NewOperator(types.OperatorDefinition{Name: "HostAdd", Source: "hostAdd", Arity: 2, Callable: true})
-	registry, err := code.NewRegistry(map[code.Op]code.Operation{operator: {Overloads: []code.Overload{
+	registry, err := code.NewRegistry(map[lang.Op]code.Operation{operator: {Overloads: []code.Overload{
 		code.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b }),
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, `intr("HostAdd")(2,3)`), types.NeverType, nil, registry)
+	p, err := plan.Compile(parse(t, `intr("HostAdd")(2,3)`), nil, nil, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +449,7 @@ func TestNativeIntrinsicUsesOperatorName(t *testing.T) {
 		if got, err := p.Eval(nil, nil); err != nil || got != int64(5) {
 			t.Fatal(got, err)
 		}
-		p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), types.NeverType, nil, registry)
+		p, err = plan.Compile(decode(t, string(intrinsicRootJSON(t, p))), nil, nil, registry)
 		if err != nil {
 			t.Fatal(err)
 		}

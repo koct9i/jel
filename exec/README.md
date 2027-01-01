@@ -1,16 +1,57 @@
 # Jel execution
 
-`github.com/koct9i/jel/exec` evaluates checked kernels and first-class
-`lang.FuncValue` values. The [code package](../code/README.md) owns the
-intrinsic registry, matching and binding; its subpackages implement kernels.
-`exec` consumes those bindings through a small evaluation API.
+`github.com/koct9i/jel/exec` prepares and evaluates executable
+[expressions](../expr/README.md) and ordinary `lang.FuncValue` values. It depends
+on shared contracts, types and storage, with no dependency on the concrete
+intrinsic registry or planner.
+
+## Expression programs
+
+`Prepare(root, Environment{...})` consumes a typed executable expression and a
+finite snapshot of its concrete intrinsics. `Environment` supplies the input
+schema, external name schemas, type resolver, intrinsic Map and optional
+`lang.Provider`. A nil input schema leaves `$` unbound. External schemas must
+be non-nil.
+
+Preparation copies syntax, binds lexical references, resolves intrinsic calls
+against the supplied snapshot and evaluates declared pure constructors with
+static arguments. It validates returned functions and offers selected functions
+to the provider. It performs no overload selection, optimization or family
+binding. Source operators must already have been lowered by a compiler.
 
 ```go
-kernel, err := code.Lookup(lang.OpMul, types.ListOf(types.IntType), types.IntType)
+planned, err := compiler.Plan(tree, inputSchema, externalSchemas)
 if err != nil {
     return err
 }
-scale, err := exec.New(kernel.Func())
+program, err := exec.Prepare(planned.Root(), planned.Environment())
+if err != nil {
+    return err
+}
+result, err := program.EvalContext(ctx, input, externalValues)
+```
+
+`Program.Root()` returns an inspection copy of the executable expression.
+`json.Marshal(program)` encodes that expression, including selected intrinsic
+names, complete signatures, child functions and fallback branches. Prepared
+functions and lexical bindings are derived state and do not appear in JSON.
+Loading decoded JSON first requires resolving its types and concrete intrinsic
+contracts, for example through `plan.Compiler.Load`.
+
+`Program.Eval` uses a background context; `EvalContext` propagates cancellation to
+stored reads and callbacks. Both validate declared input and external schemas
+without fetching generated values. Each invocation owns its frames and `lang.Run`.
+Guards invoke their named predicate on raw bindings and evaluate exactly one
+branch. The executor assigns no representation-specific meaning to the predicate.
+
+## Standalone functions
+
+```go
+fn, err := code.Lookup(lang.OpMul, types.ListOf(types.IntType), types.IntType)
+if err != nil {
+    return err
+}
+scale, err := exec.New(fn)
 if err != nil {
     return err
 }
@@ -21,27 +62,17 @@ if err != nil {
 fmt.Println(result) // [20 30]
 ```
 
-`New` accepts any prepared `lang.FuncValue` with a valid signature and
-implementation. `Executor.Type()` returns its result type. `Eval` checks the
-argument count and cancellation before invoking the function. `EvalRun`
-accepts an existing `lang.Run` so nested calls share the invocation context.
-An executor can be reused concurrently when its supplied implementation and
-inputs support concurrent evaluation.
+`New` accepts any `lang.FuncValue` with a valid signature and implementation.
+`Executor.Type()` returns its result type. `Eval` checks argument count and
+cancellation. `EvalRun` shares an existing invocation's context with nested calls.
+Callers supply values conforming to the bound argument schemas; use
+`Type.Validate` at an external boundary.
 
-For direct operation use, `Lookup(op, operandTypes...)` binds against
-`code.Registry{}` and returns an executor. `LookupWith(registry, op, types...)`
-uses a supplied registry, and `LookupField(baseType, name)` binds field access
-or collection projection. These helpers delegate all matching to `code`.
-`Executor.Code()` returns an optional inspection copy of the native binding
-for these lookups; an executor created with `New` has no native binding.
+`LookupWith(registry, op, types...)` combines a supplied registry's `Lookup`
+method with `New`. Its structural interface keeps execution independent of
+registry implementation. Use `code.LookupField` followed by `New` for fields.
 
-Callers supply values conforming to the bound argument types. Use
-`Type.Validate` for external inputs. Kernels accept [stored values](../store/README.md)
-and pass the current context to scalar reads, traversal and callbacks.
-Short-circuit kernels preserve deferred operands, and contextual kernels
-invoke their callbacks for the current item.
-
-For complete expression programs, [plan](../plan/README.md) owns compilation,
-lexical frames and `Program.EvalContext`. Supply `code.Registry{}` to the
-compiler. Both evaluation APIs use the shared contracts in
-[lang](../lang/README.md); implementations and registry state stay under `code`.
+Programs and executors can be reused concurrently when supplied functions,
+providers and input values support concurrent evaluation. Intrinsic bodies live
+under [code](../code/README.md); the [planner](../plan/README.md) selects and
+serializes their use.

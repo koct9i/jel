@@ -11,10 +11,12 @@ import (
 
 // A logical executor accepts a value or a func() (any, error) as its right
 // operand. Only read that operand when the left side is inconclusive.
-func lookupLogical(op Op, left, right types.Type) (*Kernel, error) {
+func lookupLogical(op lang.Op, left, right types.Type) (lang.FuncValue, error) {
 	if !left.Equal(types.BoolType) || !right.Equal(types.BoolType) {
-		return nil, fmt.Errorf("%s requires bool operands, got %s and %s", operatorLabel(op), left, right)
+		return lang.FuncValue{}, fmt.Errorf("%s requires bool operands, got %s and %s", operatorLabel(op), left, right)
 	}
 	stop := op == lang.OpOr
-	return &Kernel{fn: callimpl.New(types.Signature([]types.Type{left, right}, types.BoolType), func(run *Run, args []any) (any, error) { return scalar.Logical(run.Context, args[0], args[1], stop) })}, nil
+	return callimpl.New(types.Signature([]types.Type{left, right}, types.BoolType), func(run *lang.Run, args []any) (any, error) {
+		return scalar.Logical(run.Context, args[0], args[1], stop)
+	}), nil
 }

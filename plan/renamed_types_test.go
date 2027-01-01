@@ -33,8 +33,8 @@ func TestListAndFuncSyntaxAndExecution(t *testing.T) {
 				t.Fatal("source and JSON differ", canonical(t, source), canonical(t, wire))
 			}
 			for _, tree := range []*expr.Tree{source, wire} {
-				p := compilePlan(t, c, tree, types.NeverType)
-				p = reloadProgram(t, c, p, types.NeverType, nil)
+				p := compilePlan(t, c, tree, nil)
+				p = reloadProgram(t, c, p, nil, nil)
 				if got, err := p.Eval(nil, nil); err != nil || !p.Type().Equal(tc.typ) || !reflect.DeepEqual(got, tc.want) {
 					t.Fatal(p.Type(), got, err, tc.want)
 				}
@@ -61,7 +61,7 @@ func TestListAndFuncTypeNames(t *testing.T) {
 	for _, source := range []string{`array<int>`, `function<int,int>`, `function($x:int){$x}`} {
 		tree, err := expr.Parse(source)
 		if err == nil {
-			_, err = plan.Compile(tree, types.NeverType, nil, code.Registry{})
+			_, err = plan.Compile(tree, nil, nil, code.Registry{})
 		}
 		if err == nil {
 			t.Fatal("accepted an old type or keyword spelling", source)

@@ -28,13 +28,16 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		return types.BoolType, nil
 	case *expr.Null:
 		return types.NullType, nil
-	case *expr.Unit:
-		return types.UnitType, nil
+	case *expr.None:
+		return types.NoneType, nil
 	case *expr.Guard:
 		for _, ref := range n.Checks {
 			if _, err := c.check(ref); err != nil {
 				return types.InvalidType, err
 			}
+		}
+		if err := c.guardPredicate(n); err != nil {
+			return types.InvalidType, err
 		}
 		yes, err := c.check(n.Then)
 		if err != nil {
@@ -59,7 +62,10 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		}
 		return sym.typ, nil
 	case *expr.ListExpr:
-		element := types.NeverType
+		if len(n.Items) == 0 && n.Type() != nil && n.Type().Kind() == types.KindList {
+			return n.Type(), nil
+		}
+		element := types.AnyType
 		for i, item := range n.Items {
 			t, err := c.check(item)
 			if err != nil {
@@ -92,6 +98,8 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 			fields[name] = t
 		}
 		return types.RecordOf(fields), nil
+	case *expr.MapExpr:
+		return c.checkMap(n, nil)
 	case *expr.Func:
 		return c.checkFunc(n, nil)
 	case *expr.Block:
@@ -116,6 +124,10 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		if err != nil {
 			return types.InvalidType, err
 		}
+		if args.Left.Kind() != types.KindNone && args.Right.Kind() != types.KindNone {
+			args.Left = inferEmptyList(n.Left, args.Right)
+			args.Right = inferEmptyList(n.Right, args.Left)
+		}
 		implementation, err := c.checker.Resolve(n.Op, args.Left, args.Right)
 		if err != nil {
 			return types.InvalidType, fmt.Errorf("%s: %w", n.Origin(), err)
@@ -129,6 +141,13 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		}
 		return c.bind(n, n.Origin(), n.Op, args.Left, args.Right)
 	case *expr.Unary:
+		if list, ok := n.Operand.(*expr.ListExpr); ok && len(list.Items) == 0 {
+			element := types.Type(types.IntType)
+			if n.Op == lang.OpNot {
+				element = types.BoolType
+			}
+			list.SetType(types.ListOf(element))
+		}
 		t, err := c.check(n.Operand)
 		if err != nil {
 			return types.InvalidType, err
@@ -151,6 +170,28 @@ func (c *compilation) checkNode(e expr.Expr) (types.Type, error) {
 		return c.checkBody(n, lang.OpProject, "projection", n.Base, n.Body)
 	}
 	return types.InvalidType, fmt.Errorf("%s: checking is not implemented for %T", e.Origin(), e)
+}
+
+// Empty syntax takes an element schema from its operation context. This is a
+// literal inference rule, not assignment between unrelated collection types.
+func inferEmptyList(e expr.Expr, other types.Type) types.Type {
+	if list, ok := e.(*expr.ListExpr); ok && len(list.Items) == 0 && list.Type().Element().Equal(types.AnyType) {
+		element := other
+		if other.Kind() == types.KindList {
+			element = other.Element()
+		}
+		list.SetType(types.ListOf(element))
+	}
+	return e.Type()
+}
+
+func (c *compilation) guardPredicate(n *expr.Guard) error {
+	args := make([]types.Type, len(n.Checks))
+	for i, ref := range n.Checks {
+		args[i] = ref.Type()
+	}
+	_, err := c.resolveIntrinsic(n.Predicate, types.Signature(args, types.BoolType))
+	return err
 }
 
 func (c *compilation) bind(e expr.Expr, pos string, op lang.Op, args ...types.Type) (types.Type, error) {
@@ -232,4 +273,55 @@ func (c *compilation) checkBlock(n *expr.Block) (types.Type, error) {
 		}
 	}
 	return t, nil
+}
+
+func (c *compilation) checkMap(n *expr.MapExpr, want types.Type) (types.Type, error) {
+	if want == nil && len(n.Entries) == 0 {
+		return types.InvalidType, fmt.Errorf("%s: an empty map needs a type annotation", n.Origin())
+	}
+	key, value := types.Type(types.UnresolvedType), types.Type(types.AnyType)
+	a := c.state(n)
+	a.views = make([]*lang.Implementation, 2*len(n.Entries))
+	for i, entry := range n.Entries {
+		if want != nil {
+			for j, item := range []expr.Expr{entry.Left, entry.Right} {
+				target := want.Key()
+				if j == 1 {
+					target = want.Value()
+				}
+				view, err := c.ascribe(item, target)
+				if err != nil {
+					return types.InvalidType, fmt.Errorf("%s: map entry %d: %w", n.Origin(), i+1, err)
+				}
+				a.views[2*i+j] = view
+			}
+			continue
+		}
+		kt, err := c.check(entry.Left)
+		if err != nil {
+			return types.InvalidType, err
+		}
+		vt, err := c.check(entry.Right)
+		if err != nil {
+			return types.InvalidType, err
+		}
+		if i == 0 {
+			key, value = kt, vt
+		} else {
+			if !kt.Equal(key) {
+				return types.InvalidType, fmt.Errorf("%s: map keys have different types %s and %s", n.Origin(), key, kt)
+			}
+			if !vt.Equal(value) {
+				value = types.AnyType
+			}
+		}
+	}
+	if want == nil {
+		want = types.MapOf(key, value)
+	}
+	if err := want.Check(); err != nil {
+		return types.InvalidType, fmt.Errorf("%s: map schema: %w", n.Origin(), err)
+	}
+	n.SetType(want)
+	return want, nil
 }

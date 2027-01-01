@@ -182,7 +182,7 @@ func operands(v any, pos string, min, max int) ([]any, error) {
 func decodeOp(op string, payload any, pos string) (Expr, error) {
 	switch op {
 	case "tuple":
-		args, err := operands(payload, pos, 1, -1)
+		args, err := operands(payload, pos, 0, -1)
 		if err != nil {
 			return nil, err
 		}
@@ -192,14 +192,15 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 		obj, ok := payload.(map[string]any)
 		_, thenPresent := obj["then"]
 		_, elsePresent := obj["else"]
-		if !ok || len(obj) != 3 || !thenPresent || !elsePresent {
-			return nil, syntax(pos, "expected guard checks, then and else")
+		predicate, named := obj["predicate"].(string)
+		if !ok || len(obj) != 4 || !thenPresent || !elsePresent || !named || predicate == "" {
+			return nil, syntax(pos, "expected guard predicate, checks, then and else")
 		}
 		checks, ok := obj["checks"].([]any)
 		if !ok {
 			return nil, syntax(pos, "expected guard reference array")
 		}
-		n := at(pos, &Guard{Checks: make([]*Ref, len(checks))})
+		n := at(pos, &Guard{Predicate: predicate, Checks: make([]*Ref, len(checks))})
 		for i, raw := range checks {
 			e, err := decodeExpr(raw, pointer(pointer(pos, "checks"), strconv.Itoa(i)), false)
 			if err != nil {
@@ -233,14 +234,11 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, syntax(pos, "invalid variable name")
 		}
 		return at(pos, &Ref{Name: name}), nil
-	case "none", "unit":
+	case "none":
 		if payload != nil {
 			return nil, syntax(pos, "expected null payload")
 		}
-		if op == "none" {
-			return at(pos, &None{}), nil
-		}
-		return at(pos, &Unit{}), nil
+		return at(pos, &None{}), nil
 	case "operator":
 		token, ok := payload.(string)
 		operator := sourceOperator(token)
@@ -399,7 +397,7 @@ func decodeOp(op string, payload any, pos string) (Expr, error) {
 			return nil, err
 		}
 		return at(pos, &Call{Callee: es[0], Args: es[1:]}), nil
-	case "+", "-", "*", "/", "%", "=", "!=", "<", "<=", ">", ">=", "and", "or", "not", "[]", ".()":
+	case "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not", "[]", ".()":
 		min, max := 2, 2
 		if op == "-" {
 			min = 1
@@ -540,7 +538,7 @@ func decodeType(v any, pos string) (TypeExpr, error) {
 }
 
 func typeArity(name string, n int, multiple bool, pos string) error {
-	if n == 0 || (n == 1 && multiple) {
+	if (n == 0 && name != "tuple") || (n == 1 && multiple) {
 		return syntax(pos, "unary constructors take a type directly, multiple arguments take an array")
 	}
 	if err := types.CheckArity(name, n); err != nil {

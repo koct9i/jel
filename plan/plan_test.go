@@ -186,7 +186,7 @@ func TestElementCostUsesMetadataInsteadOfForm(t *testing.T) {
 	for _, form := range []string{"custom", "ScaleShift", "list.compare"} {
 		list := types.ListOf(types.FloatType)
 		input := &expression{typ: list, node: plan.Node[*expression]{Stats: plan.Stats{Items: plan.Estimate{Value: 10, Source: plan.Exact}}}}
-		i := &lang.Implementation{Expr: &expression{typ: types.Signature([]types.Type{types.UnitType}, list)}, Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
+		i := &lang.Implementation{Expr: &expression{typ: types.Signature([]types.Type{types.NullType}, list)}, Form: form, Metrics: lang.Metrics{Traversals: 1}, ElementOps: 3}
 		root := &expression{typ: list, node: plan.Node[*expression]{Implementation: i, Children: []*expression{input}}}
 		var operations plan.Estimate
 		_, _, err := (plan.Planner[*expression]{Tree: tree{}, Implementations: localImplementationSource{}, Trace: func(d plan.Decision) { operations = d.Local.ElementOps }}).Rewrite(root)

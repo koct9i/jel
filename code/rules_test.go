@@ -11,17 +11,17 @@ import (
 
 var testOp = types.OperatorOf("test")
 
-func testRule(name string, args ...code.Pattern) code.CallRule {
-	return code.CallRule{Name: name, Tier: code.TierStructural, Callable: code.OperatorPattern(testOp), Args: args,
-		Build: func(b code.Bindings, children []*code.Code) (*code.Code, error) {
-			return &code.Code{Form: name, Overload: code.Overload{Result: types.IntType}, Call: func(*code.Run, any, []any) (any, error) { return int64(1), nil }}, nil
+func testRule(name string, args ...lang.Pattern) code.CallRule {
+	return code.CallRule{Name: name, Tier: code.TierStructural, Callable: lang.OperatorPattern(testOp), Args: args,
+		Build: func(b lang.Bindings, children []*code.Binding) (*code.Binding, error) {
+			return &code.Binding{Name: "test.rule." + name, Factory: true, Form: name, Result: types.IntType, Apply: func(*lang.Run, any, []any) (any, error) { return int64(1), nil }}, nil
 		}}
 }
 
 func TestCandidateIsolationAndPriorities(t *testing.T) {
-	x := code.Var("X")
+	x := lang.Var("X")
 	same := testRule("same", x, x)
-	other := testRule("other", code.Any(), x)
+	other := testRule("other", lang.Any(), x)
 	target := testOp
 	for _, rules := range [][]code.CallRule{{same, other}, {other, same}} {
 		reg := must(code.NewRegistry(nil, rules...))
@@ -34,7 +34,7 @@ func TestCandidateIsolationAndPriorities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	i := code.Exact(types.IntType)
+	i := lang.Exact(types.IntType)
 	exact := testRule("exact", i, i)
 	exact.Tier = code.TierExact
 	if _, err := code.NewRegistry(nil, exact, exact); err == nil {
@@ -47,12 +47,12 @@ func TestCandidateIsolationAndPriorities(t *testing.T) {
 }
 
 func TestConstraintOrderAndCycles(t *testing.T) {
-	i, f := code.Exact(types.IntType), code.Exact(types.FloatType)
-	x, y := code.Var("X"), code.Var("Y")
+	i, f := lang.Exact(types.IntType), lang.Exact(types.FloatType)
+	x, y := lang.Var("X"), lang.Var("Y")
 	rule := testRule("chain", i)
 	rule.Requires = []code.CallConstraint{
-		{Callable: code.OperatorPattern(lang.OpGt), Args: code.Args(x, i), Result: y},
-		{Callable: code.OperatorPattern(lang.OpAdd), Args: code.Args(i, f), Result: x},
+		{Callable: lang.OperatorPattern(lang.OpGt), Args: lang.Args(x, i), Result: y},
+		{Callable: lang.OperatorPattern(lang.OpAdd), Args: lang.Args(i, f), Result: x},
 	}
 	target := testOp
 	reg := must(code.NewRegistry(code.Builtins(), rule))
@@ -65,7 +65,7 @@ func TestConstraintOrderAndCycles(t *testing.T) {
 	if _, err := reg.Checker().Resolve(target, types.IntType); err == nil || !strings.Contains(err.Error(), "infer") {
 		t.Fatal(err)
 	}
-	rule.Requires = []code.CallConstraint{{Callable: code.OperatorPattern(testOp), Args: code.Args(i), Result: i}}
+	rule.Requires = []code.CallConstraint{{Callable: lang.OperatorPattern(testOp), Args: lang.Args(i), Result: i}}
 	reg = must(code.NewRegistry(nil, rule))
 	if _, err := reg.Checker().Resolve(target, types.IntType); err == nil || !strings.Contains(err.Error(), "recursive") {
 		t.Fatal(err)
@@ -87,13 +87,13 @@ func TestCacheIdentity(t *testing.T) {
 	right := must(c.Partial(lang.OpDiv, i, types.BlankType))
 	k := must(c.Resolve(left, i))
 	other := must(c.Resolve(right, i))
-	if k == other || k.Child != other.Child || k.Route[0].Captured || !other.Route[0].Captured {
+	if k == other || k.Child() != other.Child() || k.Route[0].Captured || !other.Route[0].Captured {
 		t.Fatal("routing")
 	}
 	if k != must(c.Resolve(types.PartialOf(lang.OpDiv, types.BlankType, i), i)) {
 		t.Fatal("equivalent partial missed cache")
 	}
-	if k := must(c.Resolve(code.OpMapEach, types.ListOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ListOf(types.FloatType)) {
+	if k := must(c.Resolve(lang.OpMapEach, types.ListOf(types.FloatType), types.PartialOf(lang.OpMul, types.BlankType, i))); !k.Result.Equal(types.ListOf(types.FloatType)) {
 		t.Fatal(k)
 	}
 }

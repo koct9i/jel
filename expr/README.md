@@ -46,7 +46,7 @@ JSON form names are fixed bare keys, including `type`, `func`, `map` and
 `$name` remains lexical; `.name` reads the current input or collection item.
 These bindings remain distinct under lexical
 shadowing and JSON loading.
-Builtin constants `true`, `false`, `null` and `unit` use the same resolution
+Builtin constants `true`, `false`, `null` and `none` use the same resolution
 path and retain compact literal JSON encodings.
 
 The parser preserves each number's original spelling. Compilation treats
@@ -64,6 +64,12 @@ after an expression continues that expression's path. Line and block comments
 are accepted. A directly signed numeric
 token such as `-1` is a literal; `-(1)` is a unary operation. Grouping parentheses
 disappear from the tree.
+
+Maps use `map {key: value}`, with expression keys. Parenthesize a type-ascribed
+key, as in `map {($key : int): $value}`. Values retain ordinary expression syntax.
+Map, List and Tuple literals accept optional trailing commas, including before
+a closing delimiter on a new line. Formatting omits optional trailing commas
+and retains the required comma in a singleton Tuple such as `(value,)`.
 
 `Format` preserves canonical syntax through parsing and uses `.name` for current
 context fields. Contextual parameters, `guard` and zero-binding
@@ -84,8 +90,8 @@ reflects a record containing a type value. A pipeline target `x ~> type`
 remains a checked cast; `x ~> type()` performs reflection.
 `type<T>` remains available for structural descriptors and names that conflict
 with grammar keywords. Lexical aliases work too: `$T := int; $T(value)`.
-The singleton types use `null` and `unit` in type syntax. Their descriptors
-are `type<null>` and `type<unit>` in expressions; the bare names remain values.
+The singleton types use `null` and `none` in type syntax. Their descriptors
+are `type<null>` and `type<none>` in expressions; the bare names remain values.
 Use `.int(value)` or `.type(value)` to call current context fields. Type calls
 require a compile-time type value and do not accept blank arguments.
 
@@ -99,9 +105,11 @@ Nesting is limited to 512 syntax nodes along a branch.
 ## Structural methods and annotations
 
 `expr` depends on `lang` and `types`. It owns syntax and structural annotations.
-Compilation, lexical symbols, type resolution, rewrite rules, provider preparation
-and runnable programs belong to [plan](../plan/README.md). There is no dependency
-from `expr` to `plan` or the concrete execution engine.
+Compilation, type resolution and rewrite rules belong to [plan](../plan/README.md).
+Preparation, runtime lexical bindings and runnable programs belong to
+[exec](../exec/README.md). Runtime descriptors and host value containers belong
+to `types`. There is no dependency from `expr` to these higher layers or the
+concrete intrinsic registry.
 
 `Clone` copies a complete tree, including declaration and ascription type syntax.
 `Rebuild` copies one node with replacement operands in `Children` order. Both
@@ -118,7 +126,7 @@ tree, err := expr.Parse("1 + 2")
 if err != nil {
     return err
 }
-program, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
+program, err := plan.Compile(tree, nil, nil, code.Registry{})
 ```
 
 See the [compiler and execution guide](../plan/README.md#type-resolution) for type
@@ -151,10 +159,15 @@ A `Parameter` with `Context: true` also binds `$`;
 its JSON declaration includes `"context": true`. At most one function parameter
 can bind the context. Block declarations cannot bind it.
 
-`Guard` encodes as `{"guard":{"checks":[refs...],"then":expr,"else":expr}}`.
-The checks inspect raw references for native Int values or partials with one
-native Int capture. They never fetch stored scalars. Exactly one branch runs.
-`Children`, `Walk`, `Rebuild` and `Clone` include checks and both branches.
+`Guard` encodes as
+`{"guard":{"predicate":"name","checks":[refs...],"then":expr,"else":expr}}`.
+The mandatory predicate names an intrinsic whose parameters match the checked
+references and whose result is Bool. Execution passes the raw binding values to
+that predicate and evaluates exactly one branch. The builtin predicate
+`jel.guard.nativeInt.v1` recognizes native Int values and partials with one
+native Int capture, without fetching stored scalars. Other backends can register
+their own predicates. `Children`, `Walk`, `Rebuild` and `Clone` include checks
+and both branches.
 
 In type syntax, `partial<Target, _, Captured, ...>` describes the target and
 ordered argument slots. `_` is valid only as a partial slot. Program JSON
@@ -177,7 +190,7 @@ use names from the same resolver environment used when loading the expression.
 
 `TupleExpr{Items: ...}` is a fixed positional product, distinct from a List.
 `(1, "a")` encodes as `{"tuple":[1,{"str":"a"}]}`. A singleton uses `(1,)`; `()` is
-Unit and supplies an empty intrinsic argument list. Tuple construction evaluates
+an empty Tuple and supplies an empty intrinsic argument list. Tuple construction evaluates
 items once in order.
 
 `Pipeline.Stages` contains expression operands: ordinary calls, nonempty

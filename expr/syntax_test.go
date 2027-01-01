@@ -49,10 +49,24 @@ func TestTextAndJSON(t *testing.T) {
 		{`$_x2`, `{"$":"_x2"}`},
 		{`$минимум`, `{"$":"минимум"}`},
 		{`"$limit"`, `{"str":"$limit"}`},
-		{`[true, false, null, none, unit]`, `[true,false,null,{"none":null},{"unit":null}]`},
+		{`[true, false, null, none]`, `[true,false,null,{"none":null}]`},
 		{`[]`, `[]`},
+		{`[1,]`, `[1]`},
+		{`[1,2,]`, `[1,2]`},
+		{"[\n1, // last item\n]", `[1]`},
 		{`{}`, `{}`},
 		{`map {}`, `{"map":[]}`},
+		{`map {"a": 1, "b": 2}`, `{"map":[[{"str":"a"},1],[{"str":"b"},2]]}`},
+		{`map {"a": 1,}`, `{"map":[[{"str":"a"},1]]}`},
+		{`map {"a": 1, "b": 2,}`, `{"map":[[{"str":"a"},1],[{"str":"b"},2]]}`},
+		{"map {\n\"a\": 1, // last entry\n}", `{"map":[[{"str":"a"},1]]}`},
+		{`map {(1,2,): [3,],}`, `{"map":[[{"tuple":[1,2]},[3]]]}`},
+		{`map {1+2: 3*4}`, `{"map":[[{"+":[1,2]},{"*":[3,4]}]]}`},
+		{`map {$key: $value : int}`, `{"map":[[{"$":"key"},{":":[{"$":"value"},"int"]}]]}`},
+		{`map {($key : int): $value}`, `{"map":[[{":":[{"$":"key"},"int"]},{"$":"value"}]]}`},
+		{`map {$key ~> int: "value"}`, `{"map":[[{"~>":[{"$":"key"},"int"]},{"str":"value"}]]}`},
+		{`map {$key ~> {id: int}: 3}`, `{"map":[[{"~>":[{"$":"key"},{"type":{"record":{"id":"int"}}}]},3]]}`},
+		{`map {$f($key : int): map {"nested": $value}}`, `{"map":[[{"$f":[{":":[{"$":"key"},"int"]}]},{"map":[[{"str":"nested"},{"$":"value"}]]}]]}`},
 		{`.account.owner.address.city`, `{".":[{".":"account"},"owner","address","city"]}`},
 		{`$user.name`, `{".":[{"$":"user"},"name"]}`},
 		{`."two words".""`, `{".":[{".":"two words"},""]}`},
@@ -70,7 +84,15 @@ func TestTextAndJSON(t *testing.T) {
 		{`.a - .b - .c`, `{"-":[{"-":[{".":"a"},{".":"b"}]},{".":"c"}]}`},
 		{`.a - (.b - .c)`, `{"-":[{".":"a"},{"-":[{".":"b"},{".":"c"}]}]}`},
 		{`.a + .b * .c / .d % .e`, `{"+":[{".":"a"},{"%":[{"/":[{"*":[{".":"b"},{".":"c"}]},{".":"d"}]},{".":"e"}]}]}`},
-		{`.a = .b`, `{"=":[{".":"a"},{".":"b"}]}`},
+		{`.a == .b`, `{"==":[{".":"a"},{".":"b"}]}`},
+		{`1==2`, `{"==":[1,2]}`},
+		{`list<int>==list<int>`, `{"==":[{"type":{"list":"int"}},{"type":{"list":"int"}}]}`},
+		{`list<list<int>>==list<list<int>>`, `{"==":[{"type":{"list":{"list":"int"}}},{"type":{"list":{"list":"int"}}}]}`},
+		{`type<list<int>>==list<int>`, `{"==":[{"type":{"list":"int"}},{"type":{"list":"int"}}]}`},
+		{`list<int>!=list<str>`, `{"!=":[{"type":{"list":"int"}},{"type":{"list":"str"}}]}`},
+		{`1>=2`, `{">=":[1,2]}`},
+		{`(==)`, `{"operator":"=="}`},
+		{`(==)(1, 2)`, `{"()":[{"operator":"=="},1,2]}`},
 		{`.a != .b`, `{"!=":[{".":"a"},{".":"b"}]}`},
 		{`.a < .b`, `{"<":[{".":"a"},{".":"b"}]}`},
 		{`.a <= .b`, `{"<=":[{".":"a"},{".":"b"}]}`},
@@ -83,16 +105,16 @@ func TestTextAndJSON(t *testing.T) {
 		{`$factory(1)(2)`, `{"()":[{"$factory":[1]},2]}`},
 		{`$(1)`, `{"()":[{"$":null},1]}`},
 		{`(func($x) {$x})(1)`, `{"()":[{"func":{"params":["x"],"body":{"$":"x"}}},1]}`},
-		{`.orders[.status = "completed"].(.quantity * .price) ~> $sum()`, `{"~>":[{".()":[{"[]":[{".":"orders"},{"=":[{".":"status"},{"str":"completed"}]}]},{"*":[{".":"quantity"},{".":"price"}]}]},{"$sum":[]}]}`},
+		{`.orders[.status == "completed"].(.quantity * .price) ~> $sum()`, `{"~>":[{".()":[{"[]":[{".":"orders"},{"==":[{".":"status"},{"str":"completed"}]}]},{"*":[{".":"quantity"},{".":"price"}]}]},{"$sum":[]}]}`},
 		{`.x ~> $f(1) ~> $g()`, `{"~>":[{"~>":[{".":"x"},{"$f":[1]}]},{"$g":[]}]}`},
 		{`{label: "age", value: .age, adult: .age >= 18}`, `{"label":{"str":"age"},"value":{".":"age"},"adult":{">=":[{".":"age"},18]}}`},
 		{`{"+": 3}`, `{"record":{"+":3}}`},
-		{`map {{host: "a", region: "eu"} => 10, {host: "b", region: "eu"} => $load}`, `{"map":[[{"host":{"str":"a"},"region":{"str":"eu"}},10],[{"host":{"str":"b"},"region":{"str":"eu"}},{"$":"load"}]]}`},
+		{`map {{host: "a", region: "eu"}: 10, {host: "b", region: "eu"}: $load}`, `{"map":[[{"host":{"str":"a"},"region":{"str":"eu"}},10],[{"host":{"str":"b"},"region":{"str":"eu"}},{"$":"load"}]]}`},
 		{`func($x: int, $factor) { $x * $factor }`, `{"func":{"params":[{"name":"x","type":"int"},"factor"],"body":{"*":[{"$":"x"},{"$":"factor"}]}}}`},
-		{`func() { unit }`, `{"func":{"params":[],"body":{"unit":null}}}`},
+		{`func() { none }`, `{"func":{"params":[],"body":{"none":null}}}`},
 		{`($minimum : int := 18; $adults := .users[.age >= $minimum]; $adults.{id: .id, name: .name})`, `{"block":[{":=":[{"name":"minimum","type":"int"},18]},{":=":["adults",{"[]":[{".":"users"},{">=":[{".":"age"},{"$":"minimum"}]}]}]},{".()":[{"$":"adults"},{"id":{".":"id"},"name":{".":"name"}}]}]}`},
 		{`map {} : map<{host: Hostname, time: timestamp}, float>`, `{":":[{"map":[]},{"map":[{"record":{"host":"Hostname","time":"timestamp"}},"float"]}]}`},
-		{`[] : list<option<str>>`, `{":":[[],{"list":{"option":"str"}}]}`},
+		{`[] : list<opt<str>>`, `{":":[[],{"list":{"opt":"str"}}]}`},
 		{`$f : func<int, bool>`, `{":":[{"$":"f"},{"->":["int","bool"]}]}`},
 		{`$x : A | B & C | D`, `{":":[{"$":"x"},{"|":["A",{"&":["B","C"]},"D"]}]}`},
 		{`$x : (A | B) | (C | D)`, `{":":[{"$":"x"},{"|":[{"|":["A","B"]},{"|":["C","D"]}]}]}`},
@@ -163,10 +185,11 @@ func TestJSONValidation(t *testing.T) {
 		``, `{`, `1 2`, `[] {}`, `{"x":}`, `01`, `1e`, `NaN`,
 		`{"+":[1]}`, `{"+":[1,2,3]}`, `{"-":[]}`, `{"-":[1,2,3]}`, `{"*":null}`,
 		`{"not":[1,2]}`, `{"and":[true]}`, `{"or":false}`,
+		`{"=":[1,2]}`, `{"operator":"="}`, `{"==":[1]}`, `{"==":[1,2,3]}`,
 		`{"()":[]}`, `{"$sum":42}`, `{"$sum":null}`, `{"$sum":{}}`,
 		`{"$":""}`, `{"$":1}`, `{"$":"bad-name"}`, `{"$bad-name":[]}`, `{"$$x":[]}`,
 		`{".":[]}`, `{".":[1]}`, `{".":[1,{}]}`, `{".":null}`, `{"[]":[[]]}`, `{".()":[[]]}`,
-		`{"none":[]}`, `{"unit":0}`, `{"record":[]}`, `{"map":null}`, `{"map":[[1]]}`, `{"map":[[1,2,3]]}`,
+		`{"none":[]}`, `{"record":[]}`, `{"map":null}`, `{"map":[[1]]}`, `{"map":[[1,2,3]]}`,
 		`{"!?":[]}`, `{"!":[]}`, `{"->":[1,2]}`, `{":=":["x",1]}`,
 		`{"~>":[1]}`, `{"~>":[1,[]]}`,
 		`{"func":{"params":[]}}`, `{"func":{"params":[],"body":1,"extra":2}}`,
@@ -176,7 +199,7 @@ func TestJSONValidation(t *testing.T) {
 		`{"block":[]}`, `{"block":[1,2]}`, `{"block":[{":=":["x",1]}]}`,
 		`{"block":[{":=":["x"]},1]}`, `{"block":[{":=":["$x",1]},1]}`,
 		`{":":[1]}`, `{":":[1,42]}`, `{":":[1,""]}`, `{"type":[]}`,
-		`{"type":{"list":["int"]}}`, `{"type":{"option":[]}}`, `{"type":{"bag":["int","int"]}}`,
+		`{"type":{"list":["int"]}}`, `{"type":{"opt":[]}}`, `{"type":{"bag":["int","int"]}}`,
 		`{"type":{"map":"int"}}`, `{"type":{"->":["int"]}}`, `{"type":{"|":["int"]}}`,
 		`{"type":{"&":[]}}`, `{"type":{"int":"str","bool":"int"}}`,
 		`{"type":{"record":[]}}`, `{"type":{"record":{"x":42}}}`, `{"type":{"@unknown":"int"}}`,
@@ -199,11 +222,15 @@ func TestJSONValidation(t *testing.T) {
 func TestTextValidation(t *testing.T) {
 	for _, src := range []string{
 		``, `users[`, `users[]`, `users.`, `(1`, `1)`, `a +`, `a > = b`, `a ! b`, `1 2`,
+		`1 = 1`, `(=)`, `1===1`, `1= =1`, `list<int>===list<int>`,
 		`"bad\q"`, `"unterminated`, `/* unterminated`, `01`, `1e`, `0xFF`, `+1`,
-		`[1,]`, `[1 2]`, `{x:1,x:2}`, `{x 1}`, `map {1}`, `map {1 =>}`, `map {1 => 2,}`,
+		`[,]`, `[,1]`, `[1,,]`, `[1,,2]`, `[1 2]`, `{x:1,x:2}`, `{x 1}`, `map {1}`, `map {1:}`,
+		`map {,}`, `map {,1: 2}`, `map {1: 2,,}`, `map {1: 2,,3: 4}`,
+		`map {: 1}`, `map {1 => 2}`, `map {($key : int):}`, `map {$key ~> int:}`,
 		`func(x) {x}`, `func($) {1}`, `func($ x) {1}`, `func($x,){1}`, `func($x) {}`, `func($x) 1`,
+		`$f(1,)`, `$f(_,)`,
 		`($x := 1)`, `($x := 1;)`, `$x := 1`,
-		`1 : list<int,str>`, `1 : map<int>`, `1 : {x:int,x:str}`, `1 : {x}`, `1 : list<>`, `1 : list<int`,
+		`1 : list<int,>`, `1 : list<int,str>`, `1 : map<int>`, `1 : {x:int,x:str}`, `1 : {x}`, `1 : list<>`, `1 : list<int`,
 		string([]byte{0xff}),
 	} {
 		t.Run(src, func(t *testing.T) {
@@ -351,7 +378,7 @@ func FuzzJSONRoundTrip(f *testing.F) {
 		`null`, `1`, `{".":[{".":"user"},"name"]}`, `{"$f":[[1,2]]}`,
 		`{"literal":{"@unknown":[1,2]}}`, `{"type":{"map":["str","int"]}}`,
 		`"map"`, `"true"`,
-		`{"guard":{"checks":["true"],"then":1,"else":2}}`,
+		`{"guard":{"predicate":"test.guard","checks":["true"],"then":1,"else":2}}`,
 	} {
 		f.Add(seed)
 	}
@@ -379,6 +406,10 @@ func FuzzTextRoundTrip(f *testing.F) {
 	for _, seed := range []string{`type(3)`, `type<{a:int}>`, `type<int | str>`, `"Add"(type<int>,1,2)`} {
 		f.Add(seed)
 	}
+	for _, seed := range []string{`map {"a": 1}`, `map {($key : int): $value : str}`, `map {$key ~> {id: int}: map {1: 2}}`} {
+		f.Add(seed)
+	}
+	f.Add(`map {(1,2,): [3,],}`)
 	f.Fuzz(func(t *testing.T, source string) {
 		tree, err := expr.Parse(source)
 		if err != nil {

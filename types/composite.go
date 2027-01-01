@@ -10,7 +10,7 @@ import (
 )
 
 // elementType shares the structure of unary constructors while D distinguishes
-// a List from a Bag or Option with the same element.
+// a List from a Bag or Opt with the same element.
 type elementType[D Type] struct {
 	assignment[D]
 	element Type
@@ -37,7 +37,7 @@ func (t *elementType[D]) assignTo(dst Type) bool {
 
 type ListType struct{ elementType[*ListType] }
 type BagType struct{ elementType[*BagType] }
-type OptionType struct{ elementType[*OptionType] }
+type OptType struct{ elementType[*OptType] }
 
 func ListOf(element Type) *ListType {
 	t := construct(&ListType{}, KindList)
@@ -49,8 +49,8 @@ func BagOf(element Type) *BagType {
 	t.element = requireType(element)
 	return t
 }
-func OptionOf(element Type) *OptionType {
-	t := construct(&OptionType{}, KindOption)
+func OptOf(element Type) *OptType {
+	t := construct(&OptType{}, KindOpt)
 	t.element = requireType(element)
 	return t
 }
@@ -252,9 +252,6 @@ func TupleOf(elements ...Type) *TupleType {
 }
 func (t *TupleType) String() string { return "tuple<" + t.join(", ") + ">" }
 func (t *TupleType) check(depth int) error {
-	if len(t.args) == 0 {
-		return fmt.Errorf("tuple requires at least one type")
-	}
 	return t.listType.check(depth)
 }
 func (t *TupleType) Equal(other Type) bool {
@@ -270,5 +267,5 @@ func (t *TupleType) Keyable() bool {
 			return false
 		}
 	}
-	return len(t.args) > 0
+	return true
 }

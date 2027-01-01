@@ -17,10 +17,10 @@ Project identifiers follow the language names: use `List`, `Func`, `Str`,
 `Int` and `Bool` consistently in descriptors, AST nodes, stores and kernel helpers.
 
 Language names use lower camel case, including `int`, `list<int>` and
-`map<str, int>`. The descriptors for null, unit and type values are named
-`null`, `unit` and `type`. Bare `null` and `unit` denote literal values;
-`type<null>` and `type<unit>` denote their descriptors in expressions.
-Annotations and type arguments use `null` and `unit` directly. These
+`map<str, int>`. The descriptors for null, none and type values are named
+`null`, `none` and `type`. Bare `null` and `none` denote literal values;
+`type<null>` and `type<none>` denote their descriptors in expressions.
+Annotations and type arguments use `null` and `none` directly. These
 spellings are shared by the resolver, descriptor display, serialized type
 syntax and the exported Go type families. Nominal declarations and aliases
 preserve their supplied names.
@@ -34,7 +34,7 @@ to a single member, so their constructors return `types.Type`.
 
 Generic mixins share operations across descriptors. The assignment mixin
 checks both schemas once and defaults to exact equality. Numeric scalars
-add widening to `number`. List, Bag and Option share element covariance.
+add widening to `number`. List, Bag and Opt share element covariance.
 Func arguments are contravariant and results are covariant.
 
 Use the shared primitive descriptors and constructors to obtain initialized
@@ -57,8 +57,13 @@ Two descriptors represent compiler states. They return false from
 * `types.InvalidType` marks an absent type property, such as a missing Record
   field. `Resolver.Resolve` also returns it alongside an error on failure.
 
-`any`, `never` and `null` are valid Jel types. A Go nil value represents a
-Jel null when validated against `types.NullType`.
+`any` accepts every value. `none` means absence and is assignable to every
+`opt<T>`. `null` is a null pointer value, represented by Go `nil`; it remains
+distinct from absence.
+
+`opt<T>` holds an absent value or a present T. `types.OptOf` builds its descriptor;
+`store.Opt[V]` carries host values. `types.NoneValue{}` is the absence literal.
+A present null and an absent value remain distinct. `set<K>` is `map<K, null>`.
 
 The zero value of `types.Resolver` knows the built-ins. Use `NewResolver` to
 register additional names. It checks and copies the declarations. A resolver
@@ -103,10 +108,10 @@ and inadmissible keys. Compilation and `Validate` also check schemas.
 
 | Form | Rule |
 | --- | --- |
-| `list`, `bag`, `option` | One element type |
+| `list`, `bag`, `opt` | One element type |
 | `tuple` | One or more ordered types |
 | `map` | A keyable key type and a value type |
-| `set<K>` | Alias for `map<K, unit>` |
+| `set<K>` | Alias for `map<K, null>` |
 | `func` or `->` | Argument type and result type |
 | `RecordOf` | A closed set of named fields |
 | `\|`, `&` | Two or more members in source syntax |
@@ -114,13 +119,13 @@ and inadmissible keys. Compilation and `Validate` also check schemas.
 `Equal` compares structural types. Record field order is insignificant.
 Unions and intersections flatten repeated operations and ignore duplicates
 and order. `AssignableTo` checks whether a static guarantee suffices for the
-destination. It allows `never` as the bottom type, `any` as the top type and
-numeric types under `number`. Record fields must match by name. Map keys are
+destination. It allows `any` as the top type, `none` in `opt<T>`, and numeric
+types under `number`. Absence is not assignable to an ordinary payload type. Record fields must match by name. Map keys are
 invariant, Map values covariant and function arguments contravariant.
 Union and intersection checks are conservative.
 
 The initial key policy admits `bool`, `int`, `str`, `timestamp`, `duration`,
-`null`, `unit`, `type`, nominal types with keyable representations,
+`null`, `type`, nominal types with keyable representations,
 and Records and Tuples of keyable components. A Type key is a descriptor value: `list<float>` and
 function descriptors can be keys even though List and function values cannot.
 
@@ -133,7 +138,7 @@ serialized type expressions resolve declarations through the supplied resolver.
 
 ## Callable descriptors
 
-Use `func<K, option<V>>` for a function that can return no value
+Use `func<K, opt<V>>` for a function that can return no value
 for a key. A `map<K, V>` has the same lookup result and also supports
 enumerating its entries.
 
@@ -160,7 +165,7 @@ A blank is invalid as a standalone schema.
 
 `Signature(params, result)` builds a Func descriptor and
 `Parameters()` recovers the positional types. Multiple parameters use
-a Tuple and zero parameters use Unit. A single Tuple or Unit parameter
+a Tuple and zero parameters use the empty Tuple. A single Tuple parameter
 uses a one-slot Tuple to preserve arity. The [language contracts](../lang/README.md) supply the runtime operator,
 partial and function values.
 
@@ -181,12 +186,12 @@ schema declaring a nominal type establishes its identity at the boundary.
 | Bool, Int, Str | `bool`, `int64`, `string` |
 | Float, Decimal | `float64`, a valid numeric `json.number` |
 | Number | Any of the Int, Float or Decimal representations |
-| Null, Unit | `nil`, `struct{}{}` |
+| Null, None | `nil`, `types.NoneValue{}` |
 | Timestamp, Duration | `time.Time`, `time.duration` |
 | Record | `types.Record` or `map[string]any` |
 | List | `types.List`, `[]any` or a typed `store.List[V]` |
 | Map | A typed `store.Map[K, V]` |
-| Tuple, Option | `types.Tuple`, `store.Option[V]` |
+| Tuple, Opt | `types.Tuple`, `store.Opt[V]` |
 | Type | A checked `types.Type` |
 
 For [stored values](../store/README.md), validation checks the declared

@@ -19,7 +19,7 @@ const (
 
 // Rule either declines with (nil, nil), binds the complete operand types,
 // or reports an error in its domain. Rules must be safe for concurrent use.
-type Rule func(*Checker, Op, types.Type, types.Type) (*Code, error)
+type Rule func(*Checker, lang.Op, types.Type, types.Type) (*Binding, error)
 
 type Operation struct {
 	Overloads []Overload
@@ -31,16 +31,17 @@ type Operation struct {
 // selects the built-ins.
 type Registry struct {
 	standard     bool
-	ops          map[Op]Operation
+	ops          map[lang.Op]Operation
 	rules        map[ruleKey][]CallRule
-	intrinsics   []Intrinsic
+	intrinsics   []lang.Intrinsic
 	intrinsicMap types.CollectionView
+	families     map[string]Family
 }
 
 // NewRegistry snapshots a complete binary operation table and extends the
 // built-in higher-order rules with the supplied call rules.
-func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, error) {
-	table := make(map[Op]Operation, len(operations))
+func NewRegistry(operations map[lang.Op]Operation, rules ...CallRule) (Registry, error) {
+	table := make(map[lang.Op]Operation, len(operations))
 	for _, op := range sortedOperations(operations) {
 		operation := operations[op]
 		if op == nil || !op.Valid() || operation.Lift > LiftExact {
@@ -67,6 +68,7 @@ func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, erro
 		table[op] = operation
 	}
 	r := Registry{ops: table, rules: make(map[ruleKey][]CallRule)}
+	r.families = builtinFamilies(r)
 	for _, rule := range append(builtinCallRules(), rules...) {
 		if err := r.register(rule); err != nil {
 			return Registry{}, err
@@ -83,29 +85,30 @@ func NewRegistry(operations map[Op]Operation, rules ...CallRule) (Registry, erro
 
 // Builtins returns independent declarations for hosts to extend before
 // constructing a registry.
-func Builtins() map[Op]Operation {
+func Builtins() map[lang.Op]Operation {
 	return builtinOperations()
 }
 
-var defaults = func() Registry {
+var defaults Registry
+
+func init() {
 	r, err := NewRegistry(Builtins())
 	if err != nil {
 		panic(err)
 	}
 	r.standard = true
-	return r
-}()
+	defaults = r
+}
 
 // Checker caches bindings for one compilation. A Registry can create many
 // independent checkers for concurrent compilations.
 type Checker struct {
-	facts    map[*Code]codeFacts
+	facts    map[*Binding]codeFacts
 	registry Registry
 	lift     bool
-	cache    map[signatureKey][]*Code
-	variants map[*Code][]*Code
+	cache    map[signatureKey][]*Binding
+	variants map[*Binding][]*Binding
 	active   map[signatureKey][]signature
-	builders map[*Code]func([]*Code) (*Code, error)
 }
 
 type signatureKey struct {
@@ -121,21 +124,20 @@ func (r Registry) Checker() *Checker {
 	if r.ops == nil {
 		r = defaults
 	}
-	return &Checker{registry: r, lift: true, facts: make(map[*Code]codeFacts),
-		cache: make(map[signatureKey][]*Code), active: make(map[signatureKey][]signature),
-		variants: make(map[*Code][]*Code),
-		builders: make(map[*Code]func([]*Code) (*Code, error)),
+	return &Checker{registry: r, lift: true, facts: make(map[*Binding]codeFacts),
+		cache: make(map[signatureKey][]*Binding), active: make(map[signatureKey][]signature),
+		variants: make(map[*Binding][]*Binding),
 	}
 }
 
 // Resolve checks an application in a fresh session. Reuse a Checker when
 // resolving several signatures that should share cached code.
-func (r Registry) Resolve(target types.Type, args ...types.Type) (*Code, error) {
+func (r Registry) Resolve(target types.Type, args ...types.Type) (*Binding, error) {
 	return r.Checker().Resolve(target, args...)
 }
 
 // ResolveAs checks the required output even when the input signature was cached.
-func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Code, error) {
+func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Binding, error) {
 	k, err := c.Resolve(target, args...)
 	if err != nil {
 		return nil, err
@@ -148,7 +150,7 @@ func (c *Checker) ResolveAs(result, target types.Type, args ...types.Type) (*Cod
 
 // Resolve binds an application from its static types. Treat the returned
 // code as immutable. No callable or captured value enters the cache.
-func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) {
+func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Binding, error) {
 	if err := target.Check(); err != nil {
 		return nil, err
 	}
@@ -189,17 +191,16 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	bound := *k
 	k = &bound
 	c.facts[k] = c.facts[original]
-	c.builders[k] = c.builders[original]
 	k.Callable = target
 	k.Args = slices.Clone(args)
 	if op, ok := target.(*types.OperatorType); ok {
 		k.Op = op
 	}
-	if k.Metrics == (Metrics{}) {
-		k.Metrics = Metrics{Work: 1}
+	if k.Metrics == (lang.Metrics{}) {
+		k.Metrics = lang.Metrics{Work: 1}
 	}
-	if k.intrinsic == "" {
-		k.intrinsic, k.factory = "jel.code."+k.Form+".v1", true
+	if k.Name == "" {
+		return nil, fmt.Errorf("binding %q requires an explicit intrinsic name", k.Form)
 	}
 	k, err = c.implementations(k, impls)
 	if err != nil {
@@ -209,7 +210,7 @@ func (c *Checker) Resolve(target types.Type, args ...types.Type) (*Code, error) 
 	return k, nil
 }
 
-func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implementation, error) {
+func (c *Checker) resolve(target types.Type, args []types.Type) (*Binding, []Implementation, error) {
 	if p, ok := target.(*types.PartialType); ok {
 		k, err := c.bindPartial(p, args)
 		return k, nil, err
@@ -218,7 +219,7 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 	if isOp && len(args) == 2 {
 		for _, o := range c.registry.ops[op].Overloads {
 			if o.Left.Equal(args[0]) && o.Right.Equal(args[1]) {
-				k := &Code{Op: op, Overload: o, intrinsic: op.Name(), Form: "native"}
+				k := Native(op, "native", o)
 				c.facts[k] = codeFacts{standard: c.registry.standard}
 				return k, nil, nil
 			}
@@ -231,7 +232,7 @@ func (c *Checker) resolve(target types.Type, args []types.Type) (*Code, []Implem
 	return k, impls, err
 }
 
-func (c *Checker) fallback(target types.Type, args []types.Type) (*Code, error) {
+func (c *Checker) fallback(target types.Type, args []types.Type) (*Binding, error) {
 	switch t := target.(type) {
 	case *types.OperatorType:
 		if t.Builtin() {
@@ -253,9 +254,9 @@ func (c *Checker) fallback(target types.Type, args []types.Type) (*Code, error) 
 	}
 }
 
-func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
+func (c *Checker) parameterized(op lang.Op, left, right types.Type) (*Binding, error) {
 	operation := c.registry.ops[op]
-	var match *Code
+	var match *Binding
 	for _, rule := range operation.Rules {
 		k, err := rule(c, op, left, right)
 		if err != nil {
@@ -267,10 +268,10 @@ func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
 		if match != nil {
 			return nil, fmt.Errorf("ambiguous rules %q and %q", match.Form, k.Form)
 		}
-		if err := k.Overload.Check(); err != nil {
-			return nil, err
+		if k.Apply == nil {
+			return nil, fmt.Errorf("missing native rule implementation")
 		}
-		if k.Op != op || k.Form == "" || !k.Left.Equal(left) || !k.Right.Equal(right) {
+		if k.Op != op || k.Form == "" || len(k.Args) != 2 || !k.Args[0].Equal(left) || !k.Args[1].Equal(right) {
 			return nil, fmt.Errorf("rule returned inconsistent code")
 		}
 		match = k
@@ -278,14 +279,14 @@ func (c *Checker) parameterized(op Op, left, right types.Type) (*Code, error) {
 	return match, nil
 }
 
-func (c *Checker) Lookup(op Op, args ...types.Type) (*Kernel, error) {
+func (c *Checker) Lookup(op lang.Op, args ...types.Type) (lang.FuncValue, error) {
 	return c.registry.Lookup(op, args...)
 }
-func (c *Checker) LookupField(base types.Type, name string) (*Kernel, error) {
+func (c *Checker) LookupField(base types.Type, name string) (lang.FuncValue, error) {
 	return LookupField(base, name)
 }
 
-func (c *Checker) Fusion(form string, codes ...*Code) *Code {
+func (c *Checker) Fusion(form string, codes ...*Binding) *Binding {
 	if len(codes) != 2 {
 		return nil
 	}
@@ -294,7 +295,7 @@ func (c *Checker) Fusion(form string, codes ...*Code) *Code {
 	if !valid {
 		return nil
 	}
-	out := &Code{Op: outer.Op, Callable: outer.Callable, Args: []types.Type{inner.Args[0], inner.Args[1], outer.Args[1]}, Children: []*Code{outer, inner}, Overload: Overload{Result: outer.Result}, Form: form, Metrics: Metrics{Work: 3, Allocations: 1, Traversals: 1}, ElementOps: 2, intrinsic: "jel.code." + form + ".v1", factory: true}
+	out := &Binding{Op: outer.Op, Callable: outer.Callable, Args: []types.Type{inner.Args[0], inner.Args[1], outer.Args[1]}, Children: []*Binding{outer, inner}, Result: outer.Result, Form: form, Metrics: lang.Metrics{Work: 3, Allocations: 1, Traversals: 1}, ElementOps: 2, Name: map[string]string{"ScaleShift": "jel.code.ScaleShift.v1", "list.compare": "jel.code.list.compare.v1"}[form], Factory: true}
 	return out
 }
 
@@ -307,9 +308,9 @@ func (r Registry) NewChecker(resolver types.Resolver) lang.Checker {
 // descriptors or inspection copies. They establish fusion provenance.
 type codeFacts struct{ standard, lifted bool }
 
-func sortedOperations(operations map[Op]Operation) []Op {
+func sortedOperations(operations map[lang.Op]Operation) []lang.Op {
 	ordered := slices.Collect(maps.Keys(operations))
-	slices.SortFunc(ordered, func(a, b Op) int {
+	slices.SortFunc(ordered, func(a, b lang.Op) int {
 		if a == b {
 			return 0
 		}

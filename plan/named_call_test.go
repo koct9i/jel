@@ -29,12 +29,12 @@ func TestCallCalleeValues(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			tree := parse(t, source)
 			before := canonical(t, tree)
-			p := compilePlan(t, c, tree, types.NeverType)
+			p := compilePlan(t, c, tree, nil)
 			for range 2 {
 				if got, err := p.Eval(nil, nil); err != nil || got != int64(3) {
 					t.Fatal(got, err)
 				}
-				p = reloadProgram(t, c, p, types.NeverType, nil)
+				p = reloadProgram(t, c, p, nil, nil)
 			}
 			if canonical(t, tree) != before {
 				t.Fatal("changed source call operands")
@@ -49,19 +49,19 @@ func TestCallRequiresKnownIntrinsicName(t *testing.T) {
 		`$name(1, 2)`,
 		`func($name: str) { $name(1, 2) }("Add")`,
 	} {
-		_, err := c.Compile(parse(t, source), types.NeverType, map[string]types.Type{"name": types.StrType})
+		_, err := c.Compile(parse(t, source), nil, map[string]types.Type{"name": types.StrType})
 		if err == nil || !strings.Contains(err.Error(), "compile-time str") {
 			t.Fatal(source, err)
 		}
 	}
 	for _, source := range []string{`1(2)`, `$name := ""; $name()`, `$name := "Add"; $name(_, 2)`} {
-		if _, err := c.Compile(parse(t, source), types.NeverType, nil); err == nil {
+		if _, err := c.Compile(parse(t, source), nil, nil); err == nil {
 			t.Fatal("accepted invalid callee or intrinsic arguments", source)
 		}
 	}
 	// Runtime-produced names must not execute kernels during compilation.
 	calls := 0
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.name", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.name", Func: lang.FuncValue{
 		Signature: types.Signature(nil, types.StrType),
 		Apply: func(*lang.Run, any, []any) (any, error) {
 			calls++
@@ -72,7 +72,7 @@ func TestCallRequiresKnownIntrinsicName(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Operations = registry
-	_, err = c.Compile(parse(t, `"test.name"()(1, 2)`), types.NeverType, nil)
+	_, err = c.Compile(parse(t, `"test.name"()(1, 2)`), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "compile-time str") || calls != 0 {
 		t.Fatal(err, calls)
 	}
@@ -88,8 +88,8 @@ func TestCallTypeArgumentsRemainValues(t *testing.T) {
 		{`$f := func($t: type) { $t }; $f(type<int>)`, types.IntType},
 		{`"TypeOf"(type<type>, type<int>)`, types.TypeType},
 	} {
-		p := compilePlan(t, c, parse(t, tc.source), types.NeverType)
-		p = reloadProgram(t, c, p, types.NeverType, nil)
+		p := compilePlan(t, c, parse(t, tc.source), nil)
+		p = reloadProgram(t, c, p, nil, nil)
 		if got, err := p.Eval(nil, nil); err != nil || got != tc.want {
 			t.Fatal(tc.source, got, err)
 		}
@@ -98,7 +98,7 @@ func TestCallTypeArgumentsRemainValues(t *testing.T) {
 
 func TestNamedCallExecutesOnlyAtRuntime(t *testing.T) {
 	calls := int64(0)
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.next", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.next", Func: lang.FuncValue{
 		Signature: types.Signature(nil, types.IntType),
 		Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
 			if len(args) != 0 {
@@ -112,8 +112,8 @@ func TestNamedCallExecutesOnlyAtRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Operations: registry}
-	p := compilePlan(t, c, decode(t, `{"()":[{"str":"test.next"},{"type":"int"}]}`), types.NeverType)
-	p = reloadProgram(t, c, p, types.NeverType, nil)
+	p := compilePlan(t, c, decode(t, `{"()":[{"str":"test.next"},{"type":"int"}]}`), nil)
+	p = reloadProgram(t, c, p, nil, nil)
 	if calls != 0 {
 		t.Fatal("compilation executed the kernel", calls)
 	}
@@ -132,9 +132,9 @@ func TestNamedCallExecutesOnlyAtRuntime(t *testing.T) {
 func TestNamedCallMatchesStaticTypes(t *testing.T) {
 	left, right := types.Nominal("ID", types.IntType), types.Nominal("ID", types.IntType)
 	first, second := types.OperatorOf("same"), types.OperatorOf("same")
-	var entries []code.Intrinsic
+	var entries []lang.Intrinsic
 	for i, typ := range []types.Type{left, right, first, second, types.TypeType, types.AnyType} {
-		entries = append(entries, code.Intrinsic{Name: "test.type", Func: lang.FuncValue{
+		entries = append(entries, lang.Intrinsic{Name: "test.type", Func: lang.FuncValue{
 			Signature: types.Signature([]types.Type{typ}, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return int64(i), nil },
 		}})
@@ -154,16 +154,16 @@ func TestNamedCallMatchesStaticTypes(t *testing.T) {
 		`{"()":[{"str":"test.type"},{"type":"int"},{"type":"int"}]}`,
 		`{"()":[{"str":"test.type"},{":":[1,"any"]}]}`,
 	} {
-		p, err := c.Compile(decode(t, wire), types.NeverType, names)
+		p, err := c.Compile(decode(t, wire), nil, names)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p = reloadProgram(t, c, p, types.NeverType, names)
+		p = reloadProgram(t, c, p, nil, names)
 		if got, err := p.Eval(nil, vars); err != nil || got != int64(i) {
 			t.Fatal(wire, got, err)
 		}
 	}
-	if _, err := c.Compile(parse(t, `"test.type"(1)`), types.NeverType, nil); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
+	if _, err := c.Compile(parse(t, `"test.type"(1)`), nil, nil); err == nil || !strings.Contains(err.Error(), "no intrinsic") {
 		t.Fatal("matched an assignable type instead of an exact key", err)
 	}
 }
@@ -171,7 +171,7 @@ func TestNamedCallMatchesStaticTypes(t *testing.T) {
 func TestNamedCallPreparesTheSelectedKernel(t *testing.T) {
 	provider := codeObserver{offered: make(map[string]int), called: make(map[string]int)}
 	c := plan.Compiler{Operations: code.Registry{}, Provider: provider}
-	p := compilePlan(t, c, parse(t, `"Add"(1, 2)`), types.NeverType)
+	p := compilePlan(t, c, parse(t, `"Add"(1, 2)`), nil)
 	if provider.offered["native"] != 1 || len(provider.offered) != 1 || len(provider.called) != 0 {
 		t.Fatal(provider)
 	}
@@ -187,7 +187,7 @@ func TestNamedCallPreparesTheSelectedKernel(t *testing.T) {
 
 func TestNamedCallResultUsesOrdinaryCallableViews(t *testing.T) {
 	calls := 0
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.make.add", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.make.add", Func: lang.FuncValue{
 		Signature: types.Signature(nil, lang.OpAdd),
 		Apply: func(*lang.Run, any, []any) (any, error) {
 			calls++
@@ -198,8 +198,8 @@ func TestNamedCallResultUsesOrdinaryCallableViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Operations: registry}
-	p := compilePlan(t, c, parse(t, `("test.make.add"() : func<(int, int), int>)(1, 2)`), types.NeverType)
-	p = reloadProgram(t, c, p, types.NeverType, nil)
+	p := compilePlan(t, c, parse(t, `("test.make.add"() : func<(int, int), int>)(1, 2)`), nil)
+	p = reloadProgram(t, c, p, nil, nil)
 	if calls != 0 {
 		t.Fatal("compilation executed the kernel", calls)
 	}

@@ -40,12 +40,12 @@ func (t *MapType) validate(v any, path string) error {
 	return validateCollection(t, c, path)
 }
 
-func (t *OptionType) validate(v any, path string) error {
-	o, ok := v.(interface{ OptionValue() (any, bool) })
+func (t *OptType) validate(v any, path string) error {
+	o, ok := v.(interface{ OptValue() (any, bool) })
 	if !ok {
 		return mismatch(path, t, v)
 	}
-	if item, present := o.OptionValue(); present {
+	if item, present := o.OptValue(); present {
 		return validateValue(t.Element(), item, path+"/some")
 	}
 	return nil

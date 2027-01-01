@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/koct9i/jel/code"
-	"github.com/koct9i/jel/expr"
+
 	"github.com/koct9i/jel/plan"
 	"github.com/koct9i/jel/store"
 	"github.com/koct9i/jel/store/generated"
@@ -38,15 +38,15 @@ func TestScalarExpressions(t *testing.T) {
 		input  any
 	}{
 		{"$ >= $minimum", types.IntType, age},
-		{".age >= $minimum", row, expr.Record{"age": age}},
+		{".age >= $minimum", row, types.Record{"age": age}},
 		{"$ >= $minimum", types.IntType, store.WrapScalar(age)},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), tc.schema, map[string]expr.Type{"minimum": types.IntType}, code.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), tc.schema, map[string]types.Type{"minimum": types.IntType}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		before := calls
-		got, err := p.EvalContext(ctx, tc.input, expr.Record{"minimum": minimum})
+		got, err := p.EvalContext(ctx, tc.input, types.Record{"minimum": minimum})
 		if err != nil || got != true || calls != before+1 {
 			t.Fatal(got, err, calls)
 		}
@@ -63,11 +63,11 @@ func TestScalarShortCircuit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, "$ and $flag"), types.BoolType, map[string]expr.Type{"flag": types.BoolType}, code.Registry{})
+	p, err := plan.Compile(parse(t, "$ and $flag"), types.BoolType, map[string]types.Type{"flag": types.BoolType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	vars := expr.Record{"flag": flag}
+	vars := types.Record{"flag": flag}
 	if got, err := p.Eval(false, vars); err != nil || got != false || calls != 0 {
 		t.Fatal(got, err, calls)
 	}

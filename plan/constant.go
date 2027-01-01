@@ -3,6 +3,7 @@ package plan
 import (
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/types"
 )
 
 // constantValue recognizes immutable literals and lexical constants. It never
@@ -22,8 +23,8 @@ func (c *compilation) constantValue(e expr.Expr) (any, bool) {
 		return n.Value, true
 	case *expr.Null:
 		return nil, true
-	case *expr.Unit:
-		return struct{}{}, true
+	case *expr.None:
+		return types.NoneValue{}, true
 	case *expr.OperatorRef:
 		return lang.OperatorValue{Op: n.Op}, true
 	case expr.TypeExpr:

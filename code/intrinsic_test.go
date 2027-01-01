@@ -28,7 +28,7 @@ func TestNativeIntrinsicMap(t *testing.T) {
 		}
 		count++
 		key, _ := types.AsRecord(entry.Key)
-		fn := entry.Value.(code.FuncValue)
+		fn := entry.Value.(lang.FuncValue)
 		if !fn.Type().Equal(key["signature"].(types.Type)) || fn.IntrinsicName() != key["name"] {
 			t.Fatal("intrinsic key does not describe its implementation", key)
 		}
@@ -39,19 +39,19 @@ func TestNativeIntrinsicMap(t *testing.T) {
 	}
 	lookup := table.(store.Lookup[any, any])
 	for _, key := range []any{
-		types.Record{"name": code.OpAdd.Name(), "signature": types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)},
+		types.Record{"name": lang.OpAdd.Name(), "signature": types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType)},
 		map[string]any{"signature": types.FuncOf(types.TupleOf(types.IntType, types.IntType), types.IntType), "name": "Add"},
 	} {
-		option, err := lookup.Lookup(t.Context(), key)
+		opt, err := lookup.Lookup(t.Context(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, present := option.Get()
+		value, present := opt.Get()
 		if !present {
 			t.Fatal("missing int addition intrinsic")
 		}
-		fn := value.(code.FuncValue)
-		got, err := fn.Apply(&code.Run{Context: t.Context()}, fn, []any{int64(2), int64(3)})
+		fn := value.(lang.FuncValue)
+		got, err := fn.Apply(&lang.Run{Context: t.Context()}, fn, []any{int64(2), int64(3)})
 		if err != nil || got != int64(5) {
 			t.Fatal(got, err)
 		}
@@ -59,9 +59,9 @@ func TestNativeIntrinsicMap(t *testing.T) {
 }
 
 func TestExtendIntrinsicMap(t *testing.T) {
-	fn := code.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType),
-		Apply: func(_ *code.Run, _ any, args []any) (any, error) { return args[0], nil }}
-	entry := code.Intrinsic{Name: "test.identity.v1", Func: fn}
+	fn := lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType),
+		Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil }}
+	entry := lang.Intrinsic{Name: "test.identity.v1", Func: fn}
 	base := code.Registry{}
 	extended, err := base.WithIntrinsics(entry)
 	if err != nil {
@@ -72,11 +72,11 @@ func TestExtendIntrinsicMap(t *testing.T) {
 		registry code.Registry
 		present  bool
 	}{{base, false}, {extended, true}} {
-		option, err := tc.registry.Intrinsics().(store.Lookup[any, any]).Lookup(t.Context(), key)
+		opt, err := tc.registry.Intrinsics().(store.Lookup[any, any]).Lookup(t.Context(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, present := option.Get(); present != tc.present {
+		if _, present := opt.Get(); present != tc.present {
 			t.Fatal("modified the wrong registry", present)
 		}
 	}
@@ -85,10 +85,10 @@ func TestExtendIntrinsicMap(t *testing.T) {
 	if _, err := extended.WithIntrinsics(duplicate); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatal("accepted duplicate intrinsic", err)
 	}
-	for _, invalid := range []code.Intrinsic{
+	for _, invalid := range []lang.Intrinsic{
 		{}, {Name: "missing"}, {Func: fn},
-		{Name: "missing implementation", Func: code.FuncValue{Signature: fn.Signature}},
-		{Name: "invalid signature", Func: code.FuncValue{Signature: new(types.FuncType), Apply: fn.Apply}},
+		{Name: "missing implementation", Func: lang.FuncValue{Signature: fn.Signature}},
+		{Name: "invalid signature", Func: lang.FuncValue{Signature: new(types.FuncType), Apply: fn.Apply}},
 		{Name: "invalid constructor", Func: fn, Factory: true},
 	} {
 		if _, err := base.WithIntrinsics(invalid); err == nil {
@@ -111,7 +111,7 @@ func TestRequireMapEntry(t *testing.T) {
 		t.Fatal(boundCode.Result)
 	}
 	for _, key := range []string{"present", "absent"} {
-		got, err := boundCode.Invoke(&code.Run{Context: t.Context()}, code.OperatorValue{Op: lang.OpRequire}, table, key)
+		got, err := boundCode.Invoke(&lang.Run{Context: t.Context()}, lang.OperatorValue{Op: lang.OpRequire}, table, key)
 		if key == "present" {
 			if err != nil || got != int64(7) {
 				t.Fatal(got, err)

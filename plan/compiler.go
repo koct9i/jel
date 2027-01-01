@@ -10,8 +10,9 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-// Compiler binds syntax, checks types, selects implementations and prepares a
-// runnable program. Operations is required. A zero Types resolver uses built-ins.
+// Compiler binds syntax, checks types and selects executable expressions.
+// Compile also delegates preparation to exec. Operations is required; a zero
+// Types resolver uses built-ins.
 type Compiler struct {
 	Types      types.Resolver
 	Operations lang.Registry
@@ -54,11 +55,7 @@ type annotation struct {
 	view           *lang.Implementation
 	number         float64
 	expanded       expr.Expr
-	value          any
-	constant       bool
-	factory        bool
 	intrinsic      *lang.Intrinsic
-	fn             *lang.FuncValue
 }
 
 type compilation struct {
@@ -99,7 +96,7 @@ func (c *compilation) rebuild(e expr.Expr, children []expr.Expr) expr.Expr {
 }
 
 // Compile uses built-in type names and the supplied operation registry.
-// Input and external types must be non-nil. NeverType leaves $ unbound.
+// A nil input schema leaves $ unbound. External types must be non-nil.
 func Compile(tree *expr.Tree, input types.Type, names map[string]types.Type, operations lang.Registry) (*Program, error) {
 	return (Compiler{Operations: operations}).Compile(tree, input, names)
 }
@@ -109,10 +106,10 @@ func CompileWithTypes(tree *expr.Tree, input types.Type, names map[string]types.
 	return (Compiler{Types: resolver, Operations: operations}).Compile(tree, input, names)
 }
 
-// Compile annotates private occurrences. Each call owns its scope, engine
-// session, planning caches and runtime annotations. Compiler can be reused.
-func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[string]types.Type) (*Program, error) {
-	hasInput := input.Kind() != types.KindNever
+// build annotates private occurrences. Each call owns its scope, resolution
+// session and planning caches. Compiler can be reused.
+func (config Compiler) build(tree *expr.Tree, input types.Type, names map[string]types.Type, optimize bool) (*Plan, error) {
+	hasInput := input != nil
 	for _, typ := range names {
 		typ.Kind()
 	}
@@ -173,21 +170,25 @@ func (config Compiler) Compile(tree *expr.Tree, input types.Type, names map[stri
 		return nil, err
 	}
 	root = c.expand(root)
-	root, cost, err := c.rewrite(root, s)
-	if err != nil {
-		return nil, err
+	var cost Cost
+	if optimize {
+		root, cost, err = c.rewrite(root, s)
+		if err != nil {
+			return nil, err
+		}
 	}
 	root, err = c.lower(root)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.prepare(root); err != nil {
-		return nil, err
-	}
 	if err := c.freezeIntrinsics(); err != nil {
 		return nil, err
 	}
-	return c.program(root, s, syntax, cost), nil
+	var intrinsics types.CollectionView
+	if sym := c.builtins["intr"]; sym != nil {
+		intrinsics, _ = sym.value.(types.CollectionView)
+	}
+	return &Plan{root: root, input: input, names: maps.Clone(names), types: c.Types, intrinsics: intrinsics, source: syntax, cost: cost}, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

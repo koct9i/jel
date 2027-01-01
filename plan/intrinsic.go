@@ -189,7 +189,7 @@ func (c *compilation) refineIntrinsicLookup(n *expr.Call, target types.Type, imp
 	}
 	result := types.Type(signature)
 	if !strict {
-		result = types.OptionOf(signature)
+		result = types.OptOf(signature)
 	}
 	callSignature := types.Signature(append([]types.Type{implementation.Callable()}, implementation.Args()...), result)
 	tree, err := c.constructor("jel.code.checked.v1", callSignature, implementation.Expr.(expr.Expr))

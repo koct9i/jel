@@ -18,16 +18,16 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	user, root := userSchema()
 	listType := types.ListOf(user)
 	mapType := types.MapOf(types.StrType, user)
-	var rows []expr.Record
-	for _, row := range users()["users"].(expr.List) {
-		rows = append(rows, row.(expr.Record))
+	var rows []types.Record
+	for _, row := range users()["users"].(types.List) {
+		rows = append(rows, row.(types.Record))
 	}
 	a, err := memory.NewList(listType, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
-	m, err := generated.NewMap(mapType, []string{"a", "b", "c"}, func(ctx context.Context, key string) (expr.Record, error) {
+	m, err := generated.NewMap(mapType, []string{"a", "b", "c"}, func(ctx context.Context, key string) (types.Record, error) {
 		calls++
 		return rows[key[0]-'a'], nil
 	})
@@ -38,7 +38,7 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Eval(expr.Record{"users": a}, nil)
+	out, err := p.Eval(types.Record{"users": a}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,14 +52,14 @@ func TestTypedCollectionsInExpressions(t *testing.T) {
 		}
 	}
 
-	p, err = plan.Compile(parse(t, "$users[.age >= 18].(.name)"), types.NeverType, map[string]expr.Type{"users": mapType}, code.Registry{})
+	p, err = plan.Compile(parse(t, "$users[.age >= 18].(.name)"), nil, map[string]types.Type{"users": mapType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !p.Type().Equal(types.MapOf(types.StrType, types.StrType)) {
 		t.Fatal(p.Type())
 	}
-	out, err = p.EvalContext(t.Context(), nil, expr.Record{"users": store.Wrap(m)})
+	out, err = p.EvalContext(t.Context(), nil, types.Record{"users": store.Wrap(m)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestTypeKeyLookupInExpressions(t *testing.T) {
 		parse(t, "$registry(signature((+) : func<(int, int), int>))"),
 		decode(t, `{"$registry":[{"type":{"->":[{"tuple":["int","int"]},"int"]}}]}`),
 	} {
-		p, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"registry": schema}, code.Registry{})
+		p, err := plan.Compile(tree, nil, map[string]types.Type{"registry": schema}, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,8 +130,8 @@ func TestTypeKeyLookupInExpressions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, present := out.(store.Option[any]).Get()
-		if !p.Type().Equal(types.OptionOf(types.StrType)) || !present || value != "add.checked.v1" {
+		value, present := out.(store.Opt[any]).Get()
+		if !p.Type().Equal(types.OptOf(types.StrType)) || !present || value != "add.checked.v1" {
 			t.Fatal(p.Type(), value, present)
 		}
 	}

@@ -12,6 +12,20 @@ import (
 // Invoke applies checked native code to a callable and its positional inputs.
 type Invoke func(*lang.Run, any, ...any) (any, error)
 
+// Invocation adapts a kernel whose callable is its explicit first parameter.
+func Invocation(fn lang.FuncValue) Invoke {
+	return func(run *lang.Run, target any, args ...any) (any, error) {
+		return fn.Apply(run, fn, append([]any{target}, args...))
+	}
+}
+
+// Kernel adapts an application to the explicit callable-first convention.
+func Kernel(signature *types.FuncType, apply lang.CallFunc) lang.FuncValue {
+	return New(signature, func(run *lang.Run, values []any) (any, error) {
+		return apply(run, values[0], values[1:])
+	})
+}
+
 // New packages a checked operation with its invocation boundary.
 func New(signature *types.FuncType, apply func(*lang.Run, []any) (any, error)) lang.FuncValue {
 	arity := len(signature.Parameters())
@@ -39,6 +53,13 @@ func Unary(fn func(context.Context, any) (any, error)) func(*lang.Run, []any) (a
 
 // Binary reads its operands from left to right before applying the operation.
 func Binary(fn func(context.Context, any, any) (any, error)) func(*lang.Run, []any) (any, error) {
+	return BinaryRun(func(run *lang.Run, left, right any) (any, error) {
+		return fn(run.Context, left, right)
+	})
+}
+
+// BinaryRun preserves the invocation's Run while reading eager operands.
+func BinaryRun(fn func(*lang.Run, any, any) (any, error)) func(*lang.Run, []any) (any, error) {
 	return func(run *lang.Run, args []any) (any, error) {
 		left, err := lang.Read(run.Context, args[0])
 		if err != nil {
@@ -48,7 +69,7 @@ func Binary(fn func(context.Context, any, any) (any, error)) func(*lang.Run, []a
 		if err != nil {
 			return nil, err
 		}
-		return fn(run.Context, left, right)
+		return fn(run, left, right)
 	}
 }
 
@@ -61,7 +82,7 @@ func Func(run *lang.Run, callee any, args []any) (any, error) {
 	return fn.Apply(run, callee, args)
 }
 
-// Syntax adapts deferred expression bodies and removes the explicit Unit callable.
+// Syntax adapts deferred expression bodies and removes the explicit null callable.
 func Syntax(output *types.FuncType, form string, fn lang.FuncValue) lang.FuncValue {
 	return lang.FuncValue{Signature: output, Apply: func(run *lang.Run, _ any, values []any) (any, error) {
 		args := values[1:]

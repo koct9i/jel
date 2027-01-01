@@ -22,7 +22,7 @@ type Expr interface {
 	Original() Expr
 	exprNode()
 	SetOrigin(string)
-	SetType(Type)
+	SetType(types.Type)
 	SetOriginal(Expr)
 	SetMetrics(lang.Metrics)
 }
@@ -32,7 +32,7 @@ type Expr interface {
 // immutable. Its zero value has no type annotation.
 type Info struct {
 	origin   string
-	typ      Type
+	typ      types.Type
 	original Expr
 	metrics  lang.Metrics
 }
@@ -42,8 +42,8 @@ func (i *Info) Original() Expr                  { return i.original }
 func (i *Info) Metrics() lang.Metrics           { return i.metrics }
 func (i *Info) Origin() string                  { return i.origin }
 func (i *Info) SetOrigin(origin string)         { i.origin = origin }
-func (i *Info) Type() Type                      { return i.typ }
-func (i *Info) SetType(t Type)                  { i.typ = t }
+func (i *Info) Type() types.Type                { return i.typ }
+func (i *Info) SetType(t types.Type)            { i.typ = t }
 func (i *Info) SetOriginal(original Expr)       { i.original = original }
 func (i *Info) SetMetrics(metrics lang.Metrics) { i.metrics = metrics }
 

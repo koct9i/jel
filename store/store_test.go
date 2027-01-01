@@ -104,8 +104,8 @@ func TestLazyList(t *testing.T) {
 
 func TestMapBackends(t *testing.T) {
 	ctx := t.Context()
-	schema := types.MapOf(types.StrType, types.OptionOf(types.NullType))
-	items := []store.Entry[string, store.Option[any]]{
+	schema := types.MapOf(types.StrType, types.OptOf(types.NullType))
+	items := []store.Entry[string, store.Opt[any]]{
 		{Key: "absent", Value: store.None[any]()},
 		{Key: "null", Value: store.Some[any](nil)},
 	}
@@ -113,7 +113,7 @@ func TestMapBackends(t *testing.T) {
 	items[0].Value = store.Some[any](nil)
 	calls := 0
 	keys := []string{"absent", "null"}
-	g := must(generated.NewMap(schema, keys, func(_ context.Context, key string) (store.Option[any], error) {
+	g := must(generated.NewMap(schema, keys, func(_ context.Context, key string) (store.Opt[any], error) {
 		calls++
 		if key == "absent" {
 			return store.None[any](), nil
@@ -121,7 +121,7 @@ func TestMapBackends(t *testing.T) {
 		return store.Some[any](nil), nil
 	}))
 	keys[0] = "changed"
-	for _, src := range []store.SizedMap[string, store.Option[any]]{m, g} {
+	for _, src := range []store.SizedMap[string, store.Opt[any]]{m, g} {
 		if src.Type() != schema || schema.Validate(src) != nil || must(src.Len(ctx)) != 2 {
 			t.Fatal("lost map schema or length")
 		}
@@ -148,7 +148,7 @@ func TestMapBackends(t *testing.T) {
 			}
 			payload, present := v.Get()
 			if payload != nil || present != (key == "null") {
-				t.Fatalf("lost nested option for %s", key)
+				t.Fatalf("lost nested opt for %s", key)
 			}
 		}
 	}

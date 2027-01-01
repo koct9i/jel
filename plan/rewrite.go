@@ -20,6 +20,9 @@ func (t expressionTree) Describe(e expr.Expr) Node[expr.Expr] {
 		node.Stats.Items = exact(float64(len(n.Items)))
 	case *expr.RecordExpr:
 		node.Metrics.Allocations = 1
+	case *expr.MapExpr:
+		node.Metrics.Allocations = 1
+		node.Stats.Items = exact(float64(len(n.Entries)))
 	case *expr.Ref:
 		if sym := t.state(n).sym; !sym.constant {
 			node.Reference = sym
@@ -214,7 +217,7 @@ func (c *compilation) captureGuard(m Match[expr.Expr], fused *expr.Call) expr.Ex
 	scale := m.Covered[1].(*expr.Call)
 	first := c.rebuild(scale, []expr.Expr{scale.Callee, fused.Args[0], fused.Args[1]})
 	second := c.rebuild(m.Covered[0], []expr.Expr{fused.Callee, first, fused.Args[2]})
-	out := typed(&expr.Guard{Checks: checks, Then: fused, Else: second}, fused.Type())
+	out := typed(&expr.Guard{Predicate: "jel.guard.nativeInt.v1", Checks: checks, Then: fused, Else: second}, fused.Type())
 	out.SetOrigin(fused.Origin())
 	out.SetOriginal(fused.Original())
 	return out

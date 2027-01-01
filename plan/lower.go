@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
@@ -63,8 +62,10 @@ func (c *compilation) schemaNames(input types.Type, names map[string]types.Type)
 		}
 		return nil
 	}
-	if err := visit(input); err != nil {
-		return err
+	if input != nil {
+		if err := visit(input); err != nil {
+			return err
+		}
 	}
 	for _, name := range sortedKeys(names) {
 		if err := visit(names[name]); err != nil {
@@ -108,8 +109,8 @@ func (c *compilation) literal(value any) (expr.Expr, error) {
 		return typed(&expr.Bool{Value: v}, types.BoolType), nil
 	case nil:
 		return typed(&expr.Null{}, types.NullType), nil
-	case struct{}:
-		return typed(&expr.Unit{}, types.UnitType), nil
+	case types.NoneValue:
+		return typed(&expr.None{}, types.NoneType), nil
 	case types.Type:
 		return c.typeSyntax(v, "")
 	default:
@@ -184,9 +185,7 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 	}
 	a := c.state(e)
 	value := staticValue{}
-	if a.constant {
-		value = staticValue{value: a.value, known: true, factory: a.factory}
-	} else if constant, known := c.constantValue(e); known {
+	if constant, known := c.constantValue(e); known {
 		value = staticValue{value: constant, known: true}
 	} else {
 		switch n := e.(type) {
@@ -203,7 +202,7 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 				if entry.Factory {
 					_, _, args, _ := n.Intrinsic()
 					var err error
-					value, err = c.staticFactory(entry.Func, args, n.Type(), n.Origin())
+					value, err = c.staticFactory(args, n.Type())
 					if err != nil {
 						return value, err
 					}
@@ -233,7 +232,7 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 					return value, err
 				}
 				if callee.known && callee.factory {
-					value, err = c.staticFactory(callee.value.(lang.FuncValue), n.Args, n.Type(), n.Origin())
+					value, err = c.staticFactory(n.Args, n.Type())
 					if err != nil {
 						return value, err
 					}
@@ -245,24 +244,20 @@ func (c *compilation) static(e expr.Expr) (staticValue, error) {
 	return value, nil
 }
 
-func (c *compilation) staticFactory(fn lang.FuncValue, operands []expr.Expr, resultType types.Type, origin string) (staticValue, error) {
-	args := make([]any, len(operands))
-	for i, arg := range operands {
+func (c *compilation) staticFactory(operands []expr.Expr, resultType types.Type) (staticValue, error) {
+	for _, arg := range operands {
 		item, err := c.static(arg)
 		if err != nil || !item.known {
 			return staticValue{}, err
 		}
-		args[i] = item.value
 	}
-	result, err := fn.Apply(&lang.Run{Context: context.Background()}, fn, args)
-	if err != nil {
-		return staticValue{}, fmt.Errorf("%s: kernel constructor: %w", origin, err)
+	// Planning proves that a constructor is static from its declaration. Only
+	// exec.Prepare may invoke it and validate the returned implementation.
+	signature, ok := resultType.(*types.FuncType)
+	if !ok {
+		return staticValue{}, fmt.Errorf("constructor must return a function")
 	}
-	made, ok := result.(lang.FuncValue)
-	if !ok || made.Apply == nil || !made.Type().Equal(resultType) {
-		return staticValue{}, fmt.Errorf("constructor returned an invalid kernel function")
-	}
-	return staticValue{value: made, known: true}, nil
+	return staticValue{value: lang.FuncValue{Signature: signature}, known: true}, nil
 }
 
 func (c *compilation) contextFunc(body expr.Expr, item *symbol) *expr.Func {
@@ -299,6 +294,30 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		}
 	}
 	a := c.state(e)
+	if n, ok := e.(*expr.MapExpr); ok {
+		children := make([]expr.Expr, 0, 2*len(n.Entries))
+		for i, entry := range n.Entries {
+			for j, item := range []expr.Expr{entry.Left, entry.Right} {
+				want := n.Type().Key()
+				if j == 1 {
+					want = n.Type().Value()
+				}
+				value, err := c.lowerView(item, a.views[2*i+j], want)
+				if err != nil {
+					return nil, err
+				}
+				children = append(children, value)
+			}
+		}
+		out := c.rebuild(e, children)
+		c.state(out).views = nil
+		return out, nil
+	}
+	if n, ok := e.(*expr.Guard); ok {
+		if err := c.guardPredicate(n); err != nil {
+			return nil, err
+		}
+	}
 	if n, ok := e.(*expr.Func); ok {
 		body, err := c.lower(n.Body)
 		if err != nil {
@@ -509,8 +528,8 @@ func (c *compilation) lower(e expr.Expr) (expr.Expr, error) {
 		return nil, fmt.Errorf("cannot lower executable %T", e)
 	}
 	if target == nil {
-		if selected.Expr.Type().(*types.FuncType).Parameters()[0].Kind() == types.KindUnit {
-			target = typed(&expr.Unit{}, types.UnitType)
+		if selected.Expr.Type().(*types.FuncType).Parameters()[0].Kind() == types.KindNull {
+			target = typed(&expr.Null{}, types.NullType)
 		} else {
 			target = typed(&expr.OperatorRef{Op: selected.Callable().(*types.OperatorType)}, selected.Callable())
 		}

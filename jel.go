@@ -11,6 +11,7 @@ import (
 	"github.com/koct9i/jel/expr"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/plan"
+	"github.com/koct9i/jel/types"
 )
 
 const usage = `Usage: jel EXPRESSION
@@ -42,7 +43,7 @@ func evaluate(source string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	program, err := plan.Compile(tree, expr.NeverType, nil, code.Registry{})
+	program, err := plan.Compile(tree, nil, nil, code.Registry{})
 	if err != nil {
 		return err
 	}
@@ -59,7 +60,7 @@ func evaluate(source string, out io.Writer) error {
 // display without serializing runtime identities or closure state.
 func display(value any) any {
 	switch v := value.(type) {
-	case expr.Type:
+	case types.Type:
 		return v.String()
 	case lang.OperatorValue:
 		return v.Type().String()
@@ -67,14 +68,14 @@ func display(value any) any {
 		return v.Type().String()
 	case lang.FuncValue:
 		return v.Type().String()
-	case expr.List:
-		out := make(expr.List, len(v))
+	case types.List:
+		out := make(types.List, len(v))
 		for i, item := range v {
 			out[i] = display(item)
 		}
 		return out
-	case expr.Record:
-		out := make(expr.Record, len(v))
+	case types.Record:
+		out := make(types.Record, len(v))
 		for key, item := range v {
 			out[key] = display(item)
 		}

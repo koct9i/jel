@@ -35,7 +35,7 @@ func UnionOf(members ...Type) Type {
 	args := combine(KindUnion, members)
 	switch len(args) {
 	case 0:
-		return NeverType
+		return InvalidType
 	case 1:
 		return args[0]
 	}

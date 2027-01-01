@@ -5,10 +5,11 @@ import (
 	"slices"
 
 	callimpl "github.com/koct9i/jel/code/call"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
-type BinaryFunc func(*Run, Value, Value) (Value, error)
+type BinaryFunc func(*lang.Run, lang.Value, lang.Value) (lang.Value, error)
 
 // Truth keeps an undeclared property distinct from a negative assertion.
 type Truth uint8
@@ -21,7 +22,7 @@ const (
 
 type Laws struct {
 	Commutative, Associative, Pure, MayFail Truth
-	Identity                                Value
+	Identity                                lang.Value
 }
 
 // Overload implements exactly one pair of Jel operand types.
@@ -31,104 +32,85 @@ type Overload struct {
 	Laws                Laws
 }
 
-// Code is a native registry binding and extension-builder input. It remains
-// local to code; shared compiler results contain expressions instead. Lifted
-// bindings retain their element binding in Child. Treat bindings as immutable.
-type Code struct {
-	Op Op
-	Overload
-	intrinsic  string
-	factory    bool
-	parameters []Value
+// Binding is a registry-local resolution result. Its children and laws are
+// checking facts; Func and View detach plain functions for execution.
+type Binding struct {
+	Op         lang.Op
+	Callable   types.Type
+	Args       []types.Type
+	Result     types.Type
+	Name       string
+	Factory    bool
 	Form       string
-	Metrics    Metrics
-	// ElementOps is the work per visited element. Zero uses the default of one.
+	Metrics    lang.Metrics
 	ElementOps uint64
-	Child      *Code
-	// General applications retain their ordered inputs and constraint results.
-	Callable types.Type
-	Args     []types.Type
-	Children []*Code
-	Route    []Input
-	Call     CallFunc
+	Laws       Laws
+	Children   []*Binding
+	Route      []Input
+	Apply      lang.CallFunc
+	parameters []lang.Value
 }
 
-// Eval reads each operand once before invoking the selected implementation.
-func (k *Code) Eval(run *Run, x, y Value) (Value, error) {
-	if k.Call != nil {
-		if k.Callable.Kind() != types.KindOperator {
-			return nil, fmt.Errorf("use Invoke with a %s value", k.Callable)
-		}
-		return k.Invoke(run, OperatorValue{Op: k.Op}, x, y)
+// Native adapts a binary native declaration to the uniform application API.
+// The intrinsic name is always the operator name; form is an inspection label.
+func Native(op lang.Op, form string, declaration Overload) *Binding {
+	var apply lang.CallFunc
+	if declaration.Eval != nil {
+		eval := declaration.Eval
+		read := callimpl.BinaryRun(func(run *lang.Run, left, right lang.Value) (lang.Value, error) { return eval(run, left, right) })
+		apply = func(run *lang.Run, _ lang.Value, values []lang.Value) (lang.Value, error) { return read(run, values) }
 	}
-	if err := run.Context.Err(); err != nil {
-		return nil, err
-	}
-	a, err := Read(run.Context, x)
-	if err != nil {
-		return nil, err
-	}
-	b, err := Read(run.Context, y)
-	if err != nil {
-		return nil, err
-	}
-	v, err := k.Overload.Eval(run, a, b)
-	if err != nil {
-		return nil, err
-	}
-	return v, nil
+	return &Binding{Op: op, Callable: op, Args: []types.Type{declaration.Left, declaration.Right}, Result: declaration.Result,
+		Name: op.Name(), Form: form, Laws: declaration.Laws, Apply: apply}
 }
 
-// Clone copies the code metadata for inspection, including its children.
-func (k *Code) Clone() *Code {
+func (k *Binding) Child() *Binding {
+	if len(k.Children) == 0 {
+		return nil
+	}
+	return k.Children[0]
+}
+func (k *Binding) Clone() *Binding {
 	if k == nil {
 		return nil
 	}
 	copy := *k
-	copy.Child = k.Child.Clone()
 	copy.Args = slices.Clone(k.Args)
 	copy.Route = slices.Clone(k.Route)
 	copy.parameters = slices.Clone(k.parameters)
-	copy.Children = make([]*Code, len(k.Children))
+	copy.Children = make([]*Binding, len(k.Children))
 	for i, child := range k.Children {
 		copy.Children[i] = child.Clone()
 	}
 	return &copy
 }
-
-// View binds a particular callable to a checked function signature.
-func (k *Code) View(target Value, sig *types.FuncType) FuncValue {
-	return FuncValue{Signature: sig, Apply: func(run *Run, _ Value, args []Value) (Value, error) { return k.Invoke(run, target, args...) }}.Named(k.intrinsic)
+func (k *Binding) View(target lang.Value, sig *types.FuncType) lang.FuncValue {
+	apply := k.Apply
+	if apply == nil {
+		return lang.FuncValue{Signature: sig}.Named(k.Name)
+	}
+	return callimpl.New(sig, func(run *lang.Run, args []lang.Value) (lang.Value, error) { return apply(run, target, args) }).Named(k.Name)
 }
-
-// FuncType includes the current callable as an explicit first argument.
-// Non-callable language forms use Unit in that position.
-func (k *Code) FuncType() *types.FuncType {
+func (k *Binding) Signature() *types.FuncType {
 	return types.Signature(append([]types.Type{k.Callable}, k.Args...), k.Result)
 }
-
-// Func exposes a checked implementation without capturing invocation data.
-func (k *Code) Func() FuncValue {
-	return FuncValue{Signature: k.FuncType(), Apply: func(run *Run, _ Value, args []Value) (Value, error) {
-		if len(args) == 0 {
-			return nil, fmt.Errorf("kernel requires a callable argument")
-		}
-		return k.Invoke(run, args[0], args[1:]...)
-	}}.Named(k.intrinsic)
+func (k *Binding) Func() lang.FuncValue {
+	if k.Apply == nil {
+		return lang.FuncValue{Signature: k.Signature()}.Named(k.Name)
+	}
+	return callimpl.Kernel(k.Signature(), k.Apply).Named(k.Name)
 }
-
-// Invoke applies a checked call without selecting overloads or retaining values.
-func (k *Code) Invoke(run *Run, callee Value, args ...Value) (Value, error) {
+func (k *Binding) Invoke(run *lang.Run, callee lang.Value, args ...lang.Value) (lang.Value, error) {
 	if err := run.Context.Err(); err != nil {
 		return nil, err
 	}
 	if len(args) != len(k.Args) {
 		return nil, fmt.Errorf("expected %d arguments, got %d", len(k.Args), len(args))
 	}
-	if k.Call != nil {
-		return k.Call(run, callee, args)
+	if k.Apply == nil {
+		return nil, fmt.Errorf("binding %q has no runtime implementation", k.Name)
 	}
-	return k.Eval(run, args[0], args[1])
+	return k.Apply(run, callee, args)
 }
 
 // Check validates an exact native declaration before registry construction.

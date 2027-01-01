@@ -35,6 +35,46 @@ func EqualBool(equal bool) func(bool, bool) bool {
 	return func(a, b bool) bool { return (a == b) == equal }
 }
 
+func EqualType(equal bool) func(types.Type, types.Type) bool {
+	return func(a, b types.Type) bool { return a.Equal(b) == equal }
+}
+
+// EqualAbsence compares an absence operand with an optional or ordinary value.
+// A present null is distinct from absence.
+func EqualAbsence(equal bool) func(*lang.Run, any, any) (any, error) {
+	absent := func(v any) bool {
+		if opt, ok := v.(interface{ OptValue() (any, bool) }); ok {
+			_, present := opt.OptValue()
+			return !present
+		}
+		return false
+	}
+	return func(_ *lang.Run, a, b any) (any, error) {
+		return (absent(a) && absent(b)) == equal, nil
+	}
+}
+
+// BindAbsence supplies concrete comparison kernels for the named Eq/Ne families.
+func BindAbsence(name string, sig *types.FuncType) (lang.Intrinsic, error) {
+	args := sig.Parameters()
+	if (name != "Eq" && name != "Ne") || len(args) != 2 || !sig.Result().Equal(types.BoolType) ||
+		(args[0].Kind() != types.KindNone && args[1].Kind() != types.KindNone) {
+		return lang.Intrinsic{}, fmt.Errorf("invalid absence comparison %s %s", name, sig)
+	}
+	read := EqualAbsence(name == "Eq")
+	return lang.Intrinsic{Name: name, Func: lang.FuncValue{Signature: sig, Apply: func(run *lang.Run, _ any, values []any) (any, error) {
+		left, err := lang.Read(run.Context, values[0])
+		if err != nil {
+			return nil, err
+		}
+		right, err := lang.Read(run.Context, values[1])
+		if err != nil {
+			return nil, err
+		}
+		return read(run, left, right)
+	}}}, nil
+}
+
 func EqualNull(equal bool) func(*lang.Run, any, any) (any, error) {
 	return func(_ *lang.Run, a, b any) (any, error) {
 		if a != nil || b != nil {

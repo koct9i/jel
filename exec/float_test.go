@@ -4,14 +4,13 @@ import (
 	"math"
 	"testing"
 
-	"github.com/koct9i/jel/code"
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 func TestFloatArithmetic(t *testing.T) {
 	for _, tc := range []struct {
-		op                             code.Op
+		op                             lang.Op
 		intFloat, floatInt, floatFloat float64
 	}{
 		{lang.OpAdd, 7.5, 7.5, 7.5},
@@ -57,7 +56,7 @@ func TestMixedComparison(t *testing.T) {
 		{math.MinInt64, math.Inf(-1), 1},
 	} {
 		for _, op := range []struct {
-			forward, reverse code.Op
+			forward, reverse lang.Op
 			want             bool
 		}{
 			{lang.OpEq, lang.OpEq, tc.order == 0}, {lang.OpNe, lang.OpNe, tc.order != 0},
@@ -73,7 +72,7 @@ func TestMixedComparison(t *testing.T) {
 			}
 		}
 	}
-	for _, op := range []code.Op{lang.OpEq, lang.OpNe, lang.OpLt, lang.OpLe, lang.OpGt, lang.OpGe} {
+	for _, op := range []lang.Op{lang.OpEq, lang.OpNe, lang.OpLt, lang.OpLe, lang.OpGt, lang.OpGe} {
 		rev := lookup(t, op, types.IntType, types.FloatType)
 		if got, err := rev.Eval(t.Context(), int64(0), math.NaN()); err != nil || got != (op == lang.OpNe) {
 			t.Errorf("0 %s NaN got %v, %v", op, got, err)

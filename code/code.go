@@ -3,52 +3,16 @@
 package code
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
-type (
-	Op            = lang.Op
-	Value         = lang.Value
-	Run           = lang.Run
-	CallFunc      = lang.CallFunc
-	OperatorValue = lang.OperatorValue
-	FuncValue     = lang.FuncValue
-	PartialValue  = lang.PartialValue
-	Metrics       = lang.Metrics
-	Pattern       = lang.Pattern
-	Bindings      = lang.Bindings
-	Intrinsic     = lang.Intrinsic
-)
-
-var (
-	OpAdd       = lang.OpAdd
-	OpSub       = lang.OpSub
-	OpMul       = lang.OpMul
-	OpDiv       = lang.OpDiv
-	OpMod       = lang.OpMod
-	OpEq        = lang.OpEq
-	OpNe        = lang.OpNe
-	OpLt        = lang.OpLt
-	OpLe        = lang.OpLe
-	OpGt        = lang.OpGt
-	OpGe        = lang.OpGe
-	OpMapEach   = lang.OpMapEach
-	OpReduce    = lang.OpReduce
-	OpLookup    = lang.OpLookup
-	OpRequire   = lang.OpRequire
-	OpZipWith   = lang.OpZipWith
-	OpDescribe  = lang.OpDescribe
-	OpSignature = lang.OpSignature
-)
-
 // BinaryE adapts a fallible native function. Go checks that the function
 // agrees with the declarations of both operands and the result.
 func BinaryE[A, B, R any](a types.Native[A], b types.Native[B], r types.Native[R], fn func(A, B) (R, error)) Overload {
-	return Overload{Left: a.Type(), Right: b.Type(), Result: r.Type(), Eval: func(_ *Run, x, y Value) (Value, error) {
+	return Overload{Left: a.Type(), Right: b.Type(), Result: r.Type(), Eval: func(_ *lang.Run, x, y lang.Value) (lang.Value, error) {
 		left, okL := x.(A)
 		right, okR := y.(B)
 		if !okL || !okR {
@@ -99,24 +63,8 @@ func Scale[T, S any](t types.Native[T], s types.Native[S], fn func(T, S) T) []Ov
 	return ScaleE(t, s, func(x T, y S) (T, error) { return fn(x, y), nil })
 }
 
-func Exact(t types.Type) Pattern                       { return lang.Exact(t) }
-func OperatorPattern(op Op) Pattern                    { return lang.OperatorPattern(op) }
-func Var(name string) Pattern                          { return lang.Var(name) }
-func Any() Pattern                                     { return lang.Any() }
-func Blank() Pattern                                   { return lang.Blank() }
-func Args(args ...Pattern) []Pattern                   { return lang.Args(args...) }
-func List(t Pattern) Pattern                           { return lang.List(t) }
-func Map(k, v Pattern) Pattern                         { return lang.Map(k, v) }
-func Func(a, r Pattern) Pattern                        { return lang.Func(a, r) }
-func Tuple(items ...Pattern) Pattern                   { return lang.Tuple(items...) }
-func Option(t Pattern) Pattern                         { return lang.Option(t) }
-func Partial(target Pattern, slots ...Pattern) Pattern { return lang.Partial(target, slots...) }
-func Read(ctx context.Context, v Value) (Value, error) { return lang.Read(ctx, v) }
-func ItemType(t types.Type) (types.Type, bool)         { return lang.ItemType(t) }
-func Builtin(name string) (lang.Constant, bool)        { return lang.Builtin(name) }
-
 // Diagnostics prefer a source spelling when the operator has one.
-func operatorLabel(op Op) string {
+func operatorLabel(op lang.Op) string {
 	if op.Source() != "" {
 		return op.Source()
 	}

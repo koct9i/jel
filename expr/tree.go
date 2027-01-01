@@ -183,9 +183,6 @@ func Rebuild(e Expr, children []Expr) Expr {
 	case *None:
 		v := *n
 		return &v
-	case *Unit:
-		v := *n
-		return &v
 	case *Ref:
 		v := *n
 		return &v

@@ -17,7 +17,7 @@ var (
 	OpMul       = types.NewOperator(types.OperatorDefinition{Name: "Mul", Source: "*", Arity: 2, Precedence: 7, Callable: true})
 	OpDiv       = types.NewOperator(types.OperatorDefinition{Name: "Div", Source: "/", Arity: 2, Precedence: 7, Callable: true})
 	OpMod       = types.NewOperator(types.OperatorDefinition{Name: "Mod", Source: "%", Arity: 2, Precedence: 7, Callable: true})
-	OpEq        = types.NewOperator(types.OperatorDefinition{Name: "Eq", Source: "=", Arity: 2, Precedence: 5, Callable: true})
+	OpEq        = types.NewOperator(types.OperatorDefinition{Name: "Eq", Source: "==", Arity: 2, Precedence: 5, Callable: true})
 	OpNe        = types.NewOperator(types.OperatorDefinition{Name: "Ne", Source: "!=", Arity: 2, Precedence: 5, Callable: true})
 	OpLt        = types.NewOperator(types.OperatorDefinition{Name: "Lt", Source: "<", Arity: 2, Precedence: 5, Callable: true})
 	OpLe        = types.NewOperator(types.OperatorDefinition{Name: "Le", Source: "<=", Arity: 2, Precedence: 5, Callable: true})

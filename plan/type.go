@@ -56,7 +56,7 @@ func ResolveType(input expr.TypeExpr, resolver types.Resolver) (expr.TypeExpr, e
 			}
 			return resolved(&expr.RecordType{Fields: fields}, t), nil
 		case *expr.TypeApply:
-			if len(n.Args) == 0 || (n.Name != "->" && !expr.ValidTypeName(n.Name)) {
+			if (len(n.Args) == 0 && n.Name != "tuple") || (n.Name != "->" && !expr.ValidTypeName(n.Name)) {
 				return nil, fmt.Errorf("invalid type application %q", n.Name)
 			}
 			if n.Name == "operator" {

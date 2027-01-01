@@ -10,29 +10,29 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-func nativeIntrinsics(operations map[Op]Operation) []Intrinsic {
-	var entries []Intrinsic
+func nativeIntrinsics(operations map[lang.Op]Operation) []lang.Intrinsic {
+	var entries []lang.Intrinsic
 	for _, op := range sortedOperations(operations) {
 		for _, overload := range operations[op].Overloads {
 			args := []types.Type{overload.Left, overload.Right}
 			signature := types.Signature(args, overload.Result)
-			code := &Code{Op: op, intrinsic: op.Name(), Form: "native", Overload: overload,
-				Callable: op, Args: args, Metrics: Metrics{Work: 1}}
-			entries = append(entries, Intrinsic{Name: code.intrinsic,
-				Func: code.View(OperatorValue{Op: op}, signature)})
+			code := Native(op, "native", overload)
+			code.Metrics = lang.Metrics{Work: 1}
+			entries = append(entries, lang.Intrinsic{Name: code.Name,
+				Func: code.View(lang.OperatorValue{Op: op}, signature)})
 		}
 	}
 	return entries
 }
 
-func buildIntrinsicMap(intrinsics []Intrinsic) (types.CollectionView, error) {
-	entries := make([]store.Entry[any, FuncValue], len(intrinsics))
+func buildIntrinsicMap(intrinsics []lang.Intrinsic) (types.CollectionView, error) {
+	entries := make([]store.Entry[any, lang.FuncValue], len(intrinsics))
 	for i, intrinsic := range intrinsics {
 		fn := intrinsic.Func
 		if err := intrinsic.Check(); err != nil {
 			return nil, err
 		}
-		entries[i] = store.Entry[any, FuncValue]{Key: intrinsic.Key(),
+		entries[i] = store.Entry[any, lang.FuncValue]{Key: intrinsic.Key(),
 			Value: fn.Named(intrinsic.Name).WithFactory(intrinsic.Factory)}
 	}
 	table, err := memory.NewMap(lang.IntrinsicMapType, entries)
@@ -51,7 +51,7 @@ func (r Registry) Intrinsics() types.CollectionView {
 }
 
 // WithIntrinsics snapshots additional concrete entries without modifying r.
-func (r Registry) WithIntrinsics(intrinsics ...Intrinsic) (Registry, error) {
+func (r Registry) WithIntrinsics(intrinsics ...lang.Intrinsic) (Registry, error) {
 	if r.ops == nil {
 		r = defaults
 	}
@@ -62,8 +62,4 @@ func (r Registry) WithIntrinsics(intrinsics ...Intrinsic) (Registry, error) {
 		return Registry{}, err
 	}
 	return r, nil
-}
-
-func (r Registry) BindIntrinsic(name string, signature *types.FuncType) (Intrinsic, bool, error) {
-	return r.Checker().BindIntrinsic(name, signature)
 }

@@ -54,6 +54,8 @@ func reloadProgram(t *testing.T, c plan.Compiler, p *plan.Program, input types.T
 func TestExecutableRoundTrip(t *testing.T) {
 	for _, source := range []string{
 		`1 + 2 * 3`,
+		`[(1,2,) ~> "Add" ~> int,]`,
+		`[(==)(1, 1.0), 1 == 2, 2 != 3]`,
 		`[-2, -2.5, not (3 > 2) or true]`,
 		`[1,2,3][$ >= 2].($ + 3)`,
 		`[[1,2],[3]].($[$>1].($*2))`,
@@ -74,7 +76,7 @@ func TestExecutableRoundTrip(t *testing.T) {
 	} {
 		t.Run(source, func(t *testing.T) {
 			c := plan.Compiler{Operations: code.Registry{}}
-			p := compilePlan(t, c, parse(t, source), types.NeverType)
+			p := compilePlan(t, c, parse(t, source), nil)
 			if !expr.Equal(parse(t, source), decode(t, string(p.SourceJSON()))) {
 				t.Fatal("source JSON changed")
 			}
@@ -83,7 +85,7 @@ func TestExecutableRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 3 {
-				p = reloadProgram(t, c, p, types.NeverType, nil)
+				p = reloadProgram(t, c, p, nil, nil)
 				got, err := p.Eval(nil, nil)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatal(got, want, err)
@@ -142,14 +144,14 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 	if _, ok := p.Root().(*expr.Guard); !ok {
 		t.Fatalf("missing explicit guard: %T", p.Root())
 	}
-	p = reloadProgram(t, c, p, types.NeverType, names)
+	p = reloadProgram(t, c, p, nil, names)
 	var prepared []string
-	c.Provider = callPlanner(func(e expr.Expr, local lang.FuncValue) (code.CallFunc, bool) {
+	c.Provider = callPlanner(func(e expr.Expr, local lang.FuncValue) (lang.CallFunc, bool) {
 		form := selectedForm(e)
 		prepared = append(prepared, form)
 		return nil, false
 	})
-	p = reloadProgram(t, c, p, types.NeverType, names)
+	p = reloadProgram(t, c, p, nil, names)
 	if !reflect.DeepEqual(prepared, []string{"ScaleShift", "MapEach", "MapEach"}) {
 		t.Fatal("guard branches were not both prepared", prepared)
 	}
@@ -200,16 +202,16 @@ func TestExecutableGuardAndReadOrder(t *testing.T) {
 
 func TestExecutableChoiceSurvivesReload(t *testing.T) {
 	c := plan.Compiler{Operations: code.Registry{}}
-	p := compilePlan(t, c, parse(t, `([1,2]*2)>3`), types.NeverType)
+	p := compilePlan(t, c, parse(t, `([1,2]*2)>3`), nil)
 	c.Estimate = preferUnfused
-	p = reloadProgram(t, c, p, types.NeverType, nil)
+	p = reloadProgram(t, c, p, nil, nil)
 	if selectedForm(p.Root()) != "list.compare" {
 		t.Fatal("lost selected expression")
 	}
 }
 
 func TestExecutableNamedRewrite(t *testing.T) {
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.add.v1", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.add.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64), nil },
 	}})
@@ -219,30 +221,30 @@ func TestExecutableNamedRewrite(t *testing.T) {
 	c := plan.Compiler{Operations: registry, Rewrites: []plan.Rule[expr.Expr]{{Name: "custom", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 		return namedImplementation("test.add.v1", m)
 	}}}}
-	p := compilePlan(t, c, parse(t, `1+2`), types.NeverType)
+	p := compilePlan(t, c, parse(t, `1+2`), nil)
 	c.Rewrites = nil
-	p = reloadProgram(t, c, p, types.NeverType, nil)
+	p = reloadProgram(t, c, p, nil, nil)
 	if value, err := p.Eval(nil, nil); err != nil || value != int64(3) {
 		t.Fatal(value, err)
 	}
-	if _, err := plan.Compile(decode(t, string(executableJSON(t, p))), types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
+	if _, err := plan.Compile(decode(t, string(executableJSON(t, p))), nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
 		t.Fatal(err)
 	}
 	c.Rewrites = []plan.Rule[expr.Expr]{{Name: "missing", Pattern: plan.Pattern{Op: lang.OpAdd}, Select: func(m plan.Match[expr.Expr]) (*lang.Implementation, error) {
 		return namedImplementation("test.missing", m)
 	}}}
-	if _, err := c.Compile(parse(t, `1+2`), types.NeverType, nil); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
+	if _, err := c.Compile(parse(t, `1+2`), nil, nil); err == nil || !strings.Contains(err.Error(), "unknown intrinsic") {
 		t.Fatal(err)
 	}
 }
 
 func TestExecutableFailureRetainsOrigin(t *testing.T) {
-	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, `([1,9223372036854775807]*2)>3`), types.NeverType)
+	p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, `([1,9223372036854775807]*2)>3`), nil)
 	_, want := p.Eval(nil, nil)
 	if want == nil {
 		t.Fatal("missing arithmetic failure")
 	}
-	p = reloadProgram(t, plan.Compiler{Operations: code.Registry{}}, p, types.NeverType, nil)
+	p = reloadProgram(t, plan.Compiler{Operations: code.Registry{}}, p, nil, nil)
 	_, err := p.Eval(nil, nil)
 	if err == nil || err.Error() != want.Error() {
 		t.Fatal(err, want)
@@ -260,7 +262,7 @@ func TestExecutableFailureRetainsOrigin(t *testing.T) {
 }
 
 func TestExecutableConstructorsUseSuppliedChildren(t *testing.T) {
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{Name: "test.offset.v1", Func: lang.FuncValue{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{Name: "test.offset.v1", Func: lang.FuncValue{
 		Signature: types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		Apply:     func(_ *lang.Run, _ any, args []any) (any, error) { return args[0].(int64) + args[1].(int64) + 10, nil },
 	}})
@@ -279,13 +281,13 @@ func TestExecutableConstructorsUseSuppliedChildren(t *testing.T) {
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			c := plan.Compiler{Operations: registry}
-			p := compilePlan(t, c, parse(t, tc.source), types.NeverType)
+			p := compilePlan(t, c, parse(t, tc.source), nil)
 			wire := bytes.ReplaceAll(executableJSON(t, p), []byte(`"name":{"str":"Add"}`), []byte(`"name":{"str":"test.offset.v1"}`))
-			p, err := c.Compile(decode(t, string(wire)), types.NeverType, nil)
+			p, err := c.Compile(decode(t, string(wire)), nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			p = reloadProgram(t, c, p, types.NeverType, nil)
+			p = reloadProgram(t, c, p, nil, nil)
 			if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatal(got, err, tc.want)
 			}
@@ -297,7 +299,7 @@ func TestExecutableCustomOperatorIdentity(t *testing.T) {
 	// A host declaration can share a display name with a language operator.
 	declared := types.OperatorOf("Add")
 	alias := declared
-	registry, err := code.NewRegistry(map[code.Op]code.Operation{declared: {
+	registry, err := code.NewRegistry(map[lang.Op]code.Operation{declared: {
 		Overloads: []code.Overload{code.Binary(types.IntNative, types.IntNative, types.IntNative, func(a, b int64) int64 { return a + b })}, Lift: code.LiftExact,
 	}})
 	if err != nil {
@@ -305,7 +307,7 @@ func TestExecutableCustomOperatorIdentity(t *testing.T) {
 	}
 	compiler := plan.Compiler{Operations: registry}
 	names := map[string]types.Type{"op": alias}
-	program, err := compiler.Compile(parse(t, `$op([1,2],3)`), types.NeverType, names)
+	program, err := compiler.Compile(parse(t, `$op([1,2],3)`), nil, names)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +319,6 @@ func TestExecutableCustomOperatorIdentity(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, types.List{int64(4), int64(5)}) {
 			t.Fatal(got, err)
 		}
-		program = reloadProgram(t, compiler, program, types.NeverType, names)
+		program = reloadProgram(t, compiler, program, nil, names)
 	}
 }

@@ -18,7 +18,7 @@ func TestResolvedTypeSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree := parse(t, "func($x: map<{host: Host, time: timestamp}, option<Sample | int>>) { $x }")
+	tree := parse(t, "func($x: map<{host: Host, time: timestamp}, opt<Sample | int>>) { $x }")
 	syntax := tree.Root().(*expr.Func).Params[0].Type
 	bound, err := plan.ResolveType(syntax, r)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestCompileRejectsPlaceholderSchemas(t *testing.T) {
 		if _, err := plan.Compile(tree, placeholder, nil, code.Registry{}); err == nil {
 			t.Errorf("accepted %s as an input schema", placeholder)
 		}
-		if _, err := plan.Compile(tree, types.NeverType, map[string]types.Type{"x": types.ListOf(placeholder)}, code.Registry{}); err == nil {
+		if _, err := plan.Compile(tree, nil, map[string]types.Type{"x": types.ListOf(placeholder)}, code.Registry{}); err == nil {
 			t.Errorf("accepted %s in an external schema", placeholder)
 		}
 	}
@@ -83,7 +83,7 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 		t.Fatalf("unexpected type encoding %s", got)
 	}
 	for _, input := range []*expr.Tree{tree, decode(t, wire)} {
-		p, err := plan.Compile(input, types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(input, nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestTypeExprInValueAndAnnotationPositions(t *testing.T) {
 			t.Fatalf("unexpected result type %v", p.Type())
 		}
 		got, err := p.Eval(nil, nil)
-		if err != nil || !reflect.DeepEqual(got, expr.List{types.TypeType, types.IntType}) {
+		if err != nil || !reflect.DeepEqual(got, types.List{types.TypeType, types.IntType}) {
 			t.Fatalf("unexpected type values %v, %v", got, err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestTypeExprEvaluation(t *testing.T) {
 		{`{"type":{"&":["int","number"]}}`, types.IntersectionOf(types.IntType, types.NumberType)},
 	} {
 		tree := decode(t, tc.wire)
-		p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(tree, nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ func TestTypeExpressionsAndEnvironments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, code.Registry{})
+			p, err := plan.CompileWithTypes(tree, nil, nil, env, code.Registry{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +182,7 @@ func TestTypeExpressionsAndEnvironments(t *testing.T) {
 			}
 		})
 	}
-	if _, err := plan.Compile(tree, types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), `#/type: map argument 1: field "id": unknown type "app.ID"`) {
+	if _, err := plan.Compile(tree, nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), `#/type: map argument 1: field "id": unknown type "app.ID"`) {
 		t.Fatalf("missing type name diagnostic: %v", err)
 	}
 }
@@ -192,12 +192,12 @@ func TestAscription(t *testing.T) {
 		parse(t, `([] : list<{name: str}>).name`),
 		decode(t, `{".":[{":":[[],{"list":{"record":{"name":"str"}}}]},"name"]}`),
 	} {
-		p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(tree, nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		v, err := p.Eval(nil, nil)
-		if err != nil || !p.Type().Equal(types.ListOf(types.StrType)) || !reflect.DeepEqual(v, expr.List{}) {
+		if err != nil || !p.Type().Equal(types.ListOf(types.StrType)) || !reflect.DeepEqual(v, types.List{}) {
 			t.Fatalf("projection of typed empty list: %s, %#v, %v", p.Type(), v, err)
 		}
 	}
@@ -206,12 +206,12 @@ func TestAscription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.CompileWithTypes(tree, types.NeverType, map[string]types.Type{"Count": types.IntType}, env, code.Registry{})
+	p, err := plan.CompileWithTypes(tree, nil, map[string]types.Type{"Count": types.IntType}, env, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tree.Root().(*expr.Ascription).TypeExpr.(*expr.TypeName).Name = "str"
-	got, err := p.Eval(nil, expr.Record{"Count": int64(5)})
+	got, err := p.Eval(nil, types.Record{"Count": int64(5)})
 	if err != nil || got != int64(5) || p.Type() != types.NumberType {
 		t.Fatalf("%v, %v, %v", p.Type(), got, err)
 	}
@@ -231,7 +231,7 @@ func TestAscriptionErrors(t *testing.T) {
 		{`{x:1} : {y:int}`, "not assignable"},
 	} {
 		tree := parse(t, tc.source)
-		if _, err := plan.Compile(tree, types.NeverType, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), tc.message) {
+		if _, err := plan.Compile(tree, nil, nil, code.Registry{}); err == nil || !strings.Contains(err.Error(), tc.message) {
 			t.Errorf("%s: got %v, want %q", tc.source, err, tc.message)
 		}
 	}

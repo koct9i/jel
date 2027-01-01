@@ -15,7 +15,7 @@ type Resolver struct {
 }
 
 var primitives = map[string]Type{
-	"any": AnyType, "never": NeverType, "null": NullType, "unit": UnitType,
+	"any": AnyType, "none": NoneType, "null": NullType,
 	"bool": BoolType, "int": IntType, "float": FloatType, "decimal": DecimalType,
 	"number": NumberType, "str": StrType, "timestamp": TimestampType,
 	"duration": DurationType, "type": TypeType,
@@ -143,11 +143,11 @@ func binary[D Type](makeType func(Type, Type) D) constructor {
 var constructors = map[string]constructor{
 	"list":    unary(ListOf),
 	"bag":     unary(BagOf),
-	"option":  unary(OptionOf),
+	"opt":     unary(OptOf),
 	"map":     binary(MapOf),
-	"set":     unary(func(key Type) *MapType { return MapOf(key, UnitType) }),
+	"set":     unary(func(key Type) *MapType { return MapOf(key, NullType) }),
 	"func":    binary(FuncOf),
-	"tuple":   {1, 0, func(a []Type) Type { return TupleOf(a...) }},
+	"tuple":   {0, 0, func(a []Type) Type { return TupleOf(a...) }},
 	"partial": {2, 0, func(a []Type) Type { return PartialOf(a[0], a[1:]...) }},
 	"|":       {2, 0, func(a []Type) Type { return UnionOf(a...) }},
 	"&":       {2, 0, func(a []Type) Type { return IntersectionOf(a...) }},

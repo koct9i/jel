@@ -61,7 +61,7 @@ func (w wrapper[K, V]) Entries(ctx context.Context) iter.Seq2[Entry[any, any], e
 }
 
 // Lookup checks the dynamic key before invoking the typed backend.
-func (w wrapper[K, V]) Lookup(ctx context.Context, key any) (Option[any], error) {
+func (w wrapper[K, V]) Lookup(ctx context.Context, key any) (Opt[any], error) {
 	if err := ctx.Err(); err != nil {
 		return None[any](), err
 	}

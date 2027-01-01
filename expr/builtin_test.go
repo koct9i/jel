@@ -71,7 +71,7 @@ func TestDefaultBuiltinNamespaceSyntax(t *testing.T) {
 
 func TestBuiltinLiteralConstants(t *testing.T) {
 	for _, tc := range []struct{ name, wire string }{
-		{"true", `true`}, {"false", `false`}, {"null", `null`}, {"unit", `{"unit":null}`},
+		{"true", `true`}, {"false", `false`}, {"null", `null`}, {"none", `{"none":null}`},
 	} {
 		tree := parse(t, tc.name)
 		ref, ok := tree.Root().(*expr.Ref)
@@ -87,7 +87,7 @@ func TestBuiltinLiteralConstants(t *testing.T) {
 			t.Fatal(tc.name, text, err)
 		}
 	}
-	wire := `{"guard":{"checks":["true"],"then":1,"else":2}}`
+	wire := `{"guard":{"predicate":"test.guard","checks":["true"],"then":1,"else":2}}`
 	tree := decode(t, wire)
 	if !expr.Equal(tree, decode(t, canonical(t, tree))) {
 		t.Fatal("guard lost its builtin reference")

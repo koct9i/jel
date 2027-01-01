@@ -6,21 +6,23 @@ import (
 	"strings"
 
 	valueimpl "github.com/koct9i/jel/code/value"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
-func lawValue(law Truth) Value {
+func lawValue(law Truth) lang.Value {
 	if law == Unknown {
 		return nil
 	}
 	return law == Proven
 }
 
-func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
+func (c *Checker) reflectCall(operator lang.Op, t types.Type) (*Binding, error) {
+	name := map[lang.Op]string{lang.OpDescribe: "jel.code.describe.v1", lang.OpSignature: "jel.code.signature.v1"}[operator]
 	result := types.TypeType
-	var value Value
+	var value lang.Value
 	switch operator {
-	case OpSignature:
+	case lang.OpSignature:
 		switch f := t.(type) {
 		case *types.FuncType:
 			value = f
@@ -34,14 +36,14 @@ func (c *Checker) reflectCall(operator Op, t types.Type) (*Code, error) {
 		default:
 			return nil, fmt.Errorf("%s requires specialization", t)
 		}
-	case OpDescribe:
+	case lang.OpDescribe:
 		result = valueimpl.DescriptionType
 		registry := c.registry
-		return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(_ *Run, _ Value, args []Value) (Value, error) {
+		return &Binding{Form: operator.Source(), Name: name, Factory: true, Result: result, Apply: func(_ *lang.Run, _ lang.Value, args []lang.Value) (lang.Value, error) {
 			return registry.describe(t, args[0]), nil
 		}}, nil
 	}
-	return &Code{Form: operator.Source(), Overload: Overload{Result: result}, Call: func(*Run, Value, []Value) (Value, error) { return value, nil }}, nil
+	return &Binding{Form: operator.Source(), Name: name, Factory: true, Result: result, Apply: func(*lang.Run, lang.Value, []lang.Value) (lang.Value, error) { return value, nil }}, nil
 }
 
 // Describe returns only public type and rule data. It never traverses captures.
@@ -51,9 +53,9 @@ func (r Registry) Describe(v interface{ Type() types.Type }) types.Record {
 	}
 	return r.describe(v.Type(), v)
 }
-func (r Registry) describe(t types.Type, v Value) types.Record {
-	var sig, target Value
-	var operator Op
+func (r Registry) describe(t types.Type, v lang.Value) types.Record {
+	var sig, target lang.Value
+	var operator lang.Op
 	var laws Laws
 	slots, overloads, rules := types.List{}, types.List{}, types.List{}
 	switch f := t.(type) {
@@ -61,7 +63,7 @@ func (r Registry) describe(t types.Type, v Value) types.Record {
 		operator = f
 	case *types.FuncType:
 		sig = f
-		if fn, ok := v.(FuncValue); ok {
+		if fn, ok := v.(lang.FuncValue); ok {
 			for op, definition := range r.ops {
 				for _, overload := range definition.Overloads {
 					if fn.IntrinsicName() == op.Name() && types.Signature([]types.Type{overload.Left, overload.Right}, overload.Result).Equal(f) {

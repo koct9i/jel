@@ -1,10 +1,12 @@
 # Jel expression planning
 
 `github.com/koct9i/jel/plan` matches checked expression trees, estimates the
-cost of equivalent implementations and emits runnable programs. Its generic
-planner uses runtime types and [language contracts](../lang/README.md).
-`Compiler` additionally uses [expr](../expr/README.md) structures for Jel syntax,
-lexical binding and checking. Neither layer imports the concrete engine.
+cost of equivalent implementations and emits serializable executable expressions.
+Its generic planner uses runtime types and [language contracts](../lang/README.md).
+`Compiler` additionally uses [expr](../expr/README.md) for Jel syntax, lexical
+binding and checking. It accepts the intrinsic registry through shared contracts.
+Its convenience execution API delegates preparation and evaluation to
+[exec](../exec/README.md).
 
 `Planner[E]` accepts expressions through the `Expression` constraint, which
 embeds `lang.Expr` and requires comparability for occurrence identity. A
@@ -68,8 +70,8 @@ The general design, including future layouts and environments, is in
 ## Type resolution
 
 The [types package](../types/README.md) owns the runtime descriptors and
-resolution rules. `expr.Type` aliases the `types.Type` interface. Schema maps
-use `map[string]types.Type`.
+resolution rules. Use its descriptors directly; schema maps use
+`map[string]types.Type`.
 
 `Expr.Type()` returns the expression's current runtime type. Compilation sets
 types on a private copy and exposes the root's type through `Program.Type()`.
@@ -88,9 +90,10 @@ node in that copy. Resolution also works on a parameter or binding annotation
 outside the enclosing expression.
 
 `plan.Compile` uses the built-in type names. `plan.CompileWithTypes` accepts a
-resolver for additional names. Both take an operation registry and require non-nil input and external types.
+resolver for additional names. Both take an operation registry and require
+non-nil external types. A nil input schema leaves `$` unbound.
 Supply `code.Registry{}` for the built-in operations.
-Pass `types.NeverType` to leave `$` unbound, or `types.NullType` to bind it to a
+Pass nil to leave `$` unbound, or `types.NullType` to bind it to a
 Jel null. A nil map of external names means no external variables.
 
 In this example an alias supplies the element schema for an empty List.
@@ -106,7 +109,7 @@ tree, err := expr.Parse("([] : list<User>).name")
 if err != nil {
     return err
 }
-program, err := plan.CompileWithTypes(tree, types.NeverType, nil, env, code.Registry{})
+program, err := plan.CompileWithTypes(tree, nil, nil, env, code.Registry{})
 if err != nil {
     return err
 }
@@ -121,12 +124,25 @@ has static type `type`. Serializing the compiled program preserves the alias.
 
 The [compilation and evaluation model](../impl.md#4-expressions-and-compilation)
 is available through `plan.Compile`, `Program.Type` and `Program.Eval`. It supports
-Int (`int64`), Float (`float64`), Str, Bool and null literals, references, List/Record
-construction, one-layer field projection, List and Map filters and contextual
-projections, scalar, List and Map operators, type ascriptions and type values.
-The original `expr.Type` alias and schema helpers
-remain available. Evaluation validates declared inputs and requires every declared
-external variable. See `ExampleCompile` in `program_test.go`.
+Int (`int64`), Float (`float64`), Str, Bool, null and None values,
+references, List/Tuple/Record/Map construction, one-layer field projection,
+List and Map filters and contextual projections, scalar and collection operators,
+type ascriptions and type values. Evaluation validates declared inputs and
+requires every declared external variable. See `ExampleCompile` in
+`program_test.go`.
+
+`Compiler.Plan(tree, input, names)` resolves, checks, optimizes and lowers source
+into a `Plan`. It never invokes kernel constructors or providers. A plan owns its
+executable expression, schemas, finite intrinsic snapshot and planning diagnostics.
+`Plan.Prepare(provider)` delegates to `exec.Prepare` and returns a runnable
+`Program`. `Compiler.Compile` composes these stages using `Compiler.Provider`.
+The `Program` wrapper adds `Cost()` and `SourceJSON()` to `exec.Program`;
+lexical frames, constructor evaluation and expression execution belong to `exec`.
+
+`Compiler.Load` validates an already executable expression and binds its concrete
+intrinsic contracts without rerunning rewrite selection or constructors. Call
+`Prepare` separately to obtain a runnable program. `Plan.Environment()` also
+allows preparing `Plan.Root()` directly through `exec`.
 
 `Program.EvalContext` propagates cancellation to [store readers](../store/README.md).
 Scalars, Lists and Maps from `store/memory` and `store/generated` can be
@@ -138,7 +154,7 @@ or field selection reads its Go value, so short-circuited operands skip reads.
 Filters and projections on stored collections return in-memory
 `store.List[any]` or `store.Map[any, any]` results with the checked Jel
 schema, preserving Map keys and List order. Ordinary Go slice inputs still
-produce `expr.List`.
+produce `types.List`.
 
 ### Operators
 
@@ -150,21 +166,23 @@ The caller supplies the concrete execution engine.
 The [planner](../impl.md#7-expression-planning-and-optimization) simplifies the checked tree,
 chooses code and emits a fresh executable tree using the same `Expr` types.
 Evaluation supplies values and callbacks to the chosen code. Source
-locations are retained on expressions. Lexical symbols and evaluation frames stay private to `plan`. Callable views
+locations are retained on expressions. Compiler symbols stay private to `plan`;
+`exec` derives its own lexical bindings and invocation frames. Callable views
 and capture guards become explicit expressions.
 
 Use `plan.Compiler{Types: resolver, Operations: registry, Provider: provider}`
 and call `compiler.Compile(tree, input, names)` to customize resolution
 and planning. `Operations` is required. The other fields are optional. After emission the compiler offers selected
-calls to the configured providers once per shared implementation expression. Every evaluation
-shares one fresh `lang.Run` across the expression and reads its own inputs.
+calls to the configured provider during preparation, once per shared selected
+implementation expression. Every evaluation shares one fresh `lang.Run` across
+the expression and reads its own inputs.
 
 | Operands | Operators |
 | --- | --- |
 | Int or Float | `+`, `-`, `*`, `/`, `%`, unary `-` |
 | Duration and Int | `*` in either order, `duration / int` |
 | Int, Float or Str | `<`, `<=`, `>`, `>=` |
-| Int, Float, Str, Bool or Null | `=`, `!=` |
+| Int, Float, Str, Bool, Null, None or Type | `==`, `!=` |
 | Bool | `not`, short-circuiting `and` and `or` |
 
 Numeric operators accept matching types and mixed Int and Float pairs.
@@ -196,13 +214,13 @@ as a typed in-memory Map. Comparisons produce a Bool per key.
 7 / 2.0                          // 3.5
 [1, 2, 3] * 0.5                  // [0.5, 1, 1.5]
 10 - [1, 2, 3] * [3, 4, 5]       // [7, 2, -5]
-[1, 2, 3, 4][$ % 2 = 0].($ * $)  // [4, 16]
+[1, 2, 3, 4][$ % 2 == 0].($ * $) // [4, 16]
 ["a", "z"] < "m"                 // [true, false]
 [[1, 2], [3]].($ * 2)            // [[2, 4], [6]]
 ```
 
 Try an expression from the module root with
-`go run . '[1, 2, 3, 4][$ % 2 = 0].($ * $)'`.
+`go run . '[1, 2, 3, 4][$ % 2 == 0].($ * $)'`.
 
 ### Executable expressions
 
@@ -225,13 +243,15 @@ through explicit name/signature lookups.
 
 A kernel function takes the current callable first, followed by the operation's
 arguments. Non-callable forms, such as field selection and unary minus, use
-Unit in the callable position. Callable views use `jel.bind.v1`. Deferred
+null in the callable position. Callable views use `jel.bind.v1`. Deferred
 logical operands become zero-parameter functions; filter and projection bodies
 become functions with one contextual parameter. Inferred function parameter
 types are retained explicitly, so loading does not need source inference.
 
-`expr.Guard` contains raw binding checks and both execution branches. Checking
-an Int capture's native representation never fetches a stored scalar.
+`expr.Guard` names a predicate intrinsic, raw binding checks and both execution
+branches. The executor invokes that predicate with the raw bindings. The native
+Int capture predicate is implemented under `code/value` and never fetches a
+stored scalar.
 Preparation visits both branches and binds providers once per shared selected
 kernel. Constructor inputs describe code; invocation inputs remain fresh on
 every evaluation. Selected kernels, signatures and children are visible in
@@ -246,7 +266,11 @@ tree, err := expr.DecodeJSON(wire)
 if err != nil {
     return err
 }
-loaded, err := compiler.Compile(tree, inputSchema, externalSchemas)
+loaded, err := compiler.Load(tree, inputSchema, externalSchemas)
+if err != nil {
+    return err
+}
+program, err := loaded.Prepare(compiler.Provider)
 ```
 
 Loading requires the same intrinsic contracts and type environment. Nominal
@@ -322,13 +346,15 @@ registration order. `Trace` reports each comparison, including candidates
 that a larger match may later cover. Estimated bytes describe logical
 collection payload. Unknown counts and exact empty results remain distinct.
 
-Planning configuration and runnable programs live in `plan`. Syntax nodes and
-structural annotations live in `expr`.
+Planning configuration and immutable plans live in `plan`. Preparation and
+runnable expression programs live in `exec`. Syntax nodes and structural
+annotations live in `expr`.
 
 This implementation uses native storage layouts and one environment per
 resolved occurrence. Statistics never establish rewrite safety. The
 [planning tests](planning_test.go) include an example time model and a
-benchmark for combined and separate maps.
+benchmark for combined and separate maps. `BenchmarkKernelSelection` compares
+generic and specialized map/reduce evaluation, including JSON-loaded plans.
 
 ### Operator values and calls
 
@@ -364,7 +390,7 @@ to right and reports an error for an empty List. An empty List can
 carry an element type through ascription, as in
 `map([] : list<float>, (*)(_, 2))`.
 
-A supplied Map is callable by key and returns an Option, like
+A supplied Map is callable by key and returns an Opt, like
 `lookup($prices, $sku)`. Use `zipWith($a, $b, "exact", (+))` for
 a callback over aligned Map entries. Only exact alignment is supported.
 
@@ -372,7 +398,7 @@ a callback over aligned Map entries. Only exact alignment is supported.
 `{name: str, signature: type}`. `require(intr, key)` selects a present
 entry and checks a literal signature key against the registry. Its resulting
 type is the selected function descriptor. Ordinary `intr(key)` and
-`lookup(intr, key)` return an Option of that function type.
+`lookup(intr, key)` return an Opt of that function type.
 
 ```jel
 intr("Add")(1, 2)
@@ -458,7 +484,7 @@ intrinsic; it reflects pure literal arguments directly without evaluating a
 kernel. Every argument still evaluates once, and its errors propagate.
 `x ~> type` retains checked-cast semantics; `x ~> type()` reflects its input.
 Singleton descriptors use explicit type literals in expressions, for example
-`type<null>(value)` or `value ~> type<unit>`. Bare `null` and `unit` are values.
+`type<null>(value)` or `value ~> type<none>`. Bare `null` and `none` are values.
 Named descriptors are directly available as values: `$T := int; $T(value)`.
 `type<T>` explicitly embeds type syntax, including structural descriptors and
 names that conflict with grammar keywords. Type calls require exactly one
@@ -471,7 +497,7 @@ compilation never invokes a kernel to discover a type-valued callee.
 Checking expands pipelines to calls with Str callees, ascriptions and
 lexical bindings. Literal Tuples become argument lists directly. General Tuple expressions are bound
 once, then `TupleAt` intrinsics read their elements in order. `()` supplies no
-arguments; `(unit,)` supplies one Unit argument. All checked intrinsic calls
+arguments; `(null,)` supplies one null argument. All checked intrinsic calls
 retain explicit result selectors in executable JSON, including inferred ones.
 
 Lexical constants holding Str or Type values can also be pipeline targets.

@@ -35,7 +35,7 @@ type Sized interface {
 }
 
 type Lookup[K, V any] interface {
-	Lookup(context.Context, K) (Option[V], error)
+	Lookup(context.Context, K) (Opt[V], error)
 }
 
 type Collection[K, V any] interface {
@@ -63,20 +63,20 @@ type SizedMap[K, V any] interface {
 	Sized
 }
 
-// Option distinguishes missing entries from present values, including null
-// and another Option. The zero value is None.
-type Option[V any] struct {
+// Opt distinguishes missing entries from present values, including null
+// and another Opt. The zero value is None.
+type Opt[V any] struct {
 	value   V
 	present bool
 }
 
-func Some[V any](v V) Option[V]    { return Option[V]{value: v, present: true} }
-func None[V any]() Option[V]       { return Option[V]{} }
-func (o Option[V]) Get() (V, bool) { return o.value, o.present }
+func Some[V any](v V) Opt[V]    { return Opt[V]{value: v, present: true} }
+func None[V any]() Opt[V]       { return Opt[V]{} }
+func (o Opt[V]) Get() (V, bool) { return o.value, o.present }
 
-// OptionValue exposes the payload to Jel schema validation.
-func (o Option[V]) OptionValue() (any, bool) { return o.value, o.present }
+// OptValue exposes the payload to Jel schema validation.
+func (o Opt[V]) OptValue() (any, bool) { return o.value, o.present }
 
-func (Option[V]) MarshalJSON() ([]byte, error) {
-	return nil, errors.New("explicit encoding required for option")
+func (Opt[V]) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("explicit encoding required for opt")
 }

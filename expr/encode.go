@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/types"
 )
 
 func sortedKeys[M ~map[string]V, V any](m M) []string {
@@ -116,6 +117,9 @@ func (w *writer) expr(e Expr) (any, error) {
 	pos := e.Origin()
 	switch n := e.(type) {
 	case *Guard:
+		if n.Predicate == "" {
+			return nil, syntax(pos, "guard requires a named predicate")
+		}
 		refs := make([]any, len(n.Checks))
 		for i, ref := range n.Checks {
 			value, err := w.expr(ref)
@@ -133,7 +137,7 @@ func (w *writer) expr(e Expr) (any, error) {
 			return nil, err
 		}
 		no, err := w.expr(n.Else)
-		return op("guard", map[string]any{"checks": refs, "then": yes, "else": no}), err
+		return op("guard", map[string]any{"predicate": n.Predicate, "checks": refs, "then": yes, "else": no}), err
 	case *Int:
 		return n.N, nil
 	case *Number:
@@ -149,8 +153,6 @@ func (w *writer) expr(e Expr) (any, error) {
 		return nil, nil
 	case *None:
 		return op("none", nil), nil
-	case *Unit:
-		return op("unit", nil), nil
 	case *OperatorRef:
 		if _, known := jsonOperatorNames[n.Op]; !known || !lang.StrictOperator(n.Op) {
 			return nil, syntax(pos, "invalid operator reference %q", n.Op)
@@ -169,8 +171,8 @@ func (w *writer) expr(e Expr) (any, error) {
 					return value, nil
 				case nil:
 					return nil, nil
-				case struct{}:
-					return op("unit", nil), nil
+				case types.NoneValue:
+					return op("none", nil), nil
 				}
 			}
 			return n.Name, nil
@@ -219,9 +221,6 @@ func (w *writer) expr(e Expr) (any, error) {
 	case *ListExpr:
 		return w.list(n.Items)
 	case *TupleExpr:
-		if len(n.Items) == 0 {
-			return nil, syntax(pos, "a tuple requires at least one item; use unit for an empty argument list")
-		}
 		return w.operation("tuple", n.Items)
 	case *RecordExpr:
 		fields := make(map[string]any, len(n.Fields))

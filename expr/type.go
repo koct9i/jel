@@ -13,22 +13,22 @@ type Ascription struct {
 // the syntax, or types.UnresolvedType until resolution.
 type TypeExpr interface {
 	Expr
-	Resolved() Type
-	SetResolved(Type)
+	Resolved() types.Type
+	SetResolved(types.Type)
 }
 
 type typeInfo struct {
 	Info
-	resolved Type
+	resolved types.Type
 }
 
-func (i *typeInfo) Resolved() Type {
+func (i *typeInfo) Resolved() types.Type {
 	if i.resolved == nil {
 		return types.UnresolvedType
 	}
 	return i.resolved
 }
-func (i *typeInfo) SetResolved(t Type) { i.resolved = t }
+func (i *typeInfo) SetResolved(t types.Type) { i.resolved = t }
 
 func typeAt[N TypeExpr](origin string, n N) N {
 	n.SetOrigin(origin)
@@ -58,26 +58,3 @@ type IntersectionType struct {
 	typeInfo
 	Members []TypeExpr
 }
-
-// Type aliases the runtime descriptor interface. AST nodes retain their own
-// type syntax and store the descriptor on the resolved copy.
-type Type = types.Type
-
-var (
-	InvalidType = types.InvalidType
-	AnyType     = types.AnyType
-	NeverType   = types.NeverType
-	IntType     = types.IntType
-	FloatType   = types.FloatType
-	StrType     = types.StrType
-	BoolType    = types.BoolType
-	NullType    = types.NullType
-)
-
-func ListOf(element Type) Type             { return types.ListOf(element) }
-func RecordOf(fields map[string]Type) Type { return types.RecordOf(fields) }
-
-// Host representations shared with runtime descriptors.
-type Value = any
-type Record = types.Record
-type List = types.List

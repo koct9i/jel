@@ -10,11 +10,11 @@ func TestTypeKeyEquality(t *testing.T) {
 	nominal := types.Nominal("Host", types.StrType)
 	operator := types.OperatorOf("Add")
 	all := []types.Type{
-		types.AnyType, types.NeverType, types.NullType, types.UnitType,
+		types.AnyType, types.NoneType, types.NullType,
 		types.BoolType, types.IntType, types.FloatType, types.DecimalType,
 		types.NumberType, types.StrType, types.TimestampType, types.DurationType, types.TypeType,
 		types.ListOf(types.FloatType), types.ListOf(types.FloatType),
-		types.ListOf(types.IntType), types.BagOf(types.FloatType), types.OptionOf(types.FloatType),
+		types.ListOf(types.IntType), types.BagOf(types.FloatType), types.OptOf(types.FloatType),
 		types.MapOf(types.TypeType, types.IntType),
 		types.RecordOf(nil),
 		types.RecordOf(map[string]types.Type{"a": types.IntType, "b": types.StrType}),
@@ -28,7 +28,7 @@ func TestTypeKeyEquality(t *testing.T) {
 		types.FuncOf(types.IntType, types.StrType),
 		types.FuncOf(types.StrType, types.IntType),
 		types.Signature(nil, types.IntType),
-		types.Signature([]types.Type{types.UnitType}, types.IntType),
+		types.Signature([]types.Type{types.NoneType}, types.IntType),
 		types.Signature([]types.Type{types.TupleOf(types.IntType, types.IntType)}, types.IntType),
 		types.Signature([]types.Type{types.IntType, types.IntType}, types.IntType),
 		operator, operator, types.OperatorOf("Add"),

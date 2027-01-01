@@ -84,7 +84,7 @@ func (a *list[V]) At(ctx context.Context, i int) (V, error) {
 	return v, ctx.Err()
 }
 
-func (a *list[V]) Lookup(ctx context.Context, i int64) (store.Option[V], error) {
+func (a *list[V]) Lookup(ctx context.Context, i int64) (store.Opt[V], error) {
 	if err := ctx.Err(); err != nil {
 		return store.None[V](), err
 	}
@@ -166,7 +166,7 @@ func (m *keyed[K, V]) Entries(ctx context.Context) iter.Seq2[store.Entry[K, V], 
 	})
 }
 
-func (m *keyed[K, V]) Lookup(ctx context.Context, key K) (store.Option[V], error) {
+func (m *keyed[K, V]) Lookup(ctx context.Context, key K) (store.Opt[V], error) {
 	if err := ctx.Err(); err != nil {
 		return store.None[V](), err
 	}

@@ -25,7 +25,7 @@ func castPossible(source, target types.Type) bool {
 		return false
 	}
 	switch source.Kind() {
-	case types.KindList, types.KindBag, types.KindOption:
+	case types.KindList, types.KindBag, types.KindOpt:
 		return castPossible(source.Element(), target.Element())
 	case types.KindTuple:
 		return slices.EqualFunc(source.Args(), target.Args(), castPossible)
@@ -122,6 +122,24 @@ func BindIntrinsic(name string, signature *types.FuncType) (lang.Intrinsic, bool
 		return bindTypeOf(signature)
 	case "TupleAt":
 		return bindTupleAt(signature)
+	case "jel.guard.nativeInt.v1":
+		if !signature.Result().Equal(types.BoolType) {
+			return lang.Intrinsic{}, false, fmt.Errorf("native capture predicate requires a bool result")
+		}
+		return lang.Intrinsic{Name: name, Func: lang.FuncValue{Signature: signature, Apply: func(_ *lang.Run, _ any, args []any) (any, error) {
+			for _, value := range args {
+				if partial, ok := value.(lang.PartialValue); ok {
+					if len(partial.Captures) != 1 {
+						return false, nil
+					}
+					value = partial.Captures[0]
+				}
+				if _, ok := value.(int64); !ok {
+					return false, nil
+				}
+			}
+			return true, nil
+		}}}, true, nil
 	}
 	return lang.Intrinsic{}, false, nil
 }

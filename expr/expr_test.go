@@ -13,7 +13,7 @@ func TestExprType(t *testing.T) {
 	if shared.Origin() != "1:1" || shared.Type() != types.UnresolvedType {
 		t.Fatalf("initial type = %v", e.Type())
 	}
-	for _, typ := range []Type{types.IntType, types.Nominal("ID", types.IntType), types.InvalidType} {
+	for _, typ := range []types.Type{types.IntType, types.Nominal("ID", types.IntType), types.InvalidType} {
 		e.SetType(typ)
 		if e.Type() != typ || shared.Type() != typ {
 			t.Fatalf("got %v, want the supplied descriptor %v", e.Type(), typ)
@@ -27,10 +27,12 @@ func TestOperatorPointersAcrossSyntax(t *testing.T) {
 		want   lang.Op
 	}{
 		{`1+2`, lang.OpAdd},
+		{`1==2`, lang.OpEq},
 		{`-($)`, lang.OpSub},
 		{`not $`, lang.OpNot},
 		{`$ and true`, lang.OpAnd},
 		{`(+)`, lang.OpAdd},
+		{`(==)`, lang.OpEq},
 	} {
 		tree, err := Parse(tc.source)
 		if err != nil {

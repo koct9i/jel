@@ -14,7 +14,7 @@ func TestCheckedExprTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := Compile(tree, types.NeverType, nil, code.Registry{})
+	p, err := Compile(tree, nil, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestCheckedExprTypes(t *testing.T) {
 	if original.Type() != types.UnresolvedType || original.Expr.Type() != types.UnresolvedType {
 		t.Fatal("compilation annotated the original expressions")
 	}
-	checked := p.root.(*expr.Ascription)
+	checked := p.Root().(*expr.Ascription)
 	if checked.Type() != types.NumberType || checked.Expr.Type() != types.IntType {
 		t.Fatalf("ascription type = %v, operand type = %v", checked.Type(), checked.Expr.Type())
 	}
@@ -41,7 +41,7 @@ func TestCheckedExecutors(t *testing.T) {
 	if original.Type() != types.UnresolvedType || original.Left.Type() != types.UnresolvedType {
 		t.Fatal("compilation annotated the source")
 	}
-	logical := p.root.(*expr.Call)
+	logical := p.Root().(*expr.Call)
 	unary := logical.Args[1].(*expr.Call)
 	binary := unary.Args[1].(*expr.Call)
 	var shared lang.Expr = binary
@@ -49,7 +49,7 @@ func TestCheckedExecutors(t *testing.T) {
 		t.Fatal("missing shared expression annotations")
 	}
 	// All executable choices are visible as ordinary expression syntax.
-	executableTree, err := expr.NewTree(p.root)
+	executableTree, err := expr.NewTree(p.Root())
 	if err != nil {
 		t.Fatal(err)
 	}

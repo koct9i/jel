@@ -5,24 +5,25 @@ import (
 	"testing"
 
 	"github.com/koct9i/jel/code"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
 func TestMetrics(t *testing.T) {
-	large := code.Metrics{Work: math.MaxUint64, Allocations: math.MaxUint64}
-	if got := large.Plus(code.Metrics{Work: 2, Allocations: 1}); got != large {
+	large := lang.Metrics{Work: math.MaxUint64, Allocations: math.MaxUint64}
+	if got := large.Plus(lang.Metrics{Work: 2, Allocations: 1}); got != large {
 		t.Fatal(got)
 	}
 }
 
 func TestCodeCandidates(t *testing.T) {
-	rule := testRule("base", code.Any(), code.Any())
-	x := code.Var("X")
-	impl := code.Implementation{Form: "same", Args: code.Args(x, x), Build: func(base *code.Code) code.CallFunc {
+	rule := testRule("base", lang.Any(), lang.Any())
+	x := lang.Var("X")
+	impl := code.Implementation{Name: "test.variant.same", Form: "same", Args: lang.Args(x, x), Build: func(base *code.Binding) lang.CallFunc {
 		if base.Form != "base" || !base.Args[0].Equal(base.Args[1]) {
 			t.Fatal(base)
 		}
-		return base.Call
+		return base.Apply
 	}}
 	rule.Implementations = []code.Implementation{impl, impl}
 	if _, err := code.NewRegistry(nil, rule); err == nil {
@@ -30,7 +31,7 @@ func TestCodeCandidates(t *testing.T) {
 	}
 	rule.Implementations = rule.Implementations[:1]
 	checker := must(code.NewRegistry(nil, rule)).Checker()
-	rule.Implementations[0].Args[1] = code.Any()
+	rule.Implementations[0].Args[1] = lang.Any()
 	rule.Implementations[0].Build = nil
 	i := types.IntType
 	k := must(checker.Resolve(testOp, i, i))
@@ -44,5 +45,25 @@ func TestCodeCandidates(t *testing.T) {
 	}
 	if other := must(checker.Resolve(testOp, i, types.FloatType)); other.Form != "base" || len(checker.Candidates(other)) != 1 {
 		t.Fatal(other)
+	}
+}
+
+func TestCandidateIntrinsicNamesAreUnique(t *testing.T) {
+	for _, baseline := range []bool{false, true} {
+		rule := testRule("base", lang.Any(), lang.Any())
+		variant := code.Implementation{Name: "test.variant", Form: "first", Args: lang.Args(lang.Any(), lang.Any()),
+			Build: func(base *code.Binding) lang.CallFunc { return base.Apply }}
+		if baseline {
+			variant.Name = "test.rule.base"
+			rule.Implementations = []code.Implementation{variant}
+		} else {
+			other := variant
+			other.Form = "second"
+			rule.Implementations = []code.Implementation{variant, other}
+		}
+		checker := must(code.NewRegistry(nil, rule)).Checker()
+		if _, err := checker.Resolve(testOp, types.IntType, types.IntType); err == nil {
+			t.Fatalf("accepted duplicate intrinsic names (baseline=%v)", baseline)
+		}
 	}
 }

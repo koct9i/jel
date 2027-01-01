@@ -29,7 +29,7 @@ Each `Get(ctx)` makes a fresh read. To use a scalar with a dynamic consumer,
 `store.WrapScalar(minimum)` returns a `store.Scalar[any]` with the same schema.
 
 Scalar schemas include Bool, Int, Float, Decimal, Number, Str, Timestamp,
-Duration, Null, Unit, Type and nominal types with a scalar representation.
+Duration, Null, None, Type and nominal types with a scalar representation.
 Use `memory.NewScalar[any](types.NullType, nil)` for an explicit null.
 Map keys must be concrete values so the store can index them at construction.
 
@@ -76,9 +76,9 @@ Missing keys, `Keys` and `Len` never invoke it. Both constructors return
 `store.SizedMap[K, V]`. For a nil slice, supply the type arguments explicitly,
 as in `memory.NewMap[string, int64](schema, nil)`.
 
-`Lookup` returns a `store.Option[V]` and an error. The option distinguishes
+`Lookup` returns a `store.Opt[V]` and an error. The opt distinguishes
 a missing key from a present zero value. For a map of optional values,
-`result.Get()` reports key presence and the returned option's `Get()` reports
+`result.Get()` reports key presence and the returned opt's `Get()` reports
 payload presence. For example, `store.None[any]()` and `store.Some[any](nil)`
 represent an absent payload and a present null.
 
@@ -134,7 +134,7 @@ for _, c := range collections {
 }
 ```
 
-`Wrapper.Lookup(ctx, key)` accepts `any` and returns a `store.Option[any]`
+`Wrapper.Lookup(ctx, key)` accepts `any` and returns a `store.Opt[any]`
 and an error. Use the source's Go key type, including `int64` for arrays.
 An incompatible key or a source without lookup support returns an error.
 The AST accepts both built-in backends directly. Wrap a custom typed

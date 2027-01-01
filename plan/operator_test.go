@@ -25,28 +25,28 @@ func TestOperators(t *testing.T) {
 		{`1e2 - 2 * 0.5`, "float", "99"},
 		{`-(1.25) : float`, "float", "-1.25"},
 		{`-0`, "float", "-0"},
-		{`2.5 > 2 and 2 < 2.5 and 1.0 = 1`, "bool", "true"},
+		{`2.5 > 2 and 2 < 2.5 and 1.0 == 1`, "bool", "true"},
 		{`[1,2,3] * 0.5`, "list<float>", "[0.5,1,1.5]"},
 		{`2 - [1.25, 2.75]`, "list<float>", "[0.75,-0.75]"},
 		{`[1,2] + [0.5,1.5]`, "list<float>", "[1.5,3.5]"},
-		{`[1.0,2.5] = [1,2]`, "list<bool>", "[true,false]"},
+		{`[1.0,2.5] == [1,2]`, "list<bool>", "[true,false]"},
 		{`[1,2,3][$ > 1.5].($ / 2.0)`, "list<float>", "[1,1.5]"},
 		{`-[1.0,2.25]`, "list<float>", "[-1,-2.25]"},
 		{`-7 % 3`, "int", "-1"},
 		{`-9223372036854775808 % -1`, "int", "0"},
 		{`-9223372036854775808 * 1`, "int", "-9223372036854775808"},
 		{`2 <= 2 and 3 > 2 and 1 != 2`, "bool", "true"},
-		{`"a" < "b" and "c" = "c"`, "bool", "true"},
-		{`false != true and null = null`, "bool", "true"},
+		{`"a" < "b" and "c" == "c"`, "bool", "true"},
+		{`false != true and null == null`, "bool", "true"},
 		{`true or 1 / 0 > 0`, "bool", "true"},
-		{`[1,2,3,4][$ % 2 = 0].($ * $)`, "list<int>", "[4,16]"},
+		{`[1,2,3,4][$ % 2 == 0].($ * $)`, "list<int>", "[4,16]"},
 		{`10 - [1,2,3] * [3,4,5]`, "list<int>", "[7,2,-5]"},
 		{`[9,6] / [3,2]`, "list<int>", "[3,3]"},
 		{`[1,2,3] + 2`, "list<int>", "[3,4,5]"},
 		{`-([1,2] - 2)`, "list<int>", "[1,0]"},
 		{`["abc","xyz"] >= "b"`, "list<bool>", "[false,true]"},
 		{`not ([1,2] < 2)`, "list<bool>", "[false,true]"},
-		{`[true,false] = false`, "list<bool>", "[false,true]"},
+		{`[true,false] == false`, "list<bool>", "[false,true]"},
 		{`[null] != null`, "list<bool>", "[false]"},
 		{`[] + 1`, "list<int>", "[]"},
 		{`([] : list<int>) >= []`, "list<bool>", "[]"},
@@ -55,7 +55,7 @@ func TestOperators(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			tree := parse(t, tc.source)
 			for _, input := range []*expr.Tree{tree, decode(t, canonical(t, tree))} {
-				p, err := plan.Compile(input, types.NeverType, nil, code.Registry{})
+				p, err := plan.Compile(input, nil, nil, code.Registry{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -75,8 +75,8 @@ func TestOperators(t *testing.T) {
 }
 
 func TestOperatorErrors(t *testing.T) {
-	for _, source := range []string{`1 = "1"`, `"a" + "b"`, `true < false`, `[1,"2"] * 3`, `[[1]] + 2`, `[1,2][[true,false]]`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil {
+	for _, source := range []string{`1 == "1"`, `"a" + "b"`, `true < false`, `[1,"2"] * 3`, `[[1]] + 2`, `[1,2][[true,false]]`} {
+		if _, err := plan.Compile(parse(t, source), nil, nil, code.Registry{}); err == nil {
 			t.Errorf("accepted %s", source)
 		}
 	}
@@ -98,7 +98,7 @@ func TestOperatorErrors(t *testing.T) {
 		{"[1] - [2,3]", "list lengths differ"},
 		{"1 / [1,0,2]", "list index 1"},
 	} {
-		p, err := plan.Compile(parse(t, tc.source), types.NeverType, nil, code.Registry{})
+		p, err := plan.Compile(parse(t, tc.source), nil, nil, code.Registry{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,12 +171,12 @@ func TestStoredListOperators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = plan.Compile(parse(t, "$ + $right"), schema, map[string]expr.Type{"right": schema}, code.Registry{})
+	p, err = plan.Compile(parse(t, "$ + $right"), schema, map[string]types.Type{"right": schema}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls = 0
-	if got, err := p.EvalContext(ctx, a, expr.Record{"right": right}); got != nil || !errors.Is(err, failure) || calls != 2 {
+	if got, err := p.EvalContext(ctx, a, types.Record{"right": right}); got != nil || !errors.Is(err, failure) || calls != 2 {
 		t.Fatal(got, err, calls)
 	}
 }
@@ -197,11 +197,11 @@ func TestMixedStoredOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := plan.Compile(parse(t, "$ * $scale"), schema, map[string]expr.Type{"scale": types.FloatType}, code.Registry{})
+	p, err := plan.Compile(parse(t, "$ * $scale"), schema, map[string]types.Type{"scale": types.FloatType}, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := p.EvalContext(t.Context(), a, expr.Record{"scale": scale})
+	v, err := p.EvalContext(t.Context(), a, types.Record{"scale": scale})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestMixedStoredOperands(t *testing.T) {
 
 func TestFloatLiteralSpelling(t *testing.T) {
 	tree := parse(t, "1.2500e+1")
-	p, err := plan.Compile(tree, types.NeverType, nil, code.Registry{})
+	p, err := plan.Compile(tree, nil, nil, code.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}

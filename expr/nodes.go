@@ -26,7 +26,6 @@ type Bool struct {
 
 type Null struct{ Info }
 type None struct{ Info }
-type Unit struct{ Info }
 
 type ListExpr struct {
 	Info
@@ -102,10 +101,11 @@ type Parameter struct {
 	Context bool     // also bind the current context, $
 }
 
-// Guard checks raw bindings without reading stored scalars, then evaluates
-// exactly one branch. A native capture is an Int or a partial with one Int capture.
+// Guard applies a named Bool predicate to raw bindings without reading stored
+// scalars, then evaluates exactly one branch. The predicate owns its semantics.
 type Guard struct {
 	Info
+	Predicate  string
 	Checks     []*Ref
 	Then, Else Expr
 }

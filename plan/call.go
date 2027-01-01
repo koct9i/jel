@@ -70,6 +70,14 @@ func (c *compilation) withInputs(e expr.Expr, inputs []types.Type, result ...typ
 }
 
 func (c *compilation) ascribe(e expr.Expr, want types.Type) (*lang.Implementation, error) {
+	if n, ok := e.(*expr.ListExpr); ok && len(n.Items) == 0 && want.Kind() == types.KindList {
+		n.SetType(want)
+		return nil, want.Check()
+	}
+	if n, ok := e.(*expr.MapExpr); ok && want.Kind() == types.KindMap {
+		_, err := c.checkMap(n, want)
+		return nil, err
+	}
 	var inputs []types.Type
 	sig, isFunc := want.(*types.FuncType)
 	if isFunc {
@@ -151,7 +159,7 @@ func (c *compilation) bindCall(n *expr.Call, inputs []types.Type) (types.Type, e
 			partial = true
 			continue
 		}
-		if i < len(params) && params[i].Kind() == types.KindFunc {
+		if i < len(params) {
 			c.state(n).views[i], err = c.ascribe(e, params[i])
 			args[i] = params[i]
 		} else {

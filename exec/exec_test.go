@@ -13,9 +13,9 @@ import (
 	"github.com/koct9i/jel/types"
 )
 
-func lookup(t *testing.T, op code.Op, args ...types.Type) *exec.Executor {
+func lookup(t *testing.T, op lang.Op, args ...types.Type) *exec.Executor {
 	t.Helper()
-	e, err := exec.Lookup(op, args...)
+	e, err := exec.LookupWith(code.Registry{}, op, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestLookup(t *testing.T) {
 	a := types.ListOf(i)
 	v := types.List{int64(2), int64(5)}
 	for _, tc := range []struct {
-		op     code.Op
+		op     lang.Op
 		args   []types.Type
 		result types.Type
 		input  []any
@@ -42,7 +42,7 @@ func TestLookup(t *testing.T) {
 		{lang.OpSub, []types.Type{a, i}, a, []any{v, int64(1)}, types.List{int64(1), int64(4)}},
 		{lang.OpSub, []types.Type{i, a}, a, []any{int64(1), v}, types.List{int64(-1), int64(-4)}},
 		{lang.OpEq, []types.Type{a, a}, types.ListOf(b), []any{v, v}, types.List{true, true}},
-		{lang.OpAdd, []types.Type{types.ListOf(types.NeverType), i}, a, []any{types.List{}, int64(1)}, types.List{}},
+		{lang.OpAdd, []types.Type{types.ListOf(types.IntType), i}, a, []any{types.List{}, int64(1)}, types.List{}},
 	} {
 		e := lookup(t, tc.op, tc.args...)
 		if !e.Type().Equal(tc.result) {
@@ -59,7 +59,7 @@ func TestLookupRejectsUnsupportedSignatures(t *testing.T) {
 	i := types.IntType
 	id := types.Nominal("ID", i)
 	for _, tc := range []struct {
-		op   code.Op
+		op   lang.Op
 		args []types.Type
 	}{
 		{lang.OpAdd, nil}, {lang.OpAdd, []types.Type{i}}, {lang.OpAdd, []types.Type{i, i, i}},
@@ -69,7 +69,7 @@ func TestLookupRejectsUnsupportedSignatures(t *testing.T) {
 		{lang.OpMul, []types.Type{types.ListOf(types.ListOf(i)), i}},
 		{lang.OpFilter, []types.Type{types.ListOf(i), i}},
 	} {
-		if got, err := exec.Lookup(tc.op, tc.args...); err == nil || got != nil {
+		if got, err := exec.LookupWith(code.Registry{}, tc.op, tc.args...); err == nil || got != nil {
 			t.Errorf("accepted %s %v", tc.op, tc.args)
 		}
 	}
@@ -109,8 +109,8 @@ func TestFuncExecutor(t *testing.T) {
 	if err != nil || e == nil {
 		t.Fatal(e, err)
 	}
-	if !e.Type().Equal(types.IntType) || e.Code() != nil {
-		t.Fatal("unexpected function metadata", e.Type(), e.Code())
+	if !e.Type().Equal(types.IntType) {
+		t.Fatal("unexpected function metadata", e.Type())
 	}
 	for _, offset := range []int64{2, 5} {
 		ctx := context.WithValue(t.Context(), contextKey{}, offset)
@@ -165,7 +165,7 @@ func TestLogicalOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []code.Op{lang.OpAnd, lang.OpOr} {
+	for _, op := range []lang.Op{lang.OpAnd, lang.OpOr} {
 		e := lookup(t, op, types.BoolType, types.BoolType)
 		stop := op == lang.OpOr
 		for _, operand := range []any{right, s} {
@@ -183,7 +183,11 @@ func TestLogicalOperands(t *testing.T) {
 func TestNavigation(t *testing.T) {
 	ctx := t.Context()
 	row := types.RecordOf(map[string]types.Type{"age": types.IntType})
-	field, err := exec.LookupField(types.ListOf(row), "age")
+	fn, err := code.LookupField(types.ListOf(row), "age")
+	if err != nil {
+		t.Fatal(err)
+	}
+	field, err := exec.New(fn)
 	if err != nil {
 		t.Fatal(err)
 	}

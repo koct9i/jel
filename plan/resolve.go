@@ -196,8 +196,8 @@ func (c *compilation) resolve(e expr.Expr, s scope) (expr.Expr, error) {
 			return nil, err
 		}
 		out = &expr.Field{Base: base, Name: n.Name}
-	case *expr.Int, *expr.Str, *expr.Bool, *expr.Null, *expr.Unit, *expr.OperatorRef, *expr.Blank, *expr.Guard,
-		*expr.ListExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Call:
+	case *expr.Int, *expr.Str, *expr.Bool, *expr.Null, *expr.None, *expr.OperatorRef, *expr.Blank, *expr.Guard,
+		*expr.ListExpr, *expr.TupleExpr, *expr.RecordExpr, *expr.MapExpr, *expr.Binary, *expr.Unary, *expr.Logical, *expr.Call:
 		children := expr.Children(e)
 		for i, child := range children {
 			x, err := c.resolve(child, s)

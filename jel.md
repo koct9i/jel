@@ -85,18 +85,24 @@ Jel retains JSONata-inspired syntax but does not promise source or semantic comp
 | `int`, `float`, `decimal` | Proposed numeric families, with distinct arithmetic semantics. |
 | `number` | Abstract numeric type covering the supported numeric families. |
 | `str` | Text. |
-| `null` | Explicit JSON null; its sole value is `null`. |
-| `unit` | Exactly one value, `unit`; useful for representing presence without payload. |
+| `null` | Null pointer, also represented by JSON null. |
+| `none` | Absence: no value is present. |
 | `timestamp`, `duration` | Time coordinates and displacements. |
 | `record` | Named fields with potentially heterogeneous types. |
 | `tuple<A, B, ...>` | Fixed-length heterogeneous product. |
 | `list<V>` | Ordered, positional collection of values. |
 | `bag<V>` | Unordered collection retaining multiplicity. |
 | `map<K, V>` | Finite collection with unique keys of type `K` and associated values of type `V`. |
-| `option<V>` | A present value or explicit absence. |
+| `opt<V>` | A present value or explicit absence. |
 | `func<A, R>` | Callable mapping defined for arguments of type `A`, subject to ordinary evaluation errors. |
 | `type` | First-class descriptor of a semantic type. |
-| `any`, `never` | Broad unknown/top type and uninhabited bottom type, respectively. |
+| `any` | Any value, with no narrower static guarantee. |
+
+`none` and `null` are distinct singleton types. `unit` and `never` are removed.
+An empty List defaults to `list<any>` and specializes from an expected type or
+operator context. An empty Map needs an expected Map schema or an annotation,
+for example `map {} : set<str>`. `tuple<>` is the empty Tuple type; `func<(), R>`
+has no arguments; a unary empty-Tuple argument uses `func<tuple<tuple<>>, R>`.
 
 The exact numeric representations and the status of `bag` as a primitive or library abstraction remain open.
 `list`, `record` and `map` have distinct public semantics even when they can be encoded in terms of one another.
@@ -112,7 +118,7 @@ A Record describes an entity or structured value. Field names identify the meani
 A Map describes a family of values indexed by keys. Keys identify members of the family; all values conform to a common value type (possibly a union or `any`).
 
 ```jel
-map {"alice" => 30, "bob" => 25}
+map {"alice": 30, "bob": 25}
 ```
 
 A JSON object is imported as a Record by default.
@@ -121,7 +127,7 @@ A Map can use non-string keys and need not be representable as a JSON object.
 
 ### 2.3 Absence, null, emptiness and errors
 
-`option<V>` is a tagged sum, with constructors conceptually named `Some(v)` and `None` (`none` in examples). An option is not a sequence, and absence is not an implicit conversion to null or an empty collection.
+`opt<V>` is a tagged sum, with constructors conceptually named `Some(v)` and `None` (`none` in examples). An opt is not a sequence, and absence is not an implicit conversion to null or an empty collection.
 
 | Expression or condition | Meaning |
 | --- | --- |
@@ -129,14 +135,17 @@ A Map can use non-string keys and need not be representable as a JSON object.
 | `Some(null)` | A value is present, and that value is null. |
 | `[]` | An empty List. |
 | `map {}` | An empty Map, with types inferred from context or explicitly provided. |
-| `unit` | A present value carrying no information. |
 | `0` | A numeric value. |
 | `NaN` | An exceptional floating-point value, if supported. |
 | Evaluation error | An invalid operation or failed requirement; not an ordinary absent value. |
 
-For `map<K, option<V>>`, looking up a missing key yields `None`; looking up an existing key with value `None` yields `Some(None)`. Neither mapping nor serialization may silently erase this distinction.
+For `map<K, opt<V>>`, looking up a missing key yields `None`; looking up an existing key with value `None` yields `Some(None)`. Neither mapping nor serialization may silently erase this distinction.
 
-Options are not implicitly unwrapped or lifted through arbitrary operators in the initial design. A program must handle absence explicitly, using matching, `unwrap`, `orElse`, or another operation with a declared missing-value policy.
+`value == none` tests absence; `value != none` tests presence. A present null
+is not absent. Bare null is not implicitly wrapped into an Opt. The `none`
+literal has type `none` and is assignable to any `opt<T>`.
+
+Opts are not implicitly unwrapped or lifted through arbitrary operators in the initial design. A program must handle absence explicitly, using matching, `unwrap`, `orElse`, or another operation with a declared missing-value policy.
 
 ### 2.4 Collection semantics
 
@@ -149,7 +158,7 @@ Options are not implicitly unwrapped or lifted through arbitrary operators in th
 | Map | Explicit key | Unspecified unless guaranteed | Keys unique; values may repeat |
 
 A Bag preserves repeated values, not the identities of individual occurrences.
-A Set is represented by `map<K, unit>`; it requires keyable elements.
+A Set is represented by `map<K, null>`; it requires keyable elements.
 
 ## 3. Expressions and navigation
 
@@ -159,7 +168,7 @@ Jel inherits JSONata-style variables, path expressions, predicates, function lit
 
 ```jel
 (
-    $active := .users[.active = true];
+    $active := .users[.active];
     $active.{id: .id, name: .name}
 )
 ```
@@ -167,7 +176,7 @@ Jel inherits JSONata-style variables, path expressions, predicates, function lit
 A block evaluates to its final expression. Variable bindings are immutable within the core language.
 
 Bare names resolve in the builtin namespace: `map`, `reduce` and `int` are
-first-class values, and `true`, `false`, `null` and `unit` are immutable builtin
+first-class values, and `true`, `false`, `null` and `none` are immutable builtin
 constants. `$name` refers to a lexical or external variable, with the existing
 builtin fallback when that variable is unbound. Bare names bypass lexical
 shadowing. `$` denotes the current input or collection item; its fields always
@@ -213,10 +222,10 @@ $users.name
 
 Rules:
 
-- A required Record field has its declared type. An optional field access returns `option<T>`.
+- A required Record field has its declared type. An optional field access returns `opt<T>`.
 - An unknown field of a closed Record is a type error; access to an open or dynamic Record may require a runtime check or a dynamic field-access operation.
 - Projection over a List preserves the length and positions. Projection over a Map preserves its support, key type and any traversal order.
-- Optional projected values remain explicit options, rather than disappearing from the collection.
+- Optional projected values remain explicit opts, rather than disappearing from the collection.
 - Nested collections do not implicitly flatten or recursively descend through arbitrary levels. Explicit transformations express changes in nesting.
 
 ### 3.3 Predicates and construction
@@ -232,14 +241,22 @@ The latter predicate tests each Map value. A key-dependent predicate can use the
 
 Record and List construction use JSON-like syntax. A Tuple is an ordered
 product written `(a, b)`, distinct from a List. A singleton uses `(a,)`;
-`()` denotes Unit. Map construction uses provisional `map {key => value, ...}` syntax. Duplicate Record fields and duplicate Map keys are errors unless an explicitly defined construction operation resolves them.
+`()` denotes the empty Tuple. Map construction uses `map {key: value, ...}` syntax. Duplicate Record fields and duplicate Map keys are errors unless an explicitly defined construction operation resolves them.
+
+Map keys are expressions; string keys use quotes. The first `:` at entry
+level separates its key and value. Parenthesize a type-ascribed key, as in
+`map {($key : int): $value}`. A value can carry an ordinary type ascription.
+
+Map, List and Tuple literals allow an optional trailing comma, for example
+`map {"a": 1,}`, `[1, 2,]` and `(1, 2,)`. A singleton Tuple requires its comma:
+`(value,)`.
 
 No ordinary navigation, construction or filter operation unwraps a singleton collection. Flattening, positional indexing and selection by coordinate are separate operations.
 
 ### 3.4 Composition and pipelines
 
 ```jel
-.orders[.status = "completed"]
+.orders[.status == "completed"]
     .(.quantity * .price)
     ~> sum()
 ```
@@ -279,7 +296,7 @@ The following properties hold:
 - Every key in the support has exactly one value.
 - Keys are immutable and have stable, exact key equality.
 - The support is a set, not a bag.
-- Values can be any valid value of the declared value type, including nested Maps and explicit options.
+- Values can be any valid value of the declared value type, including nested Maps and explicit opts.
 - No traversal order is implied by the base `map` type.
 - Empty Maps retain their key and value types, including dimension schemas.
 - The support is logically finite even if entries are computed lazily or fetched remotely.
@@ -305,17 +322,17 @@ Floating-point key behavior requires a deliberate policy. A conservative initial
 
 ### 4.3 Lookup and enumeration
 
-The primary lookup operation returns an option:
+The primary lookup operation returns an opt:
 
 ```text
-lookup<K: Key, V>(map<K, V>, K) -> option<V>
+lookup<K: Key, V>(map<K, V>, K) -> opt<V>
 keys<K, V>(map<K, V>)            -> set<K>
 values<K, V>(map<K, V>)          -> bag<V>
 count<K, V>(map<K, V>)           -> int
 containsKey<K, V>(map<K, V>, K)  -> bool
 ```
 
-Here `set<K> = map<K, unit>` is an alias, not a separate keyed collection type.
+Here `set<K> = map<K, null>` is an alias, not a separate keyed collection type.
 Enumeration of an unordered Map carries no positional guarantee.
 `entries` may expose a key-preserving Map of entry records; conversion to an ordered List requires an order or an explicitly selected enumeration policy.
 
@@ -327,7 +344,7 @@ A complete Map application `m(k)` is equivalent to `lookup(m, k)`. Missing keys 
 | Concept | Representation |
 | --- | --- |
 | Dictionary | `map<str, V>` |
-| Set | `map<K, unit>` |
+| Set | `map<K, null>` |
 | Multimap | `map<K, bag<V>>` or `map<K, list<V>>` |
 | Indexed table | `map<PrimaryKey, record>` |
 | Time series | `map<timestamp, V>` |
@@ -336,7 +353,7 @@ A complete Map application `m(k)` is equivalent to `lookup(m, k)`. Missing keys 
 | Sparse matrix | `map<{row: int, col: int}, V>` |
 | Histogram | `map<Bucket, int>` |
 | Grouped collection | `map<GroupKey, map<K, V>>` |
-| Zero-dimensional collection | `map<unit, V>` |
+| Zero-dimensional collection | `map<null, V>` |
 
 These representations share the same algebra. A particular application may impose additional constraints, such as a complete grid, nonoverlapping histogram buckets or an implicit zero outside a sparse matrix's support. Such semantics MUST be declared; they are not properties of all Maps.
 
@@ -377,7 +394,7 @@ This draft uses the following provisional convention:
 - A nominal or explicitly opaque key type may encapsulate a structured coordinate without exposing its fields as separate dimensions.
 - Named dimension order is not part of key identity. Projection and matching operate on dimension identities, not declaration order.
 - Open Record or arbitrary label-set keys support exact whole-key lookup initially; named-dimensional projection and joins require a known schema or an explicit matching contract.
-- The zero-dimensional key type is `unit`. A zero-dimensional Map has either no entries or one entry at `unit`.
+- The zero-dimensional key type is `null`. A zero-dimensional Map has either no entries or one entry at `null`.
 
 Dimension declarations and the exact syntax for annotating identities remain open. The key schema is part of the Map's semantic type, not inferred afresh from its current values.
 
@@ -388,7 +405,7 @@ Every dimension supplies equality and a valid coordinate domain. Other capabilit
 | Capability | Conceptual operation | Meaning |
 | --- | --- | --- |
 | `Equatable` / `Key` | `equal(a, b) -> bool` | Stable coordinate identity. |
-| `PartialOrder` | `comparePartial(a, b) -> option<Ordering>` | Coordinates may be incomparable. |
+| `PartialOrder` | `comparePartial(a, b) -> opt<Ordering>` | Coordinates may be incomparable. |
 | `Ordered` | `compare(a, b) -> Ordering` | A total semantic order. |
 | `Discrete` | `next(a)`, `previous(a)` | Adjacent coordinates, if defined. |
 | `Metric<D>` | `distance(a, b) -> D` | Nonnegative distance in a distance type `D`. |
@@ -477,7 +494,7 @@ exclude<K, V>(map<K, V>, set<K>) -> map<K, V>
 rekey<K, L: Key, V>(map<K, V>, (K, V) -> L) -> map<L, V>
 ```
 
-A value transformation returning `option<R>` produces `map<K, option<R>>`, not a smaller Map. Removing absent results is a distinct operation, for example `compact(m)`, which retains only `Some` entries and unwraps their values.
+A value transformation returning `opt<R>` produces `map<K, opt<R>>`, not a smaller Map. Removing absent results is a distinct operation, for example `compact(m)`, which retains only `Some` entries and unwraps their values.
 
 ### 6.2 Rekeying and collisions
 
@@ -495,7 +512,7 @@ Grouping by a subset `A` of dimensions partitions the existing entries. If `K` h
 groupByDimensions(map<A + B, V>, A) -> map<A, map<B, V>>
 ```
 
-Here `A + B` denotes the union of disjoint dimension schemas, not value arithmetic. A group exists precisely when at least one original key projects to that group. The inner keys retain the remaining dimensions. An empty dimension schema is represented by `unit`.
+Here `A + B` denotes the union of disjoint dimension schemas, not value arithmetic. A group exists precisely when at least one original key projects to that group. The inner keys retain the remaining dimensions. An empty dimension schema is represented by `null`.
 
 ```jel
 $cpu : map<{region: Region, host: Hostname, time: timestamp}, float>
@@ -519,7 +536,7 @@ sumOver($cpu, ["host"])
 // map<{region: Region, time: timestamp}, float>
 ```
 
-Dimensional reduction is closed over Maps: eliminating every dimension produces `map<unit, R>`, not a scalar. Under the observed-group rule, reducing all dimensions of an empty Map yields an empty zero-dimensional Map. An ordinary reduction over an empty collection follows the aggregator's explicit empty-input contract: for example, sum may return its typed additive identity, while minimum may return `None`.
+Dimensional reduction is closed over Maps: eliminating every dimension produces `map<null, R>`, not a scalar. Under the observed-group rule, reducing all dimensions of an empty Map yields an empty zero-dimensional Map. An ordinary reduction over an empty collection follows the aggregator's explicit empty-input contract: for example, sum may return its typed additive identity, while minimum may return `None`.
 
 Aggregations over unordered Maps require order-independent semantics. Associative and commutative combination with an identity supports parallel reduction; other order-independent aggregators can also be supported. A sequential fold requires a specified order. Numeric rounding, overflow, NaN and missing-value handling must be part of an aggregator's contract.
 
@@ -532,7 +549,7 @@ support(restrict(A, keys(B))) = support(A) ∩ support(B)
 support(exclude(A, keys(B)))  = support(A) − support(B)
 ```
 
-`merge(A, B, resolve)` combines entries at the union of supports. For an overlapping key, `resolve` determines the resulting value. A merge without a resolver requires disjoint supports. Set union is a special case where the payload is always `unit` and there is no meaningful value conflict.
+`merge(A, B, resolve)` combines entries at the union of supports. For an overlapping key, `resolve` determines the resulting value. A merge without a resolver requires disjoint supports. Set union is a special case where the payload is always `null` and there is no meaningful value conflict.
 
 A merge differs from an alignment: merge selects or combines values into one value type, while alignment retains the corresponding operands for a subsequent operation.
 
@@ -556,17 +573,17 @@ Let `A : map<K, X>` and `B : map<K, Y>`, with supports `S_A` and `S_B`. Exact ke
 | --- | --- | --- | --- |
 | `exact` | `S_A` | `tuple<X, Y>` | `S_A = S_B` |
 | `inner` | `S_A ∩ S_B` | `tuple<X, Y>` | None |
-| `outer` | `S_A ∪ S_B` | `tuple<option<X>, option<Y>>` | None |
-| `left` | `S_A` | `tuple<X, option<Y>>` | None |
-| `right` | `S_B` | `tuple<option<X>, Y>` | None |
+| `outer` | `S_A ∪ S_B` | `tuple<opt<X>, opt<Y>>` | None |
+| `left` | `S_A` | `tuple<X, opt<Y>>` | None |
+| `right` | `S_B` | `tuple<opt<X>, Y>` | None |
 
 All policies require compatible key schemas. Exact alignment checks actual supports, not only key types. Type equality does not imply that two Maps contain the same keys.
 
 Example:
 
 ```jel
-$a := map {"a" => 10, "b" => 20, "c" => 30};
-$b := map {"b" => 2,  "c" => 3,  "d" => 4};
+$a := map {"a": 10, "b": 20, "c": 30};
+$b := map {"b": 2,  "c": 3,  "d": 4};
 ```
 
 | Key | A | B | Inner alignment | Outer alignment |
@@ -584,12 +601,12 @@ Exact alignment fails. Left alignment retains `a`, `b`, `c` with optional B valu
 
 ```jel
 zipWith($a, $b, "inner", func($x, $y) { $x + $y })
-// map {"b" => 22, "c" => 33}
+// map {"b": 22, "c": 33}
 
 zipWith($a, $b, "outer", func($x, $y) {
     orElse($x, 0) + orElse($y, 0)
 })
-// map {"a" => 10, "b" => 22, "c" => 33, "d" => 4}
+// map {"a": 10, "b": 22, "c": 33, "d": 4}
 ```
 
 The second expression explicitly chooses zero as the default. Neither alignment nor ordinary numeric arithmetic makes that assumption.
@@ -665,19 +682,19 @@ Broadcasting is a many-to-one lookup that preserves the target support.
 broadcast(map<A, V>, set<A + B>) -> map<A + B, V>
 ```
 
-For each target key `t`, evaluate the source Map at the projection of `t` onto `A`. A strict broadcast fails if any projected target coordinate is absent. Extra source keys need not be used. An optional broadcast returns `map<A + B, option<V>>`; an inner broadcast may drop unmatched target entries if explicitly requested.
+For each target key `t`, evaluate the source Map at the projection of `t` onto `A`. A strict broadcast fails if any projected target coordinate is absent. Extra source keys need not be used. An optional broadcast returns `map<A + B, opt<V>>`; an inner broadcast may drop unmatched target entries if explicitly requested.
 
 Example:
 
 ```jel
 $used := map {
-    {region: "eu", host: "a"} => 20.0,
-    {region: "eu", host: "b"} => 40.0,
-    {region: "us", host: "c"} => 30.0
+    {region: "eu", host: "a"}: 20.0,
+    {region: "eu", host: "b"}: 40.0,
+    {region: "us", host: "c"}: 30.0
 };
 $capacity := map {
-    {region: "eu"} => 200.0,
-    {region: "us"} => 100.0
+    {region: "eu"}: 200.0,
+    {region: "us"}: 100.0
 };
 $used / broadcast($capacity, keys($used))
 // {eu,a}: 0.1; {eu,b}: 0.2; {us,c}: 0.3
@@ -798,16 +815,16 @@ A Map is a callable value with a finite, known, enumerable support. An ordinary 
 
 ```text
 func<K, V>  implements Callable<K, V>
-map<K, V>       implements Callable<K, option<V>> and Enumerable
+map<K, V>       implements Callable<K, opt<V>> and Enumerable
 ```
 
 A total function is total at the level of its declared application contract; ordinary evaluation errors, divergence and resource limits are not ruled out merely by its type.
 
-A partial mapping from `K` to `V` can be represented by `func<K, option<V>>`. The operation using the function specifies whether `None` means an undefined mapping or an absent payload. A Map with optional payloads returns `option<option<V>>` on lookup, with the outer option indicating key presence.
+A partial mapping from `K` to `V` can be represented by `func<K, opt<V>>`. The operation using the function specifies whether `None` means an undefined mapping or an absent payload. A Map with optional payloads returns `opt<opt<V>>` on lookup, with the outer opt indicating key presence.
 
 ```jel
-$population("Amsterdam")      // option<int> for a map<str, int>
-$temperature($t)              // option<float> for a map<timestamp, float>
+$population("Amsterdam")      // opt<int> for a map<str, int>
+$temperature($t)              // opt<float> for a map<timestamp, float>
 $f(3)                         // value of a regular function
 ```
 
@@ -852,7 +869,7 @@ Sampling or tabulation converts a callable into a Map on a specified finite targ
 sample(set<K>, func<K,V>) -> map<K,V>
 ```
 
-Sampling a `func<K, option<V>>` preserves the optional payload at each coordinate. A strict sampling policy requires every requested coordinate to yield `Some` and unwraps the values into a `map<K, V>`. An inner sampling policy drops undefined coordinates.
+Sampling a `func<K, opt<V>>` preserves the optional payload at each coordinate. A strict sampling policy requires every requested coordinate to yield `Some` and unwraps the values into a `map<K, V>`. An inner sampling policy drops undefined coordinates.
 
 ### 10.4 Dimensional slicing and currying
 
@@ -860,7 +877,7 @@ For Maps with fixed named coordinate Records, complete application looks up one 
 
 ```jel
 $cpu : map<{host: Hostname, time: timestamp}, float>
-$cpu({host: $h, time: $t})  // option<float>
+$cpu({host: $h, time: $t})  // opt<float>
 $cpu({host: $h})           // map<{time: timestamp}, float>
 $cpu({time: $t})           // map<{host: Hostname}, float>
 ```
@@ -900,7 +917,7 @@ A scalar can be viewed as a constant function for pointwise operations. Overload
 An interpolation operator constructs a partial function defined on an explicitly described region of a coordinate domain:
 
 ```text
-interpolate(map<K,V>, Strategy) -> func<K, option<V>>
+interpolate(map<K,V>, Strategy) -> func<K, opt<V>>
 ```
 
 The function's behavior at sample coordinates, between sample coordinates, at boundaries, in gaps, and outside its supported region must be specified. Extrapolation is not an implicit consequence of interpolation.
@@ -1023,7 +1040,7 @@ A parameter declared only as `func<(int, int), int>` can receive addition, multi
 | `(+)(1, 2.5)` | `operator<Add>` | `int, float` | `float` |
 | `(>)(1, 2.5)` | `operator<Gt>` | `int, float` | `bool` |
 | `$double(3.5)` | `partial<operator<Mul>, _, int>` | `float` | `float` |
-| `$prices($sku)` | `map<SKU, Price>` | `SKU` | `option<Price>` |
+| `$prices($sku)` | `map<SKU, Price>` | `SKU` | `opt<Price>` |
 | `$f($x)` | `func<A, R>` | `A` | `R` |
 
 Operator application inherits the operation's existing rules. In particular, `(+)($a, $b)` and `$a + $b` for two Maps require the same key compatibility and exact support checks. For an Int and a Float, `(>)($i, $f)` uses the same exact mixed comparison as `$i > $f`.
@@ -1153,7 +1170,7 @@ type User = {
 $users : map<str, User> := ...;
 ```
 
-A field marked `?` may be absent. An optional field and a required field whose value is `option<T>` are not necessarily equivalent: the latter carries an explicit option value even when its payload is absent.
+A field marked `?` may be absent. An optional field and a required field whose value is `opt<T>` are not necessarily equivalent: the latter carries an explicit opt value even when its payload is absent.
 
 The compiler must not infer the result shape from the number of matching entries at runtime. Empty typed collections and singleton typed collections obey the same collection operations as larger collections.
 
@@ -1196,7 +1213,7 @@ Capabilities express supported operations and semantic laws. A capability is not
 function nearest<K: Key & Metric<D>, D, V>(
     m: map<K, V>,
     coordinate: K
-) -> option<V> { ... }
+) -> opt<V> { ... }
 ```
 
 This signature illustrates constraints, not a fixed declaration grammar. A practical nearest operation additionally needs rules for ties, tolerance and the empty Map.
@@ -1220,12 +1237,12 @@ Capability queries must reflect declared or established contracts. The represent
 
 ### 13.5 Operators and conversion
 
-Jel prefers explicit conversions to broad implicit coercion.
+Equality uses `==`, and inequality uses `!=`. Jel prefers explicit conversions to broad implicit coercion.
 
 ```jel
 1 + 2            // 3
 1 + "2"          // type error
-1 = "1"          // type error under strict scalar equality
+1 == "1"         // type error under strict scalar equality
 true and 1       // type error
 int(42)         // 42, checked cast
 ```
@@ -1239,15 +1256,15 @@ Runtime type checks may narrow a value only when the necessary guarantee is alre
 ### 14.1 Type values and type constructors
 
 Built-in type names use lower camel case: `int`, `str`, `list<int>`,
-`map<str, int>` and `func<int, int>`. The types of `null`, `unit` and
-type descriptors are named `null`, `unit` and `type`. Declared
+`map<str, int>` and `func<int, int>`. The types of `null`, `none` and
+type descriptors are named `null`, `none` and `type`. Declared
 nominal names and aliases retain their supplied spelling.
 
-Bare `null` and `unit` remain literal values in expressions. Their singleton
+Bare `null` and `none` remain literal values in expressions. Their singleton
 types use those same names in annotations and type arguments. Explicit
-`type<null>` and `type<unit>` literals provide the descriptors as values;
-there are no separate `nullType` or `unitType` builtin bindings. A cast uses
-the descriptor, for example `type<null>(x)` or `x ~> type<unit>`.
+`type<null>` and `type<none>` literals provide the descriptors as values;
+their descriptors use explicit type syntax. A cast uses
+the descriptor, for example `type<null>(x)` or `x ~> type<none>`.
 
 The parser distinguishes constructors by their type arguments: bare `map` is
 the builtin function, `map(values, callback)` calls it, and `map<K, V>` is a
@@ -1265,9 +1282,9 @@ type(42)             // int
 type("hello")        // str
 type([1, 2, 3])      // list<int>, if inferred with that element type
 type(null)           // type<null>
-type(unit)           // type<unit>
+type(none)           // type<none>
 type(type<null>)     // type
-type(type<unit>)     // type
+type(type<none>)     // type
 type(int)            // type
 type(type)           // type
 
@@ -1389,10 +1406,10 @@ A descriptor may expose the following structure (shown as Jel data, not JSON):
     kind: "record",
     open: false,
     fields: map {
-        "id"    => {type: str, required: true},
-        "name"  => {type: str, required: true},
-        "email" => {type: str, required: false},
-        "age"   => {type: int, required: true}
+        "id": {type: str, required: true},
+        "name": {type: str, required: true},
+        "email": {type: str, required: false},
+        "age": {type: int, required: true}
     }
 }
 ```
@@ -1400,8 +1417,8 @@ A descriptor may expose the following structure (shown as Jel data, not JSON):
 The field collection has type `map<str, FieldDescriptor>`. Ordinary Map operations query this schema:
 
 ```jel
-User.fields[.required = true]
-User.fields[.type = str]
+User.fields[.required]
+User.fields[.type == str]
 User.fields.type
 ```
 
@@ -1419,12 +1436,12 @@ Illustrative description:
 
 ```jel
 map {
-    "host" => {
+    "host": {
         identity: "infra.host",
         coordinateType: Hostname,
         capabilities: [Key]
     },
-    "time" => {
+    "time": {
         identity: "core.time",
         coordinateType: timestamp,
         capabilities: [Key, Ordered, Metric<duration>, Affine<duration>]
@@ -1448,7 +1465,7 @@ The final expression queries dimension-level semantics. A coordinate representat
 A common application descriptor exposes the argument and result contracts of Maps and functions.
 
 ```jel
-signature($population)   // str -> option<int>
+signature($population)   // str -> opt<int>
 signature(sqrt)         // float -> float (if defined with NaN semantics)
 ```
 
@@ -1476,7 +1493,7 @@ Reflection exposes public semantic signatures, not arbitrary closure contents, i
 
 The initial distinction between `is` and `validate` is important: an `list<any>` whose current elements are integers may pass actual-content validation against `list<int>` even when its existing runtime descriptor does not establish that guarantee. A successful checked narrowing may return a value with a refined descriptor. The exact return type of validation diagnostics and behavior on unevaluated data remain open.
 
-The initial API should be small; field selection and descriptor traversal are ordinary Jel operations. `=` on scalar Type values may be defined as semantic type equality, while `equalType` exposes the explicit operation.
+The initial API should be small; field selection and descriptor traversal are ordinary Jel operations. `==` and `!=` on scalar Type values use semantic type equality, preserving nominal and operator declaration identity. An explicit `equalType` reflection operation remains a possible extension.
 
 ### 14.8 Type transformations
 
@@ -1557,8 +1574,8 @@ The design favors compact JSONata-like expressions and library functions before 
 | `expr.(body)` | Contextual mapping, preserving collection shape. |
 | `{field: value}` | Record construction. |
 | `[a, b]` | List construction. |
-| `map {k => v}` | Map construction. |
-| `$m(k)` | Complete key application; returns `option<V>`. |
+| `map {k: v}` | Map construction. |
+| `$m(k)` | Complete key application; returns `opt<V>`. |
 | `$m({host: h})` | Partial dimension binding for a suitable fixed key schema. |
 | `x ~> $f(args)` | Pass `x` as the first argument of a call. |
 | `(a, b) ~> "name"` | Intrinsic call using Tuple element types. |
@@ -1643,14 +1660,14 @@ A multidimensional Map contains requests and failures per region and service. Bo
 
 ```jel
 $requests := map {
-    {region: "eu", service: "api"} => 200.0,
-    {region: "eu", service: "db"}  => 100.0,
-    {region: "us", service: "api"} => 500.0
+    {region: "eu", service: "api"}: 200.0,
+    {region: "eu", service: "db"}: 100.0,
+    {region: "us", service: "api"}: 500.0
 };
 $errors := map {
-    {region: "eu", service: "api"} => 4.0,
-    {region: "eu", service: "db"}  => 6.0,
-    {region: "us", service: "api"} => 5.0
+    {region: "eu", service: "api"}: 4.0,
+    {region: "eu", service: "db"}: 6.0,
+    {region: "us", service: "api"}: 5.0
 };
 
 // Exact alignment; no coordinate is silently dropped.
@@ -1736,7 +1753,7 @@ Spaces separate characters in the display. They are outside the alphabet.
 | `$name` | Call a named variable | `{"$sum":[[1,2,3]]}` |
 | Fixed names | Language form | `str`, `type`, `map`, `func`, `literal` |
 
-The complete fixed set is `str`, `type`, `tuple`, `guard`, `none`, `unit`,
+The complete fixed set is `str`, `type`, `tuple`, `guard`, `none`,
 `operator`, `blank`, `literal`, `record`, `func`, `block`, `map`, `and`,
 `or` and `not`. An unknown symbolic operator is a syntax error. A well-formed
 `$name` call or bare builtin reference is resolved later. Recognition is
@@ -1761,8 +1778,8 @@ In the tables, `E` stands for an expression, `s` for a literal string and `T` fo
 | `.users.(.age * 2)` | `{".()":[{".":"users"},{"*":[{".":"age"},2]}]}` | Contextual projection |
 | `-.x` | `{"-":[{".":"x"}]}` | Unary minus |
 | `.a - .b` | `{"-":[{".":"a"},{".":"b"}]}` | Subtraction |
-| `none` | `{"none":null}` | Absent option |
-| `unit` | `{"unit":null}` | Unit value |
+| `none` | `{"none":null}` | Absent opt |
+| `()` | `{"tuple":[]}` | Empty Tuple |
 
 #### Operand shapes
 
@@ -1770,7 +1787,7 @@ In the tables, `E` stands for an expression, `s` for a literal string and `T` fo
 |---|---|---|
 | `+`, `*`, `/`, `%` | `[E, E]` | Binary arithmetic |
 | `-` | `[E]` or `[E, E]` | Arity selects negation or subtraction |
-| `=`, `!=`, `<`, `<=`, `>`, `>=` | `[E, E]` | Comparison |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | `[E, E]` | Comparison |
 | `and`, `or` | `[E, E]` | Logical operators |
 | `not` | `[E]` | Logical negation |
 | `.` | `s` or `[E, s, ...]` | Current field or one or more successive field projections |
@@ -1829,8 +1846,8 @@ value as its first value argument, after any intrinsic result selector;
 its encoded argument list contains only the
 arguments written explicitly. The input is evaluated once before that callee
 and those arguments. A Str stage, including a lexical constant with a compile-time Str value,
-requires a Tuple or Unit and invokes
-the named intrinsic with the Tuple elements, or no arguments for Unit. A type
+requires a Tuple and invokes the named intrinsic with its elements. The empty
+Tuple supplies no arguments. A type
 value stage is a checked cast; a lexical constant containing that Type value
 can also be used. Runtime-dependent target names or type descriptors cannot
 supply static matching information. If a type directly follows an intrinsic stage, it
@@ -1838,7 +1855,7 @@ also supplies a result hint during matching. A known result may still be
 cast when no overload returns exactly the requested target type.
 
 ```jel
-.orders[.status = "completed"]
+.orders[.status == "completed"]
     .(.quantity * .price)
     ~> $sum()
 ```
@@ -1848,7 +1865,7 @@ cast when no overload returns exactly the requested target type.
   "~>": [
     {
       ".()": [
-        {"[]":[{".":"orders"},{"=":[{".":"status"},{"str":"completed"}]}]},
+        {"[]":[{".":"orders"},{"==":[{".":"status"},{"str":"completed"}]}]},
         {"*":[{".":"quantity"},{".":"price"}]}
       ]
     },
@@ -1950,7 +1967,7 @@ An explicit strict Map lookup followed by a function call is also supported:
 ```
 
 `require(m, key)` returns a present value or reports a missing-key error;
-ordinary Map application and `lookup` continue to return Options. Literal
+ordinary Map application and `lookup` continue to return Opts. Literal
 intrinsic signature keys determine the selected function's static type.
 `intr("Add")(1, 2)` is convenience syntax that uses static call
 argument types to complete the key. A function ascription can supply an exact
@@ -1977,8 +1994,8 @@ Use an ordinary object for a Record and `map` for a Map. Each Map entry is an or
 
 ```jel
 map {
-    {host: "a", region: "eu"} => 10,
-    {host: "b", region: "eu"} => $load
+    {host: "a", region: "eu"}: 10,
+    {host: "b", region: "eu"}: $load
 }
 ```
 
@@ -2050,11 +2067,14 @@ A binding is valid only in a binding position and cannot declare a contextual
 parameter. Parentheses used solely for grouping disappear into the tree structure.
 
 An executable guard has the form
-`{"guard":{"checks":[refs...],"then":expr,"else":expr}}`. Every check is a
-reference to a raw binding. The fast branch runs when every binding is a native
-Int or a partial with one native Int capture; otherwise the fallback runs.
-Checks never fetch stored scalar values. Exactly one branch is evaluated.
-Both branches are explicit expressions and participate in traversal and loading.
+`{"guard":{"predicate":"name","checks":[refs...],"then":expr,"else":expr}}`.
+The mandatory predicate names an intrinsic selected by the reference types and
+Bool result. Checks refer to raw bindings passed directly to that predicate.
+A true result selects the fast branch; false selects the fallback. The builtin
+`jel.guard.nativeInt.v1` recognizes native Int values or partials with one native
+Int capture without fetching stored scalars. Other predicates can express other
+backend requirements. Exactly one branch is evaluated. Both branches are
+explicit expressions and participate in traversal, preparation and loading.
 This JSON-only form preserves the fallback required by capture-sensitive fusion.
 
 ### 17.7 Type expressions
@@ -2067,7 +2087,7 @@ to embed a complete type expression as a value, and `str` for a Str literal.
 |---|---|
 | `int` | `"int"` |
 | `list<int>` | `{"list":"int"}` |
-| `option<str>` | `{"option":"str"}` |
+| `opt<str>` | `{"opt":"str"}` |
 | `map<str, int>` | `{"map":["str","int"]}` |
 | `{host: Hostname, time: timestamp}` | `{"record":{"host":"Hostname","time":"timestamp"}}` |
 | `func<int, bool>` | `{"->":["int","bool"]}` |
@@ -2192,18 +2212,18 @@ To make the specification coherent, this document chooses the following candidat
 | Implicit broadcasting | Scalars only; named-dimension broadcasting and Cartesian products explicit. |
 | Named dimensions | Closed Record keys expose named dimensions by default; qualified identities and opaque keys are possible. |
 | Open labels | Whole-key exact lookup initially; selected-label matching requires a separate contract. |
-| Options | Explicit tagged absence, including nested options; no general automatic option lifting. |
+| Opts | Explicit tagged absence, including nested opts; no general automatic opt lifting. |
 | Partial call syntax | Proper subsets of a known fixed coordinate schema produce slices; dynamic ambiguity uses an explicit operation. |
 | Map/function arithmetic | Evaluate functions on the Map support; require partial functions to cover that support by default. |
-| Func composition | Partial composition restricts the domain; strict and option-preserving alternatives are separate. |
+| Func composition | Partial composition restricts the domain; strict and opt-preserving alternatives are separate. |
 | Nested arithmetic | Lift one outer layer initially; additional nested lifting explicit. |
 | Map ordering | Unordered by default; unary operations preserve valid guarantees; ambiguous binary results do not promise order. |
-| All-dimension aggregation | Returns a `map<unit,R>`; an empty input produces no observed group. |
+| All-dimension aggregation | Returns a `map<null,R>`; an empty input produces no observed group. |
 | Key types | Stable exact equality; initially conservative floating-point key constraints. |
 | Generic variance | Candidate value covariance for immutable Maps; invariant key schema. |
 | Runtime reflection | Reified collection descriptors; distinguish existing guarantees from content validation and inference. |
 | Dynamic typing | `any` as a broad top type; narrowing or a defined dynamic boundary needed for narrower operations. |
-| Syntax | JSONata-inspired syntax with provisional `map {k => v}`, type annotations and type constructors. |
+| Syntax | JSONata-inspired syntax with provisional `map {k: v}`, type annotations and type constructors. |
 
 ### 18.3 Questions requiring further design
 

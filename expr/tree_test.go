@@ -10,8 +10,8 @@ import (
 
 func TestCloneSyntaxAndAnnotations(t *testing.T) {
 	for _, source := range []string{
-		`[none, unit, null]`,
-		`map {"a" => 1, "b" => 2}`,
+		`[none, none, null]`,
+		`map {"a": 1, "b": 2}`,
 		`$ ~> map((+)(_, 1))`,
 		`func($x: list<int>) {$x : list<int>}`,
 		`$x: int := 1; $x`,

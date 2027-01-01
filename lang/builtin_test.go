@@ -20,7 +20,7 @@ func TestBuiltinValues(t *testing.T) {
 		{"true", types.BoolType, true},
 		{"false", types.BoolType, false},
 		{"null", types.NullType, nil},
-		{"unit", types.UnitType, struct{}{}},
+		{"none", types.NoneType, types.NoneValue{}},
 	} {
 		constant, ok := lang.Builtin(tc.name)
 		if !ok || constant.Type != tc.typ || !reflect.DeepEqual(constant.Value, tc.value) {

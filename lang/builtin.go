@@ -12,7 +12,7 @@ var byBuiltin = map[string]Constant{
 	"true":  {Type: types.BoolType, Value: true},
 	"false": {Type: types.BoolType, Value: false},
 	"null":  {Type: types.NullType, Value: nil},
-	"unit":  {Type: types.UnitType, Value: struct{}{}},
+	"none":  {Type: types.NoneType, Value: types.NoneValue{}},
 }
 
 // Builtin resolves a predefined constant, function or instantiated type value.
@@ -20,7 +20,7 @@ var byBuiltin = map[string]Constant{
 func Builtin(name string) (Constant, bool) {
 	if value, ok := byBuiltin[name]; ok {
 		// Literal bindings win over their type names. Explicit type syntax
-		// provides the null and unit descriptors as expression values.
+		// provides the null and none descriptors as expression values.
 		return value, true
 	}
 	if typ, err := (types.Resolver{}).Resolve(name); err == nil {

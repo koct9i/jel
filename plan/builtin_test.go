@@ -38,30 +38,29 @@ func TestFirstClassBuiltins(t *testing.T) {
 		{`type<(int,str)>`, types.TupleOf(types.IntType, types.StrType)},
 		{`(int ~> type)(3)`, int64(3)},
 		{`type<null>`, types.NullType},
-		{`type<unit>`, types.UnitType},
+		{`type<none>`, types.NoneType},
 		{`type`, types.TypeType},
 		{`type<null>(null)`, nil},
-		{`type<unit>(unit)`, struct{}{}},
-		{`type<unit>(())`, struct{}{}},
+		{`type<none>(none)`, types.NoneValue{}},
 		{`type(type<null>)`, types.TypeType},
-		{`type(type<unit>)`, types.TypeType},
+		{`type(type<none>)`, types.TypeType},
 		{`type(null)`, types.NullType},
-		{`type(unit)`, types.UnitType},
+		{`type(none)`, types.NoneType},
 		{`type(type)`, types.TypeType},
 		{`null ~> type<null>`, nil},
-		{`unit ~> type<unit>`, struct{}{}},
+		{`none ~> type<none>`, types.NoneValue{}},
 		{`func($x:null){$x}(null)`, nil},
-		{`func($x:unit){$x}(unit)`, struct{}{}},
+		{`func($x:none){$x}(none)`, types.NoneValue{}},
 		{`type<str | null>(null)`, nil},
-		{`set<str>`, types.MapOf(types.StrType, types.UnitType)},
-		{`map<unit,str>`, types.MapOf(types.UnitType, types.StrType)},
+		{`set<str>`, types.MapOf(types.StrType, types.NullType)},
+		{`map<null,str>`, types.MapOf(types.NullType, types.StrType)},
 		{`map<str,int>`, types.MapOf(types.StrType, types.IntType)},
 		{`func<int,str>`, types.FuncOf(types.IntType, types.StrType)},
 		{`type<map<str,int>>`, types.MapOf(types.StrType, types.IntType)},
 		{`type(int)`, types.TypeType},
 		{`type(map)`, lang.OpMapEach},
-		{`[true,false,null,unit]`, types.List{true, false, nil, struct{}{}}},
-		{`[null,unit,type<null>,type<unit>]`, types.List{nil, struct{}{}, types.NullType, types.UnitType}},
+		{`[true,false,null,none]`, types.List{true, false, nil, types.NoneValue{}}},
+		{`[null,none,type<null>,type<none>]`, types.List{nil, types.NoneValue{}, types.NullType, types.NoneType}},
 		{`[int,list<int>,map]`, types.List{types.IntType, types.ListOf(types.IntType), lang.OperatorValue{Op: lang.OpMapEach}}},
 		{`$map:=func($x:int){$x+10}; (map([1],func($x:int){$x+1}), $map(1))`, types.Tuple{types.List{int64(2)}, int64(11)}},
 		{`$int:=func($x:int){$x+10}; (int(1),$int(1))`, types.Tuple{int64(1), int64(11)}},
@@ -71,12 +70,12 @@ func TestFirstClassBuiltins(t *testing.T) {
 			c := plan.Compiler{Operations: code.Registry{}}
 			source := parse(t, tc.source)
 			before := canonical(t, source)
-			p := compilePlan(t, c, source, types.NeverType)
+			p := compilePlan(t, c, source, nil)
 			for range 2 {
 				if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 					t.Fatal(got, err, tc.want)
 				}
-				p = reloadProgram(t, c, p, types.NeverType, nil)
+				p = reloadProgram(t, c, p, nil, nil)
 			}
 			if canonical(t, source) != before {
 				t.Fatal("changed source")
@@ -93,7 +92,7 @@ func TestBuiltinVariableFallbackCompatibility(t *testing.T) {
 		{`$map([1,2], (*)(_,2))`, types.List{int64(2), int64(4)}},
 		{`$reduce([1,2,3], (+))`, int64(6)},
 	} {
-		p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, tc.source), types.NeverType)
+		p := compilePlan(t, plan.Compiler{Operations: code.Registry{}}, parse(t, tc.source), nil)
 		if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Fatal(tc.source, got, err)
 		}
@@ -107,17 +106,17 @@ func TestLiteralTypeNamesValidateRuntimeCasts(t *testing.T) {
 		value any
 	}{
 		{"null", types.NullType, nil},
-		{"unit", types.UnitType, struct{}{}},
+		{"none", types.NoneType, types.NoneValue{}},
 		{"type", types.TypeType, types.IntType},
 	} {
 		c := plan.Compiler{Operations: code.Registry{}}
 		names := map[string]types.Type{"value": types.AnyType}
 		source := `$value ~> type<` + tc.name + `>`
-		p, err := c.Compile(parse(t, source), types.NeverType, names)
+		p, err := c.Compile(parse(t, source), nil, names)
 		if err != nil {
 			t.Fatal(tc.name, err)
 		}
-		p = reloadProgram(t, c, p, types.NeverType, names)
+		p = reloadProgram(t, c, p, nil, names)
 		if got, err := p.Eval(nil, types.Record{"value": tc.value}); err != nil || !reflect.DeepEqual(got, tc.value) || p.Type() != tc.typ {
 			t.Fatal(tc.name, got, err, p.Type())
 		}
@@ -131,9 +130,9 @@ func TestSingletonDescriptorsRequireTypeSyntax(t *testing.T) {
 	c := plan.Compiler{Operations: code.Registry{}}
 	for _, source := range []string{
 		`nullType`, `unitType`, `type<nullType>`, `type<unitType>`,
-		`null(null)`, `unit(unit)`, `type<null>(1)`, `type<unit>(1)`,
+		`null(null)`, `none(none)`, `type<null>(1)`, `type<none>(1)`,
 	} {
-		if _, err := c.Compile(parse(t, source), types.NeverType, nil); err == nil {
+		if _, err := c.Compile(parse(t, source), nil, nil); err == nil {
 			t.Fatal("accepted", source)
 		}
 	}
@@ -182,8 +181,8 @@ func TestDeclaredTypeValuesInBuiltinNamespace(t *testing.T) {
 	}
 	c := plan.Compiler{Types: resolver, Operations: code.Registry{}}
 	for _, source := range []string{`lower`, `app.id`, `$T:=app.id; $T`, `type(app.id) ~> type`} {
-		p := compilePlan(t, c, parse(t, source), types.NeverType)
-		p = reloadProgram(t, c, p, types.NeverType, nil)
+		p := compilePlan(t, c, parse(t, source), nil)
+		p = reloadProgram(t, c, p, nil, nil)
 		want := types.Type(id)
 		if strings.HasPrefix(source, "type") {
 			want = types.TypeType
@@ -194,11 +193,11 @@ func TestDeclaredTypeValuesInBuiltinNamespace(t *testing.T) {
 	}
 	for _, source := range []string{`lower($value)`, `$T:=app.id; $T($value)`, `$value ~> app.id`} {
 		names := map[string]types.Type{"value": types.AnyType}
-		p, err := c.Compile(parse(t, source), types.NeverType, names)
+		p, err := c.Compile(parse(t, source), nil, names)
 		if err != nil {
 			t.Fatal(source, err)
 		}
-		p = reloadProgram(t, c, p, types.NeverType, names)
+		p = reloadProgram(t, c, p, nil, names)
 		if got, err := p.Eval(nil, types.Record{"value": int64(7)}); err != nil || got != int64(7) || p.Type() != id {
 			t.Fatal(source, got, err, p.Type())
 		}

@@ -37,35 +37,50 @@ func MapRight(result types.Type, invoke, direct callimpl.Invoke) lang.CallFunc {
 // Reduce folds a list with its checked binary callback, preserving read order.
 func Reduce(invoke callimpl.Invoke) lang.CallFunc {
 	return func(run *lang.Run, _ any, args []any) (any, error) {
-		next, stop := ListReader(run.Context, args[0])
-		defer stop()
-		var acc any
-		for i := 0; ; i++ {
-			if err := run.Context.Err(); err != nil {
-				return nil, err
-			}
-			item, err, ok := next()
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				if i == 0 {
-					return nil, fmt.Errorf("cannot reduce an empty list without an initial value")
-				}
-				return acc, nil
-			}
-			x, err := lang.Read(run.Context, item)
-			if err != nil {
-				return nil, err
-			}
+		return reduce(run, args[0], func(left, right any) (any, error) { return invoke(run, args[1], left, right) })
+	}
+}
+
+// ReduceKernel reuses the checked scalar kernel's argument frame per traversal.
+func ReduceKernel(fn lang.FuncValue) lang.CallFunc {
+	return func(run *lang.Run, _ any, args []any) (any, error) {
+		values := []any{args[1], nil, nil}
+		return reduce(run, args[0], func(left, right any) (any, error) {
+			values[1], values[2] = left, right
+			return fn.Apply(run, fn, values)
+		})
+	}
+}
+
+func reduce(run *lang.Run, source any, combine func(any, any) (any, error)) (any, error) {
+	next, stop := ListReader(run.Context, source)
+	defer stop()
+	var acc any
+	for i := 0; ; i++ {
+		if err := run.Context.Err(); err != nil {
+			return nil, err
+		}
+		item, err, ok := next()
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
 			if i == 0 {
-				acc = x
-				continue
+				return nil, fmt.Errorf("cannot reduce an empty list without an initial value")
 			}
-			acc, err = invoke(run, args[1], acc, x)
-			if err != nil {
-				return nil, fmt.Errorf("list index %d: %w", i, err)
-			}
+			return acc, nil
+		}
+		x, err := lang.Read(run.Context, item)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			acc = x
+			continue
+		}
+		acc, err = combine(acc, x)
+		if err != nil {
+			return nil, fmt.Errorf("list index %d: %w", i, err)
 		}
 	}
 }
@@ -80,11 +95,11 @@ func ApplyMap(invoke callimpl.Invoke) lang.CallFunc {
 // Require returns a present map entry or reports the missing key.
 func Require(invoke callimpl.Invoke) lang.CallFunc {
 	return func(run *lang.Run, _ any, args []any) (any, error) {
-		option, err := invoke(run, args[0], args[1])
+		opt, err := invoke(run, args[0], args[1])
 		if err != nil {
 			return nil, err
 		}
-		value, present := option.(interface{ OptionValue() (any, bool) }).OptionValue()
+		value, present := opt.(interface{ OptValue() (any, bool) }).OptValue()
 		if !present {
 			return nil, fmt.Errorf("missing map key %v", args[1])
 		}

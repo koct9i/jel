@@ -30,8 +30,8 @@ func TestJSONBuiltinAndStrValues(t *testing.T) {
 		t.Run(tc.wire, func(t *testing.T) {
 			tree := decode(t, tc.wire)
 			before := canonical(t, tree)
-			p := compilePlan(t, c, tree, types.NeverType)
-			p = reloadProgram(t, c, p, types.NeverType, nil)
+			p := compilePlan(t, c, tree, nil)
+			p = reloadProgram(t, c, p, nil, nil)
 			if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatal(got, err, tc.want)
 			}
@@ -45,7 +45,7 @@ func TestJSONBuiltinAndStrValues(t *testing.T) {
 func TestStrTypeUsesStrName(t *testing.T) {
 	c := plan.Compiler{Operations: code.Registry{}}
 	for _, wire := range []string{`"string"`, `{"type":"string"}`} {
-		if _, err := c.Compile(decode(t, wire), types.NeverType, nil); err == nil || !strings.Contains(err.Error(), `"string"`) {
+		if _, err := c.Compile(decode(t, wire), nil, nil); err == nil || !strings.Contains(err.Error(), `"string"`) {
 			t.Fatal("accepted the old type name", wire, err)
 		}
 	}

@@ -16,14 +16,14 @@ func TestReflectionPreservesArgumentEvaluation(t *testing.T) {
 	calls := 0
 	failure := errors.New("argument failed")
 	registry, err := (code.Registry{}).WithIntrinsics(
-		code.Intrinsic{Name: "test.read", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.read", Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.IntType),
 			Apply: func(*lang.Run, any, []any) (any, error) {
 				calls++
 				return int64(3), nil
 			},
 		}},
-		code.Intrinsic{Name: "test.fail", Func: lang.FuncValue{
+		lang.Intrinsic{Name: "test.fail", Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.IntType),
 			Apply:     func(*lang.Run, any, []any) (any, error) { return nil, failure },
 		}},
@@ -34,11 +34,11 @@ func TestReflectionPreservesArgumentEvaluation(t *testing.T) {
 	c := plan.Compiler{Operations: registry}
 	for _, source := range []string{`type("test.read"())`, `$reflect:=type; $reflect(int("test.read"()))`} {
 		before := calls
-		p := compilePlan(t, c, parse(t, source), types.NeverType)
+		p := compilePlan(t, c, parse(t, source), nil)
 		if !hasIntrinsic(p.Root(), "TypeOf") {
 			t.Fatal("reflection lost its executable intrinsic")
 		}
-		p = reloadProgram(t, c, p, types.NeverType, nil)
+		p = reloadProgram(t, c, p, nil, nil)
 		if calls != before {
 			t.Fatal("compilation evaluated the argument")
 		}
@@ -51,7 +51,7 @@ func TestReflectionPreservesArgumentEvaluation(t *testing.T) {
 			t.Fatal("argument was not evaluated exactly once", calls-before)
 		}
 	}
-	p := compilePlan(t, c, parse(t, `type("test.fail"())`), types.NeverType)
+	p := compilePlan(t, c, parse(t, `type("test.fail"())`), nil)
 	if _, err := p.Eval(nil, nil); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
@@ -68,11 +68,11 @@ func TestReflectionReadsStoredScalarAtEvaluation(t *testing.T) {
 	}
 	c := plan.Compiler{Operations: code.Registry{}}
 	names := map[string]types.Type{"value": types.IntType}
-	p, err := c.Compile(parse(t, `type($value)`), types.NeverType, names)
+	p, err := c.Compile(parse(t, `type($value)`), nil, names)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = reloadProgram(t, c, p, types.NeverType, names)
+	p = reloadProgram(t, c, p, nil, names)
 	if reads != 0 {
 		t.Fatal("compilation read the stored scalar")
 	}

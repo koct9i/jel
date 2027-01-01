@@ -9,8 +9,10 @@ import (
 func TestTupleAndPipelineSyntax(t *testing.T) {
 	for _, tc := range []struct{ source, wire string }{
 		{`(1,2)`, `{"tuple":[1,2]}`},
+		{`(1,2,)`, `{"tuple":[1,2]}`},
+		{"(1,\n2, // last item\n)", `{"tuple":[1,2]}`},
 		{`(1,)`, `{"tuple":[1]}`},
-		{`()`, `{"unit":null}`},
+		{`()`, `{"tuple":[]}`},
 		{`((1,2),)`, `{"tuple":[{"tuple":[1,2]}]}`},
 		{`(1,2) ~> $name`, `{"~>":[{"tuple":[1,2]},{"$":"name"}]}`},
 		{`(1,2) ~> "Add" ~> int`, `{"~>":[{"tuple":[1,2]},{"str":"Add"},"int"]}`},
@@ -40,12 +42,12 @@ func TestTupleAndPipelineSyntax(t *testing.T) {
 	}
 }
 func TestMalformedTupleAndPipelineSyntax(t *testing.T) {
-	for _, source := range []string{`(,)`, `(1,,2)`, `(1,_)`, `1 ~> ""`, `1 ~> []`, `1 ~> true`, `1 ~> (2,3)`} {
+	for _, source := range []string{`(,)`, `(1,,)`, `(1,,2)`, `(1,2,,)`, `(1,_)`, `1 ~> ""`, `1 ~> []`, `1 ~> true`, `1 ~> (2,3)`} {
 		if _, err := expr.Parse(source); err == nil {
 			t.Fatal("accepted", source)
 		}
 	}
-	for _, wire := range []string{`{"tuple":[]}`, `{"tuple":1}`, `{"~>":[1,{"str":""}]}`, `{"~>":[1,true]}`} {
+	for _, wire := range []string{`{"tuple":1}`, `{"~>":[1,{"str":""}]}`, `{"~>":[1,true]}`} {
 		if _, err := expr.DecodeJSON([]byte(wire)); err == nil {
 			t.Fatal("accepted", wire)
 		}

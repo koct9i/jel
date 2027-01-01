@@ -38,7 +38,6 @@ func (s *numericScalar[D, V]) assignTo(dst Type) bool {
 type Int struct{ numericScalar[*Int, int64] }
 type Bool struct{ keyScalar[*Bool, bool] }
 type Str struct{ keyScalar[*Str, string] }
-type Unit struct{ keyScalar[*Unit, struct{}] }
 type Timestamp struct {
 	keyScalar[*Timestamp, time.Time]
 }
@@ -51,7 +50,7 @@ type Decimal struct {
 }
 type Null struct{ scalarType[*Null] }
 type Any struct{ assignment[*Any] }
-type Never struct{ assignment[*Never] }
+type None struct{ scalarType[*None] }
 type Number struct{ scalarType[*Number] }
 type MetaType struct{ scalarType[*MetaType] }
 
@@ -59,9 +58,8 @@ type MetaType struct{ scalarType[*MetaType] }
 // can subsequently hold a different Jel type. Treat them as read-only.
 var (
 	AnyType       Type = construct(&Any{}, KindAny)
-	NeverType     Type = construct(&Never{}, KindNever)
+	NoneType      Type = construct(&None{}, KindNone)
 	NullType      Type = construct(&Null{}, KindNull)
-	UnitType      Type = construct(&Unit{}, KindUnit)
 	BoolType      Type = construct(&Bool{}, KindBool)
 	IntType       Type = construct(&Int{}, KindInt)
 	FloatType     Type = construct(&Float{}, KindFloat)
@@ -73,19 +71,35 @@ var (
 	TypeType      Type = construct(&MetaType{}, KindType)
 )
 
-func (*Any) assignFrom(Type) bool { return true }
-func (*Never) assignTo(Type) bool { return true }
+func (*Any) assignFrom(Type) bool    { return true }
+func (*None) assignTo(dst Type) bool { return dst.Kind() == KindNone || dst.Kind() == KindOpt }
 
-func (*Any) validate(any, string) error            { return nil }
-func (t *Never) validate(v any, path string) error { return mismatch(path, t, v) }
-func (*Int) Keyable() bool                         { return true }
-func (*Null) Keyable() bool                        { return true }
-func (*MetaType) Keyable() bool                    { return true }
+func (*Any) validate(any, string) error { return nil }
+func (*Int) Keyable() bool              { return true }
+func (*Null) Keyable() bool             { return true }
+func (*MetaType) Keyable() bool         { return true }
 func (t *Null) validate(v any, path string) error {
 	if v != nil {
 		return mismatch(path, t, v)
 	}
 	return nil
+}
+
+// NoneValue represents absence, independently of the payload of an Opt.
+type NoneValue struct{}
+
+func (NoneValue) OptValue() (any, bool) { return nil, false }
+func (NoneValue) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("explicit encoding required for none")
+}
+
+func (t *None) validate(v any, path string) error {
+	if opt, ok := v.(interface{ OptValue() (any, bool) }); ok {
+		if _, present := opt.OptValue(); !present {
+			return nil
+		}
+	}
+	return mismatch(path, t, v)
 }
 
 func (t *Decimal) validate(v any, path string) error {

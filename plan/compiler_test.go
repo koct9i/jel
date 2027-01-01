@@ -35,7 +35,7 @@ func TestProviderPreparesEveryOperationShape(t *testing.T) {
 		schema       types.Type
 		input, want  any
 	}{
-		{"-(1)", "-", types.NeverType, nil, int64(-1)},
+		{"-(1)", "-", nil, nil, int64(-1)},
 		{".x", "field", types.RecordOf(map[string]types.Type{"x": types.IntType}), types.Record{"x": int64(2)}, int64(2)},
 		{"$[true]", "[]", types.ListOf(types.IntType), types.List{int64(1), int64(2)}, types.List{int64(1), int64(2)}},
 		{"$.($ + 1)", ".()", types.ListOf(types.IntType), types.List{int64(1), int64(2)}, types.List{int64(2), int64(3)}},
@@ -98,7 +98,7 @@ func TestCompilerWithIndependentBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := plan.Compile(tree, types.NeverType, nil, contractRegistry{})
+	program, err := plan.Compile(tree, nil, nil, contractRegistry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestCompilerRequiresOperationRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (plan.Compiler{}).Compile(tree, types.NeverType, nil); err == nil || !strings.Contains(err.Error(), "operation registry is required") {
+	if _, err := (plan.Compiler{}).Compile(tree, nil, nil); err == nil || !strings.Contains(err.Error(), "operation registry is required") {
 		t.Fatal(err)
 	}
 }
@@ -133,7 +133,7 @@ func TestCompilerAcceptsStructurallyEmittedCall(t *testing.T) {
 			return out
 		},
 	}
-	p, err := (plan.Compiler{Operations: code.Registry{}, Rewrites: []plan.Rule[expr.Expr]{rule}}).Compile(parse(t, "1 + 2"), types.NeverType, nil)
+	p, err := (plan.Compiler{Operations: code.Registry{}, Rewrites: []plan.Rule[expr.Expr]{rule}}).Compile(parse(t, "1 + 2"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestExpressionProviderPreservesSignature(t *testing.T) {
 		}, failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (plan.Compiler{Operations: code.Registry{}, Provider: tc.provider}).Compile(parse(t, `"Add"(1,2)`), types.NeverType, nil)
+			_, err := (plan.Compiler{Operations: code.Registry{}, Provider: tc.provider}).Compile(parse(t, `"Add"(1,2)`), nil, nil)
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatal(err)
 			}

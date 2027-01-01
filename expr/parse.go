@@ -131,7 +131,11 @@ func (l *lexer) next() (token, error) {
 			return token{}, syntax(t.pos, "invalid or unterminated JSON string")
 		}
 	default:
-		for _, op := range []string{">=", "<=", "!=", ":=", "=>", "~>", "->"} {
+		for _, op := range []string{"==", ">=", "<=", "!=", ":=", "~>", "->"} {
+			// A type's closing > may be followed immediately by equality.
+			if op == ">=" && strings.HasPrefix(l.src[l.off:], ">==") {
+				continue
+			}
 			if strings.HasPrefix(l.src[l.off:], op) {
 				l.advance()
 				l.advance()
@@ -139,7 +143,7 @@ func (l *lexer) next() (token, error) {
 				return t, nil
 			}
 		}
-		if !strings.ContainsRune("$+-*/%=<>.()[]{}:,;|&", r) {
+		if !strings.ContainsRune("$+-*/%<>.()[]{}:,;|&", r) {
 			return token{}, syntax(t.pos, "unexpected character %q", r)
 		}
 		l.advance()
@@ -205,6 +209,12 @@ func (p *parser) expect(s string) error {
 }
 
 func (p *parser) expr(min int) (Expr, error) {
+	return p.exprUntil(min, "")
+}
+
+// exprUntil stops at a delimiter in the current expression. Nested expressions
+// retain their own grammar, including type ascriptions in parenthesized keys.
+func (p *parser) exprUntil(min int, end string) (Expr, error) {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > maxDepth {
@@ -220,6 +230,9 @@ func (p *parser) expr(min int) (Expr, error) {
 	}
 	for {
 		t := p.tok()
+		if end != "" && p.is(end) {
+			return left, nil
+		}
 		prec := 0
 		var operator lang.Op
 		if t.kind == tSymbol || t.kind == tIdent {
@@ -242,9 +255,9 @@ func (p *parser) expr(min int) (Expr, error) {
 		}
 		var right Expr
 		if t.text == "~>" {
-			right, err = p.pipelineTarget(prec + 1)
+			right, err = p.pipelineTarget(prec+1, end)
 		} else {
-			right, err = p.expr(prec + 1)
+			right, err = p.exprUntil(prec+1, end)
 		}
 		if err != nil {
 			return nil, err
@@ -286,7 +299,7 @@ func (p *parser) prefix() (Expr, error) {
 			}
 			return typ, p.expect(">")
 		case "none":
-			return at(t.pos, &None{}), nil
+			return p.namedValue(t)
 		case "map":
 			if p.is("{") {
 				return p.mapExpr(t.pos)
@@ -334,7 +347,7 @@ func (p *parser) prefix() (Expr, error) {
 				return at(op.pos, &OperatorRef{Op: operator}), nil
 			}
 			if p.take(")") {
-				return at(t.pos, &Unit{}), nil
+				return at(t.pos, &TupleExpr{Items: []Expr{}}), nil
 			}
 			e, err := p.block(t.pos)
 			if err != nil {
@@ -382,10 +395,13 @@ func (p *parser) namedValue(t token) (Expr, error) {
 
 // Structural type targets retain their type grammar. Named targets use the
 // same builtin or lexical reference syntax as any other expression.
-func (p *parser) pipelineTarget(min int) (Expr, error) {
+func (p *parser) pipelineTarget(min int, end string) (Expr, error) {
 	saved := p.i
 	if p.is("{") || p.is("(") {
 		if typ, err := p.typ(0); err == nil {
+			if end != "" && p.is(end) {
+				return typ, nil
+			}
 			switch p.tok().text {
 			case "", "~>", ")", "]", "}", ",", ";":
 				return typ, nil
@@ -393,7 +409,7 @@ func (p *parser) pipelineTarget(min int) (Expr, error) {
 		}
 		p.i = saved
 	}
-	return p.expr(min)
+	return p.exprUntil(min, end)
 }
 
 func (p *parser) suffix(base Expr) (Expr, error) {
@@ -468,6 +484,9 @@ func (p *parser) exprList(end string) ([]Expr, error) {
 		if err := p.expect(","); err != nil {
 			return nil, err
 		}
+		if end == "]" && p.take(end) {
+			return out, nil
+		}
 	}
 }
 
@@ -530,11 +549,11 @@ func (p *parser) mapExpr(pos string) (Expr, error) {
 		return out, nil
 	}
 	for {
-		key, err := p.expr(0)
+		key, err := p.exprUntil(0, ":")
 		if err != nil {
 			return nil, err
 		}
-		if err := p.expect("=>"); err != nil {
+		if err := p.expect(":"); err != nil {
 			return nil, err
 		}
 		value, err := p.expr(0)
@@ -547,6 +566,9 @@ func (p *parser) mapExpr(pos string) (Expr, error) {
 		}
 		if err := p.expect(","); err != nil {
 			return nil, err
+		}
+		if p.take("}") {
+			return out, nil
 		}
 	}
 }
@@ -681,6 +703,9 @@ func (p *parser) typ(min int) (TypeExpr, error) {
 func (p *parser) typeAtom() (TypeExpr, error) {
 	start := p.tok()
 	if p.take("(") {
+		if p.take(")") {
+			return typeAt(start.pos, &TypeApply{Name: "tuple", Args: []TypeExpr{}}), nil
+		}
 		t, err := p.typ(0)
 		if err != nil {
 			return nil, err
@@ -744,6 +769,12 @@ func (p *parser) typeAtom() (TypeExpr, error) {
 		return typeAt(start.pos, &TypeName{Name: name}), nil
 	}
 	args := make([]TypeExpr, 0)
+	if p.take(">") {
+		if err := typeArity(name, 0, true, start.pos); err != nil {
+			return nil, err
+		}
+		return typeAt(start.pos, &TypeApply{Name: name, Args: args}), nil
+	}
 	for {
 		t, err := p.typ(0)
 		if err != nil {

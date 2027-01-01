@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -21,9 +22,9 @@ const (
 // CallConstraint requires a call on the substituted inputs and matches its
 // result, which can supply variables for other constraints.
 type CallConstraint struct {
-	Callable Pattern
-	Args     []Pattern
-	Result   Pattern
+	Callable lang.Pattern
+	Args     []lang.Pattern
+	Result   lang.Pattern
 }
 
 // CallRule describes a statically matched invocation. Build runs only for
@@ -31,16 +32,16 @@ type CallConstraint struct {
 type CallRule struct {
 	Name            string
 	Tier            Tier
-	Callable        Pattern
-	Args            []Pattern
+	Callable        lang.Pattern
+	Args            []lang.Pattern
 	Requires        []CallConstraint
-	Build           func(Bindings, []*Code) (*Code, error)
+	Build           func(lang.Bindings, []*Binding) (*Binding, error)
 	Implementations []Implementation
 }
 
 type ruleKey struct {
 	kind  types.Kind
-	op    Op
+	op    lang.Op
 	arity int
 }
 
@@ -67,7 +68,7 @@ func (r Registry) register(rule CallRule) error {
 	}
 	rule.Args = slices.Clone(rule.Args)
 	rule.Requires = slices.Clone(rule.Requires)
-	patterns := slices.Concat([]Pattern{rule.Callable}, rule.Args)
+	patterns := slices.Concat([]lang.Pattern{rule.Callable}, rule.Args)
 	for i, req := range rule.Requires {
 		rule.Requires[i].Args = slices.Clone(req.Args)
 		patterns = append(patterns, req.Callable, req.Result)
@@ -76,7 +77,7 @@ func (r Registry) register(rule CallRule) error {
 	rule.Implementations = slices.Clone(rule.Implementations)
 	forms := map[string]bool{}
 	for i, impl := range rule.Implementations {
-		if impl.Form == "" || forms[impl.Form] || impl.Build == nil || len(impl.Args) != len(rule.Args) {
+		if impl.Name == "" || impl.Form == "" || forms[impl.Form] || impl.Build == nil || len(impl.Args) != len(rule.Args) {
 			return fmt.Errorf("rule %s: invalid or duplicate implementation %q", rule.Name, impl.Form)
 		}
 		forms[impl.Form] = true
@@ -104,7 +105,7 @@ func (r Registry) register(rule CallRule) error {
 			}
 		}
 		for _, other := range r.rules[key] {
-			if other.Tier == TierExact && other.matches(t, args, Bindings{}) {
+			if other.Tier == TierExact && other.matches(t, args, lang.Bindings{}) {
 				return fmt.Errorf("duplicate exact signature for %s %v", t, args)
 			}
 		}
@@ -113,7 +114,7 @@ func (r Registry) register(rule CallRule) error {
 	return nil
 }
 
-func substitute(ps []Pattern, b Bindings) ([]types.Type, bool) {
+func substitute(ps []lang.Pattern, b lang.Bindings) ([]types.Type, bool) {
 	ts := make([]types.Type, len(ps))
 	for i, p := range ps {
 		t, ok := p.Substitute(b)
@@ -125,14 +126,14 @@ func substitute(ps []Pattern, b Bindings) ([]types.Type, bool) {
 	return ts, true
 }
 
-func (r CallRule) matches(target types.Type, args []types.Type, b Bindings) bool {
+func (r CallRule) matches(target types.Type, args []types.Type, b lang.Bindings) bool {
 	if !r.Callable.Match(target, b) {
 		return false
 	}
 	return matchArgs(r.Args, args, b)
 }
 
-func matchArgs(patterns []Pattern, args []types.Type, b Bindings) bool {
+func matchArgs(patterns []lang.Pattern, args []types.Type, b lang.Bindings) bool {
 	if len(patterns) != len(args) {
 		return false
 	}
@@ -146,8 +147,8 @@ func matchArgs(patterns []Pattern, args []types.Type, b Bindings) bool {
 
 // Each successful constraint can supply variables for earlier constraints.
 // Retain children in declaration order regardless of inference order.
-func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Code, error) {
-	children := make([]*Code, len(reqs))
+func (c *Checker) constrain(reqs []CallConstraint, b lang.Bindings) ([]*Binding, error) {
+	children := make([]*Binding, len(reqs))
 	for remaining := len(reqs); remaining > 0; {
 		before := remaining
 		for i, req := range reqs {
@@ -183,15 +184,15 @@ func (c *Checker) constrain(reqs []CallConstraint, b Bindings) ([]*Code, error) 
 	return children, nil
 }
 
-func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Implementation, error) {
+func (c *Checker) selectRule(target types.Type, args []types.Type) (*Binding, []Implementation, error) {
 	rules := c.registry.candidates(target, len(args))
 	var failure error
 	for tier := TierExact; tier <= TierDynamic; tier++ {
 		var winner CallRule
-		var bindings Bindings
-		var children []*Code
+		var bindings lang.Bindings
+		var children []*Binding
 		var names []string
-		var binary *Code
+		var binary *Binding
 		if op, ok := target.(*types.OperatorType); ok && tier == TierStructural && len(args) == 2 {
 			var err error
 			binary, err = c.parameterized(op, args[0], args[1])
@@ -206,7 +207,7 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Imp
 			if rule.Tier != tier {
 				continue
 			}
-			b := Bindings{}
+			b := lang.Bindings{}
 			if !rule.matches(target, args, b) {
 				continue
 			}
@@ -232,20 +233,12 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Imp
 			if err != nil {
 				return nil, nil, err
 			}
-			if k == nil || k.Call == nil || k.Form == "" {
+			if k == nil || k.Apply == nil || k.Form == "" {
 				return nil, nil, fmt.Errorf("invalid code from %s", winner.Name)
 			}
 			bound := *k
 			bound.Children = children
-			c.builders[&bound] = func(kids []*Code) (*Code, error) {
-				out, err := winner.Build(bindings, kids)
-				if err == nil && out != nil {
-					copy := *out
-					copy.Children = kids
-					out = &copy
-				}
-				return out, err
-			}
+
 			return &bound, winner.Implementations, nil
 		}
 	}
@@ -255,58 +248,55 @@ func (c *Checker) selectRule(target types.Type, args []types.Type) (*Code, []Imp
 // Implementation is a costed alternative to a checked call rule. Its argument
 // patterns further restrict the signature. Build reuses the resolved children.
 type Implementation struct {
+	Name    string
 	Form    string
-	Args    []Pattern
-	Metrics Metrics
-	Build   func(*Code) CallFunc
+	Args    []lang.Pattern
+	Metrics lang.Metrics
+	Build   func(*Binding) lang.CallFunc
 }
 
 // Candidates returns equivalent implementations for the same checked
 // signature, starting with the semantic rule in declaration order.
-func (c *Checker) Candidates(k *Code) []*Code {
+func (c *Checker) Candidates(k *Binding) []*Binding {
 	if variants, ok := c.variants[k]; ok {
 		return slices.Clone(variants)
 	}
-	return []*Code{k}
+	return []*Binding{k}
 }
 
 // Baseline returns the checked rule before physical specialization.
-func (c *Checker) Baseline(k *Code) *Code {
+func (c *Checker) Baseline(k *Binding) *Binding {
 	if variants, ok := c.variants[k]; ok {
 		return variants[0]
 	}
 	return k
 }
 
-func (c *Checker) implementations(base *Code, impls []Implementation) (*Code, error) {
+func (c *Checker) implementations(base *Binding, impls []Implementation) (*Binding, error) {
 	if len(impls) == 0 {
 		return base, nil
 	}
-	all := []*Code{base}
+	all := []*Binding{base}
+	names := map[string]bool{base.Name: true}
 	for _, impl := range impls {
-		if !matchArgs(impl.Args, base.Args, Bindings{}) {
+		if !matchArgs(impl.Args, base.Args, lang.Bindings{}) {
 			continue
 		}
 		if impl.Form == base.Form {
 			return nil, fmt.Errorf("duplicate code form %q", impl.Form)
 		}
+		if names[impl.Name] {
+			return nil, fmt.Errorf("duplicate intrinsic name %q for %s", impl.Name, base.Signature())
+		}
+		names[impl.Name] = true
 		k := *base
-		k.intrinsic, k.factory = "jel.code."+impl.Form+".v1", true
-		k.Form, k.Metrics, k.Call = impl.Form, impl.Metrics, impl.Build(base.Clone())
-		if k.Call == nil {
+		k.Name, k.Factory = impl.Name, true
+		k.Form, k.Metrics, k.Apply = impl.Form, impl.Metrics, impl.Build(base.Clone())
+		if k.Apply == nil {
 			return nil, fmt.Errorf("missing implementation for %q", impl.Form)
 		}
 		c.facts[&k] = c.facts[base]
-		c.builders[&k] = func(children []*Code) (*Code, error) {
-			rebuilt, err := c.rebuild(base, children)
-			if err != nil {
-				return nil, err
-			}
-			variant := *rebuilt
-			variant.Form, variant.Metrics, variant.Call = impl.Form, impl.Metrics, impl.Build(rebuilt.Clone())
-			variant.ElementOps = k.ElementOps
-			return &variant, nil
-		}
+
 		all = append(all, &k)
 	}
 	if len(all) == 1 {

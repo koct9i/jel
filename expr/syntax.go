@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/koct9i/jel/lang"
+	"github.com/koct9i/jel/types"
 )
 
 // SyntaxError identifies a source line/column or a JSON Pointer fragment.
@@ -49,7 +50,7 @@ func ValidTypeName(s string) bool {
 // as an operation, or escaping as record when it represents a Record.
 func Reserved(key string) bool {
 	switch key {
-	case "str", "type", "tuple", "guard", "none", "unit", "operator", "blank",
+	case "str", "type", "tuple", "guard", "none", "operator", "blank",
 		"literal", "record", "func", "block", "map", "and", "or", "not":
 		return true
 	}
@@ -78,7 +79,7 @@ func pipelineStage(e Expr) bool {
 		if n.Builtin {
 			if constant, ok := lang.Builtin(n.Name); ok {
 				switch constant.Value.(type) {
-				case bool, nil, struct{}:
+				case bool, nil, types.NoneValue:
 					return false
 				}
 			}

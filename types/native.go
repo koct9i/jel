@@ -24,5 +24,5 @@ var (
 	DurationNative  = Native[time.Duration]{DurationType}
 	TimestampNative = Native[time.Time]{TimestampType}
 	DecimalNative   = Native[json.Number]{DecimalType}
-	UnitNative      = Native[struct{}]{UnitType}
+	TypeNative      = Native[Type]{TypeType}
 )

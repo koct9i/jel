@@ -39,7 +39,7 @@ func TestTypeCallsUseCastAndInference(t *testing.T) {
 			c := plan.Compiler{Operations: code.Registry{}}
 			source := parse(t, tc.source)
 			before := canonical(t, source)
-			p := compilePlan(t, c, source, types.NeverType)
+			p := compilePlan(t, c, source, nil)
 			if canonical(t, source) != before {
 				t.Fatal("changed source")
 			}
@@ -50,7 +50,7 @@ func TestTypeCallsUseCastAndInference(t *testing.T) {
 				if got, err := p.Eval(nil, nil); err != nil || !reflect.DeepEqual(got, tc.want) {
 					t.Fatal(got, err)
 				}
-				p = reloadProgram(t, c, p, types.NeverType, nil)
+				p = reloadProgram(t, c, p, nil, nil)
 			}
 		})
 	}
@@ -58,16 +58,16 @@ func TestTypeCallsUseCastAndInference(t *testing.T) {
 
 func TestTypeCallsGuideIntrinsicResultMatch(t *testing.T) {
 	registry, err := (code.Registry{}).WithIntrinsics(
-		code.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil }}},
-		code.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.StrType), Apply: func(*lang.Run, any, []any) (any, error) { return "selected", nil }}},
+		lang.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.IntType), Apply: func(_ *lang.Run, _ any, args []any) (any, error) { return args[0], nil }}},
+		lang.Intrinsic{Name: "test.result", Func: lang.FuncValue{Signature: types.Signature([]types.Type{types.IntType}, types.StrType), Apply: func(*lang.Run, any, []any) (any, error) { return "selected", nil }}},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := plan.Compiler{Operations: registry}
 	for _, source := range []string{`str("test.result"(1))`, `$name:="test.result";str($name(1))`, `str((1,) ~> "test.result")`, `$T:=type<str>;$T((1,) ~> "test.result")`} {
-		p := compilePlan(t, c, parse(t, source), types.NeverType)
-		p = reloadProgram(t, c, p, types.NeverType, nil)
+		p := compilePlan(t, c, parse(t, source), nil)
+		p = reloadProgram(t, c, p, nil, nil)
 		if got, err := p.Eval(nil, nil); err != nil || got != "selected" {
 			t.Fatal(source, got, err)
 		}
@@ -83,7 +83,7 @@ func TestTypeCallsPreserveDeclaredIdentity(t *testing.T) {
 	c := plan.Compiler{Types: resolver, Operations: code.Registry{}}
 	names := map[string]types.Type{"value": types.AnyType}
 	for _, source := range []string{`app.ID($value)`, `type<app.id>($value)`, `$T:=type<app.ID>;$T($value)`} {
-		p, err := c.Compile(parse(t, source), types.NeverType, names)
+		p, err := c.Compile(parse(t, source), nil, names)
 		if err != nil {
 			t.Fatal(source, err)
 		}
@@ -94,7 +94,7 @@ func TestTypeCallsPreserveDeclaredIdentity(t *testing.T) {
 			if got, err := p.Eval(nil, types.Record{"value": int64(7)}); err != nil || got != int64(7) {
 				t.Fatal(source, got, err)
 			}
-			p = reloadProgram(t, c, p, types.NeverType, names)
+			p = reloadProgram(t, c, p, nil, names)
 		}
 	}
 }
@@ -123,7 +123,7 @@ func TestTypeSyntaxPreservesContextFieldCalls(t *testing.T) {
 
 func TestTypeCalleeDoesNotExecuteKernelDuringCompilation(t *testing.T) {
 	calls := 0
-	registry, err := (code.Registry{}).WithIntrinsics(code.Intrinsic{
+	registry, err := (code.Registry{}).WithIntrinsics(lang.Intrinsic{
 		Name: "test.type",
 		Func: lang.FuncValue{
 			Signature: types.Signature(nil, types.TypeType),
@@ -137,7 +137,7 @@ func TestTypeCalleeDoesNotExecuteKernelDuringCompilation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, source := range []string{`"test.type"()(1)`, `$T:="test.type"();$T(1)`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, registry); err == nil || !strings.Contains(err.Error(), "compile-time type") {
+		if _, err := plan.Compile(parse(t, source), nil, nil, registry); err == nil || !strings.Contains(err.Error(), "compile-time type") {
 			t.Fatal(source, err)
 		}
 	}
@@ -155,11 +155,11 @@ func TestTypeCallReadsArgumentOnce(t *testing.T) {
 	}
 	c := plan.Compiler{Operations: code.Registry{}}
 	names := map[string]types.Type{"value": types.AnyType}
-	p, err := c.Compile(parse(t, `int($value)`), types.NeverType, names)
+	p, err := c.Compile(parse(t, `int($value)`), nil, names)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p = reloadProgram(t, c, p, types.NeverType, names)
+	p = reloadProgram(t, c, p, nil, names)
 	if reads != 0 {
 		t.Fatal("compilation read the argument")
 	}
@@ -185,12 +185,12 @@ func TestTypeCallReadsArgumentOnce(t *testing.T) {
 
 func TestTypeCallsRejectInvalidApplications(t *testing.T) {
 	for _, source := range []string{`int()`, `int(1,2)`, `int(_)`, `str(1)`, `float(1)`, `type()`, `type(1,2)`, `type(_)`, `3 ~> type`} {
-		if _, err := plan.Compile(parse(t, source), types.NeverType, nil, code.Registry{}); err == nil {
+		if _, err := plan.Compile(parse(t, source), nil, nil, code.Registry{}); err == nil {
 			t.Fatal("accepted", source)
 		}
 	}
 	c := plan.Compiler{Operations: code.Registry{}}
-	if _, err := c.Compile(parse(t, `$T(1)`), types.NeverType, map[string]types.Type{"T": types.TypeType}); err == nil || !strings.Contains(err.Error(), "compile-time type") {
+	if _, err := c.Compile(parse(t, `$T(1)`), nil, map[string]types.Type{"T": types.TypeType}); err == nil || !strings.Contains(err.Error(), "compile-time type") {
 		t.Fatal(err)
 	}
 }

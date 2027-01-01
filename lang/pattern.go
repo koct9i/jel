@@ -41,7 +41,7 @@ func List(t Pattern) Pattern         { return makePattern(types.KindList, t) }
 func Map(k, v Pattern) Pattern       { return makePattern(types.KindMap, k, v) }
 func Func(a, r Pattern) Pattern      { return makePattern(types.KindFunc, a, r) }
 func Tuple(items ...Pattern) Pattern { return makePattern(types.KindTuple, items...) }
-func Option(t Pattern) Pattern       { return makePattern(types.KindOption, t) }
+func Opt(t Pattern) Pattern          { return makePattern(types.KindOpt, t) }
 func Partial(target Pattern, slots ...Pattern) Pattern {
 	return makePattern(types.KindPartial, append([]Pattern{target}, slots...)...)
 }

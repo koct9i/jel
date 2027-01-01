@@ -5,6 +5,7 @@ import (
 
 	callimpl "github.com/koct9i/jel/code/call"
 	"github.com/koct9i/jel/code/collection"
+	"github.com/koct9i/jel/lang"
 	"github.com/koct9i/jel/types"
 )
 
@@ -94,7 +95,7 @@ func (c *Checker) checkSlots(target types.Type, slots []types.Type) error {
 			}
 		}
 		for _, rule := range c.registry.candidates(target, len(slots)) {
-			b := Bindings{}
+			b := lang.Bindings{}
 			if !rule.Callable.Match(target, b) {
 				continue
 			}
@@ -115,7 +116,7 @@ func (c *Checker) checkSlots(target types.Type, slots []types.Type) error {
 
 // Even when an element type is unknown, a captured callback must be
 // callable at the arity required by the rule.
-func (c *Checker) possibleCallbacks(reqs []CallConstraint, b Bindings) bool {
+func (c *Checker) possibleCallbacks(reqs []CallConstraint, b lang.Bindings) bool {
 	for _, req := range reqs {
 		target, known := req.Callable.Substitute(b)
 		if !known {
@@ -163,14 +164,14 @@ func acceptsSlot(t, want types.Type, lift LiftPolicy) bool {
 		return true
 	}
 	if lift == LiftExact {
-		if elem, ok := ItemType(t); ok {
-			return elem.Equal(want) || (t.Kind() == types.KindList && elem.Equal(types.NeverType))
+		if elem, ok := lang.ItemType(t); ok {
+			return elem.Equal(want)
 		}
 	}
 	return false
 }
 
-func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, error) {
+func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Binding, error) {
 	full, route, err := expand(p, args)
 	if err != nil {
 		return nil, err
@@ -191,29 +192,24 @@ func (c *Checker) bindPartial(p *types.PartialType, args []types.Type) (*Code, e
 				composed[i] = route[src.Index]
 			}
 		}
-		route, child = composed, child.Child
+		route, child = composed, child.Child()
 	}
-	k := &Code{Op: child.Op, Form: "partial", Child: child, Route: route, Overload: Overload{Result: child.Result}}
-	k.Call = callimpl.Partial(p, route, child.Invoke)
-	c.builders[k] = func(children []*Code) (*Code, error) {
-		out := *k
-		out.Child = children[0]
-		out.Call = callimpl.Partial(p, route, out.Child.Invoke)
-		return &out, nil
-	}
+	k := &Binding{Op: child.Op, Form: "partial", Name: "jel.code.partial.v1", Factory: true, Children: []*Binding{child}, Route: route, Result: child.Result}
+	k.Apply = callimpl.Partial(p, route, callimpl.Invocation(child.Func()))
+
 	return k, nil
 }
 
-func bindFunc(f *types.FuncType, args []types.Type) (*Code, error) {
+func bindFunc(f *types.FuncType, args []types.Type) (*Binding, error) {
 	if err := checkParams(f.Parameters(), args, false); err != nil {
 		return nil, err
 	}
-	return &Code{Form: "func", Overload: Overload{Result: f.Result()}, Call: callimpl.Func}, nil
+	return &Binding{Form: "func", Name: "jel.code.func.v1", Factory: true, Result: f.Result(), Apply: callimpl.Func}, nil
 }
 
-func bindLookup(m types.Type, args []types.Type) (*Code, error) {
+func bindLookup(m types.Type, args []types.Type) (*Binding, error) {
 	if err := checkParams([]types.Type{m.Key()}, args, false); err != nil {
 		return nil, err
 	}
-	return &Code{Form: "map.lookup", Overload: Overload{Result: types.OptionOf(m.Value())}, Call: collection.Lookup(m)}, nil
+	return &Binding{Form: "map.lookup", Name: "jel.code.map.lookup.v1", Factory: true, Result: types.OptOf(m.Value()), Apply: collection.Lookup(m)}, nil
 }
